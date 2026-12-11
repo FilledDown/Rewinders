@@ -5,7 +5,7 @@
 namespace audio {
 constexpr int SR = 44100, LOOPS = 5;
 struct Sound { std::vector<float> l, r; };
-enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
+enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, DASH_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
 inline Sound bank[COUNT];
 inline std::atomic<bool> ready{false}, quit{false};
 inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
@@ -151,6 +151,10 @@ inline void make_all() {
     one(SMASH_, 1.0f, 0.95f, 0.25f, [=](float t) { float w = 1 + 0.2f * sine(11 * t); return thump(t, 52, 4, 8) * 1.8f + rnd() * expf(-t * 22) * 0.8f + (sine(300 * t) + sine(487 * t)) * expf(-t * 12) * 0.35f + sine(210 * w * t) * expf(-t * 6) * 0.35f; });
     one(BLOCK_, 0.4f, 0.6f, 0.15f, [](float t) { return (sine(520 * t) + sine(1270 * t) * 0.7f + sine(2310 * t) * 0.4f) * expf(-t * 20) + rnd() * expf(-t * 90) * 0.6f; });
     one(PARRY_, 1.0f, 0.75f, 0.4f, [](float t) { return bell(93, t, 0.9f) + bell(100, t, 0.8f) * 0.7f + (sine(760 * t) + rnd()) * expf(-t * 30) * 0.5f; });
+    blank(bank[DASH_], 0.45f);
+    hiss(bank[DASH_], [](float t) { return 900 + 5200 * expf(-t * 9); }, 0.35f, [](float t) { return expf(-t * 9) * clampf(t / 0.012f, 0, 1); });
+    stamp(bank[DASH_], 0, 0.3f, 0, 0.5f, [=](float t) { return thump(t, 120, 2, 18) + clack(t - 0.02f, 1900) * 0.6f; });
+    level(bank[DASH_], 0.6f);
     one(CHARGE_, 0.3f, 0.5f, 0.2f, [](float t) { return bell(86, t, 0.4f) + clack(t, 1500); });
     one(SPRING_, 0.8f, 0.7f, 0.2f, [=](float t) { float w = 1 + 0.25f * sine(13 * t) * expf(-t * 3); return thump(t, 90, 2, 16) + sine(310 * w * t) * expf(-t * 7) * 0.7f + sine(617 * w * t) * expf(-t * 9) * 0.4f; });
     blank(bank[SWING], 0.35f);

@@ -173,19 +173,23 @@ static void page_fighters(float x, float y, float w) {
 }
 static void page_settings(float x, float y, float w) {
     float cx = x + 34, cw = w - 68;
-    auto flip = [&](const char* id, const char* name, int& v) { bool hit_ = check(id, cx, y, cw, name, v); if (hit_) { v = !v; write_save(); } y += 42; return hit_; };
+    auto flip = [&](const char* id, const char* name, int& v) { bool hit_ = check(id, cx, y, cw, name, v); if (hit_) { v = !v; write_save(); } y += 34; return hit_; };
     if (flip("s1", "Fullscreen", save.full) && g.state != MENU) set_fullscreen(save.full);
     flip("s2", "High graphics", save.high);
     flip("s3", "Show keys on screen", save.keys);
     auto pct = [](float v) { return std::to_string(int(v * 100 + 0.5f)) + "%"; };
-    slider("s4", cx, y, cw, "Volume", save.volume, 0, 1, pct(save.volume)); y += 44;
-    slider("s5", cx, y, cw, "Mouse speed", save.sens, 0.2f, 3, pct(save.sens)); y += 44;
-    slider("s6", cx, y, cw, "Field of view", save.fov, 80, 125, std::to_string(int(save.fov + 0.5f))); y += 44;
-    slider("s7", cx, y, cw, "Camera lean", save.tilt, 0, 1.5f, pct(save.tilt));
+    auto slide = [&](const char* id, const char* name, float& v, float lo, float hi, const std::string& shown) { slider(id, cx, y, cw, name, v, lo, hi, shown); y += 35; };
+    slide("s4", "Volume", save.volume, 0, 1, pct(save.volume));
+    slide("s8", "Music", save.music, 0, 1, pct(save.music));
+    slide("s5", "Mouse speed", save.sens, 0.2f, 3, pct(save.sens));
+    slide("s6", "Field of view", save.fov, 80, 125, std::to_string(int(save.fov + 0.5f)));
+    slide("s7", "Camera lean", save.tilt, 0, 1.5f, pct(save.tilt));
+    slide("s9", "Screen shake", save.shake, 0, 1, pct(save.shake));
+    slide("s0", "Speed effects", save.fx, 0, 1, pct(save.fx));
 }
 static void page_moves(float x, float y) {
     static const char* rows[12][2] = {{"Left click", "Punch. The third one is a hook."}, {"Hold click", "After a punch: wind up a smash, let go."}, {"Right click", "Block. Time it well to stun them."}, {"E", "Kick. Breaks a block."}, {"Q", "Rewind 2.5 seconds. Costs 5."}, {"From behind", "Hit their key to steal time."},
-        {"Shift", "Slide. Slide into legs to trip them."}, {"Land on heads", "Stomp and bounce off."}, {"Run at things", "Vault. Jump first to climb."}, {"Jump by a wall", "Run along it. Space kicks off."}, {"Space at wires", "Hold it to ride the zip line."}, {"Shift, landing", "Roll out of a big fall."}};
+        {"Shift", "Slide. In the air: dash."}, {"Land on heads", "Stomp and bounce off."}, {"Smash a wall", "Or the floor: it throws you off it."}, {"Jump by a wall", "Run along it. Space kicks off."}, {"Space at wires", "Hold it to ride the zip line."}, {"Shift, landing", "Roll out of a big fall."}};
     for (int i = 0; i < 12; i++) { float yy = y - 6 + i * 28.5f; ui_box(x + 24, yy + 1, 128, 22, 11, i < 6 ? YELLOW : GREY, 2); ink(SMALL, x + 88, yy + 2, 15, rows[i][0], LINE, 1); ink(SMALL, x + 170, yy + 1, 17, rows[i][1]); }
 }
 static void logo(float x, float y, float s) {
@@ -314,42 +318,6 @@ static void draw_menus() {
 }
 
 // --- in the match ------------------------------------------------------------------------
-static void draw_dial(float x, float y, float R) {
-    const Player& p = g.w.pl[ME];
-    float turn_ = TAU / LIFE, t = clampf(g.dial, 0, LIFE);
-    bool low = t < WARN, ready = p.clock > REWIND_COST + 1 && p.rewind_cd <= 0;
-    size_t from = ui.size();
-    disc(x + 3, y + 5, R + 8, {0, 0, 0, 0.3f});
-    for (float s : {-1.f, 1.f}) { disc(x + s * R * 0.62f, y - R * 0.95f, 15, LINE); disc(x + s * R * 0.62f, y - R * 0.95f, 12, YELLOW); } // alarm bells
-    disc(x, y, R + 8, LINE); disc(x, y, R + 5, RED); disc(x, y, R + 1.5f, LINE); disc(x, y, R - 1, PAPER);
-    ui_slice(x, y, 0, R - 3, 0, t * turn_, low ? RED : BLUE);
-    if (ready) ui_slice(x, y, R - 14, R - 3, std::max(0.f, t - REWIND_COST) * turn_, t * turn_, YELLOW);
-    for (int i = 0; i < 20; i++) { float a = i * turn_, r = i % 5 ? R - 8 : R - 12; ui_line(x + sinf(a) * r, y - cosf(a) * r, x + sinf(a) * (R - 2), y - cosf(a) * (R - 2), i % 5 ? 1.5f : 3.5f, LINE); }
-    ui_line(x, y, x + sinf(t * turn_) * (R - 8), y - cosf(t * turn_) * (R - 8), 5, LINE);
-    disc(x, y, 25, LINE);
-    ink(BIG, x, y - 23, 32, std::to_string(int(ceilf(p.alive ? p.clock : 0))), low ? Col{1, 0.62f, 0.55f} : PAPER, 1);
-    float ring_ = low ? sinf(g.time * (t < 4 ? 60.f : 30.f)) * (t < 4 ? 0.07f : 0.03f) : 0;
-    ui_xform(from, x, y, 1 + g.kill_pop * 0.2f, ring_ + g.kill_pop * 0.25f * sinf(g.time * 40));
-}
-// A round ability button. `full` is how ready it is.
-static void ability(float x, float y, Col c, const char* key, int icon, float full) {
-    bool ready = full >= 1;
-    size_t from = ui.size();
-    disc(x + 2, y + 4, 29, {0, 0, 0, 0.3f}); disc(x, y, 29, LINE);
-    disc(x, y, 25.5f, ready ? c : blend(c, {0.35f, 0.31f, 0.28f}, 0.75f));
-    if (!ready) ui_slice(x, y, 20, 25.5f, 0, TAU * full, c);
-    Col k = fade(PAPER, ready ? 1.f : 0.6f);
-    if (icon == 0) for (float s : {-8.f, 4.f}) ui_tri(x + s - 7, y, x + s + 6, y - 10, x + s + 6, y + 10, k); // rewind
-    if (icon == 1) { ui_line(x - 7, y - 13, x - 5, y + 6, 8, k); ui_line(x - 8, y + 8, x + 13, y + 8, 9, k); } // boot
-    if (icon == 2) { ui_rect(x - 11, y - 12, 22, 12, k); ui_tri(x - 11, y, x + 11, y, x, y + 14, k); } // shield
-    float lw = std::max(30.f, text_w(SMALL, 14, key) + 14);
-    ui_box(x - lw / 2, y + 20, lw, 18, 6, PAPER, 2.5f);
-    ink(SMALL, x, y + 20, 14, key, LINE, 1);
-    float& a = warm[std::string("ab") + key];
-    if (ready && a < 0.5f) a = 1.7f; // pops when it's ready again
-    a = ready ? lerpf(a, 1, ease(9, ui_dt)) : 0;
-    ui_xform(from, x, y, ready ? 1 + (a - 1) * 0.35f : 1);
-}
 static void cap(float x, float y, float w, const std::string& s, bool down) {
     float d = down ? 3.f : 0;
     ui_round(x - 2.5f, y - 2.5f, w + 5, 36, 8, fade(LINE, 0.85f));
@@ -365,121 +333,8 @@ static void draw_keys(float x, float y) { // x is the right edge
     cap(left, y + 38, s, "A", c.x < -0.3f); cap(left + s + gap, y + 38, s, "S", c.z < -0.3f); cap(left + (s + gap) * 2, y + 38, s, "D", c.x > 0.3f);
     cap(left - 50, y + 76, 50 - gap, "Shift", c.slide); cap(left, y + 76, s * 3 + gap * 2, "", c.jump);
 }
-static void draw_popup() { // a ribbon
-    auto& p = g.pop;
-    if (p.t <= 0) return;
-    p.age += ui_dt;
-    size_t from = ui.size();
-    float cx = VW / 2, y = 186, w = text_w(BIG, 50, p.big) / 2 + 40;
-    if (!p.small_.empty()) text(SMALL, cx, y - 34, 24, p.small_, WHITE, 1);
-    auto ribbon = [&](float e, Col c, Col dark) {
-        for (float s : {-1.f, 1.f}) {
-            float a = cx + s * (w - 16), b = cx + s * (w + 46 + e * 2), m = cx + s * (w + 26), t = y + 14 - e, u = y + 76 + e, n = y + 45;
-            ui_tri(a, t, b, t, m, n, dark); ui_tri(a, t, m, n, a, u, dark); ui_tri(m, n, b, u, a, u, dark);
-        }
-        ui_rect(cx - w - e, y - e, w * 2 + e * 2, 66 + e * 2, c);
-    };
-    ribbon(4, LINE, LINE); ribbon(0, p.c, blend(p.c, LINE, 0.35f));
-    ink(BIG, cx, y - 3, 50, p.big, PAPER, 1);
-    if (!p.after.empty()) text(SMALL, cx, y + 80, 24, p.after, WHITE, 1);
-    ui_xform(from, cx, y + 33, lerpf(0.4f, 1, bounce(p.age)), -0.03f + 0.015f * sinf(p.age * 4), clampf(p.t * 3, 0, 1));
-}
-static void draw_hud() {
-    World& w = g.w;
-    const Player& p = w.pl[ME];
-    float cx = VW / 2, cy = VH / 2, sp = hypotf(p.v.x, p.v.z);
-    char b[64];
-    if (p.alive && sp > 11.5f) { // wind lines when you are really moving
-        float a = clampf((sp - 11.5f) / 5, 0, 1) * 0.4f;
-        uint32_t seed = uint32_t(g.time * 24);
-        for (int i = 0; i < 22; i++) { float t = hash3(i, seed, 1) / 4294967296.f * TAU, r = 330 + 160 * (hash3(i, seed, 2) / 4294967296.f), l = 60 + 130 * (hash3(i, seed, 3) / 4294967296.f); ui_line(cx + cosf(t) * r * 1.5f, cy + sinf(t) * r, cx + cosf(t) * (r + l) * 1.5f, cy + sinf(t) * (r + l), 2, {1, 1, 1, a}); }
-    }
-    // A ticket along the top: your place, the time, your kills
-    auto o = standings();
-    int place = 1;
-    for (int i = 0; i < PLAYERS; i++) place += w.pl[i].kills > p.kills;
-    static const char* TH[8] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"};
-    int s = int(ceilf(std::max(0.f, w.left)));
-    ticket(cx - 190, 14, 380, 56, w.final_wind ? blend(PAPER, RED, 0.35f + 0.2f * sinf(g.time * 6)) : PAPER);
-    for (float d : {-74.f, 72.f}) for (float yy = 21; yy < 62; yy += 9) ui_rect(cx + d, yy, 2.5f, 5, fade(LINE, 0.45f));
-    ink(BIG, cx - 130, 20, 32, TH[place - 1], place == 1 ? RED : LINE, 1);
-    snprintf(b, sizeof b, "%d:%02d", s / 60, s % 60);
-    ink(BIG, cx, 17, 36, w.overtime ? "Tie" : b, LINE, 1);
-    ink(SMALL, cx + 130, 29, 21, std::to_string(p.kills) + (p.kills == 1 ? " kill" : " kills"), LINE, 1);
-    text(SMALL, cx, 78, 16, w.overtime ? "Last one running wins" : w.final_wind ? "Final wind: ten second clocks" : place > 1 ? w.pl[o[0]].name + " leads with " + std::to_string(w.pl[o[0]].kills) : "First to 25 wins", WHITE, 1);
-    // Kill feed, top right
-    for (size_t i = 0; i < g.feed.size(); i++) {
-        auto& f = g.feed[g.feed.size() - 1 - i];
-        float a = clampf(f.t * 2, 0, 1), in_ = smooth(4, 3.75f, f.t), fy = 22 + i * 38.f, rx = VW - 24 + (1 - in_) * 160;
-        float wb = f.by.empty() ? 0 : text_w(SMALL, 17, f.by) + 10, wh = text_w(SMALL, 14, f.how) + 10, ww = wb + wh + text_w(SMALL, 17, f.who) + 22;
-        ui_box(rx - ww, fy, ww, 28, 9, fade(f.mine ? YELLOW : PAPER, a * 0.95f), 2.5f);
-        float tx = rx - ww + 11;
-        if (!f.by.empty()) { ink(SMALL, tx, fy + 4, 17, f.by, fade(LINE, a)); tx += wb; }
-        ink(SMALL, tx, fy + 6, 14, f.how, fade(RED, a)); tx += wh;
-        ink(SMALL, tx, fy + 4, 17, f.who, fade(LINE, a));
-    }
-    // Bottom right: keys and level
-    float lf; int lv = level(&lf);
-    if (save.keys) draw_keys(VW - 30, VH - 172);
-    text(SMALL, VW - 182, VH - 47, 17, "Level " + std::to_string(lv), WHITE, 2); bar(VW - 170, VH - 40, 140, 9, lf, GREEN);
+#include "hud.h"
 
-    float show = warmth("board", keys[VK_TAB] || w.countdown > 0, 14);
-    if (show > 0.02f) score_card(VW - (370 + 30) * show, 150, 370);
-    draw_popup();
-    if (w.countdown > 0) {
-        float f = w.countdown - floorf(w.countdown);
-        size_t from = ui.size();
-        int n = int(ceilf(w.countdown));
-        block(cx - 66, cy - 60, 132, std::to_string(n), n == 1 ? GREEN : n == 2 ? YELLOW : RED, -0.06f + 0.06f * n);
-        ui_xform(from, cx, cy, 1 + 0.5f * smooth(0.75f, 1, f));
-    }
-    if (w.countdown > 0 || !p.alive) { // choosing gloves
-        if (!p.alive && !p.out) { snprintf(b, sizeof b, "Winding up in %.1f", std::max(0.f, 2 - p.dead_t)); text(SMALL, cx, cy + 40, 22, b, WHITE, 1); }
-        if (p.out) text(SMALL, cx, cy + 40, 22, "Watching the tie-break", WHITE, 1);
-        else for (int i = 0; i < 4; i++) { float x = cx - 334 + i * 170.f; ticket(x, VH - 118, 158, 54, save.glove == i ? YELLOW : PAPER); ink(SMALL, x + 79, VH - 103, 19, std::to_string(i + 1) + "  " + GLOVE_NAMES[i], LINE, 1); }
-        return;
-    }
-    // Crosshair: a dot that lights up when a punch would land, inside a ring that fills as you wind up a smash
-    if (p.rewinding < 0) {
-        bool can = w.in_reach(ME, GLOVES[p.glove].reach, GLOVES[p.glove].arc) >= 0;
-        disc(cx, cy, can ? 6.f : 4.5f, {0, 0, 0, 0.75f}); disc(cx, cy, can ? 4.2f : 2.8f, can ? YELLOW : WHITE);
-        if (p.act == CHARGING && p.charge > 0.12f) { ui_slice(cx, cy, 17, 27, 0, TAU, {0, 0, 0, 0.45f}); ui_slice(cx, cy, 19, 25, 0, TAU * p.charge, p.charge >= 1 ? RED : YELLOW); }
-        if (p.guard >= 0) { ui_slice(cx, cy, 17, 27, -0.9f, 0.9f, {0, 0, 0, 0.6f}); ui_slice(cx, cy, 19, 25, -0.86f, 0.86f, p.guard < PARRY ? YELLOW : GREEN); }
-        if (p.stun > 0) text(SMALL, cx, cy - 64, 24, "Stunned! Q to rewind out", WHITE, 1);
-        if (g.hitmark > 0) for (int k = 0; k < 4; k++) { float a = PI / 4 + k * PI / 2, c = cosf(a), n = sinf(a), r = 13 + 7 * g.hitmark; ui_line(cx + c * (r - 1), cy + n * (r - 1), cx + c * (r + 14), cy + n * (r + 14), 7, {0, 0, 0, 0.7f * g.hitmark}); ui_line(cx + c * r, cy + n * r, cx + c * (r + 13), cy + n * (r + 13), 4, fade(YELLOW, g.hitmark)); }
-    }
-    if (g.look_t > 0 && w.pl[g.look].alive) { // whoever you last hit
-        const Player& q = w.pl[g.look];
-        float a = clampf(g.look_t * 3, 0, 1);
-        text(SMALL, cx, cy + 36, 17, q.name, fade(WHITE, a), 1);
-        if (a > 0.9f) bar(cx - 55, cy + 62, 110, 9, q.hp / 100, RED);
-    }
-    if (p.clock < WARN) { // points at the nearest enemy
-        int best = -1; float bd = 1e9f;
-        for (int i = 0; i < PLAYERS; i++) if (i != ME && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
-        if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 60, 70, a - 0.31f, a + 0.31f, {0, 0, 0, 0.6f}); ui_slice(cx, cy, 62, 68, a - 0.28f, a + 0.28f, RED); }
-    }
-    if (g.kill_t > 0) {
-        float a = clampf(g.kill_t * 3, 0, 1);
-        size_t from = ui.size();
-        text(SMALL, cx, cy + 84, 24, g.kill_a, fade(WHITE, a), 1);
-        text(SMALL, cx, cy + 114, 19, g.kill_b, fade(YELLOW, a), 1);
-        ui_xform(from, cx, cy + 100, lerpf(0.5f, 1, bounce(1.3f - g.kill_t)));
-    }
-    // Bottom left: abilities
-    ability(62, VH - 66, BLUE, "Q", 0, p.clock <= REWIND_COST + 1 ? 0 : 1 - clampf(p.rewind_cd / REWIND_WAIT, 0, 1));
-    ability(138, VH - 66, RED, "E", 1, 1 - clampf(p.kick_cd / KICK_WAIT, 0, 1));
-    ability(214, VH - 66, GREEN, "Right", 2, 1 - clampf(p.guard_cd / 1.5f, 0, 1));
-    // Bottom middle: the clock, health to its left, combo to its right, speed above
-    const float dy = VH - 88;
-    draw_dial(cx, dy, 58);
-    text(BIG, cx - 90, dy - 36, 46, std::to_string(int(ceilf(p.hp))), p.hp < 35 ? Col{1, 0.5f, 0.45f} : WHITE, 2);
-    bar(cx - 226, dy + 24, 136, 12, p.hp / 100, p.hp < 35 ? RED : GREEN);
-    text(SMALL, cx + 92, dy - 16, 19, GLOVE_NAMES[p.glove], WHITE);
-    int done = p.act == JABBING || p.act == HOOKING || p.since < 0.55f ? p.combo + 1 : 0;
-    for (int i = 0; i < 3; i++) { float r = i == 2 ? 11.f : 8.f, x = cx + 104 + i * 30.f; disc(x, dy + 28, r + 3, LINE); disc(x, dy + 28, r, i < done ? (i == 2 ? RED : YELLOW) : Col{0.3f, 0.26f, 0.23f, 0.85f}); }
-    bar(cx - 50, dy - 98, 100, 8, p.k.flow, blend(BLUE, YELLOW, p.k.flow));
-}
 static void draw_ui(float dt) {
     VW = VH * W / H;
     ui.clear();

@@ -68,11 +68,13 @@ Speed is something you build and keep. Running and every trick fill a **flow** b
 |---|---|---|
 | Run | W A S D | 9 m/s, up to 13.5 with full flow |
 | Jump | Space | 1.4 m high, with 0.1 s forgiveness off ledges |
-| Slide | Shift | Starts at 12.5 m/s or more. Jump out of it to keep the speed. |
+| Slide | Shift | Starts at 12.5 m/s or more, faster down stairs. Jump out of it to keep the speed. |
+| Dash | Shift in the air | 19 m/s for 0.15 s, then 2.2 s to recharge. A kill recharges it. |
+| Floor smash | Wind up a smash and hit a wall or floor | Throws you off it, about 4 m up |
 | Vault | Run at something up to 1.35 m | Keeps your speed |
 | Climb | Jump at a wall | Up a wall and over ledges, about 4 m in all |
 | Wall run | Jump beside a wall | Up to 1.3 s |
-| Wall kick | Space by a wall | Twice off the same wall |
+| Wall kick | Space by a wall | Goes where you look. Twice off the same wall. |
 | Roll | Shift just before a big landing | Keeps your speed. Miss it and you stumble. |
 | Trampolines, zip lines | Step on one, or hold Space near a wire | 4 m up, or 15 m/s along |
 
@@ -136,7 +138,7 @@ WORKSHOP|===ramp==|  open, mid  |==ramp===| MARKET
 - **Fighters:** tall Conductor, round Drummer, thin Acrobat. Different shapes, identical hitboxes.
 - **Materials:** chipped paint, brass, printed tin, warm window light.
 - **Colours:** cream `#F3E7CF`, ink `#22201D`, signal red `#D6402B`, station blue `#2B5C8A`, brass `#C69A45`. Red is reserved for danger.
-- **Screen:** a train ticket along the top with your place, the time and your kills. The dial, now an alarm clock, sits bottom centre with health, combo and flow around it. Round ability buttons bottom left, the keys you press bottom right.
+- **Screen:** only the clock stays up, with the time and your place small at the top. Health, cooldowns and kills appear when they matter and fade. Tab shows everyone.
 - **Menus:** a title in toy blocks, buttons that are train tickets, and cards with market-stall awnings.
 - **Sound:** ticking is the music. Each player's ticking speeds up as they run low, so good players fight by ear.
 

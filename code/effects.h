@@ -1,0 +1,75 @@
+// What speed looks like. Three ideas, used everywhere: twin ribbons drawn by the loops of a fighter's wind-up key,
+// shards of their colour left hanging in the air, and clock faces stamped on the world when something big happens.
+#pragma once
+
+static void fx_tri(V3 a, V3 b, V3 c, V3 k, float alpha);
+static void streak(V3 a, V3 b, float w, V3 c, float alpha);
+
+constexpr int TRAIL = 30; // ticks of ribbon, half a second
+struct Ring { V3 p, x, y, c; float to, t, life; };
+struct Shard { V3 p, v, x, y, c; float t, life, size; };
+struct Trail { V3 a[TRAIL], b[TRAIL]; float heat[TRAIL] = {}, spin = 0, shed = 0; int n = 0; };
+static std::vector<Ring> rings;
+static std::vector<Shard> shards;
+static Trail trails[PLAYERS];
+
+static V3 bright(int i) { V3 c = COLOURS[i]; float m = std::max(c.x, std::max(c.y, c.z)); return mix(c * (1 / std::max(m, 0.05f)), {1, 1, 1}, 0.2f); }
+static float heat_of(const Player& p) { return p.k.dash_t < 0.3f ? 1.f : smooth(10, 15, len(p.v)); }
+static void ring(V3 p, V3 n, float to, V3 c, float life = 0.4f) {
+    n = norm(n);
+    V3 x = norm(cross(n, fabsf(n.y) > 0.8f ? V3{1, 0, 0} : V3{0, 1, 0}));
+    if (rings.size() < 24) rings.push_back({p, x, cross(n, x), c, to, life, life});
+}
+static void shard(V3 p, V3 v, V3 c, float size, float life) {
+    if (shards.size() > 220) return;
+    V3 x = norm({rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}), y = norm(cross(x, {rng.in(-1, 1), rng.in(-1, 1), 0.3f}));
+    shards.push_back({p, v, x, y, c, life, life, size});
+}
+static void clear_effects() { rings.clear(); shards.clear(); for (auto& t : trails) t.n = 0; }
+
+static void effects_tick() { // once per tick of the rules
+    for (int i = 0; i < PLAYERS; i++) {
+        const Player& p = g.w.pl[i];
+        Trail& t = trails[i];
+        if (!p.alive) { t.n = 0; continue; }
+        t.spin += TICK * 13;
+        V3 right{cosf(p.yaw), 0, -sinf(p.yaw)}, back{sinf(p.yaw), 0, cosf(p.yaw)};
+        V3 at = p.p + V3{0, p.low ? 0.7f : 1.15f, 0} + back * 0.4f, off = right * (cosf(t.spin) * 0.24f) + V3{0, sinf(t.spin) * 0.24f, 0};
+        float h = heat_of(p);
+        for (int k = std::min(t.n, TRAIL - 1); k > 0; k--) { t.a[k] = t.a[k - 1]; t.b[k] = t.b[k - 1]; t.heat[k] = t.heat[k - 1]; }
+        t.a[0] = at + off; t.b[0] = at - off; t.heat[0] = h;
+        t.n = std::min(t.n + 1, TRAIL);
+        bool me = i == ME && me_alive();
+        t.shed += h * TICK * 16 * save.fx * (me ? 0.3f : 1);
+        while (t.shed > 1) { t.shed -= 1; shard(at + V3{rng.in(-0.3f, 0.3f), rng.in(-0.5f, 0.4f), rng.in(-0.3f, 0.3f)}, p.v * 0.12f, bright(i), rng.in(0.07f, 0.16f), rng.in(0.35f, 0.7f)); }
+        float f = save.fx;
+        if (p.slide > 0 && p.ground && rng.f() < 0.8f * f) g.bits.push_back({p.p + V3{rng.in(-0.2f, 0.2f), 0.05f, rng.in(-0.2f, 0.2f)}, p.v * -0.15f + V3{rng.in(-1, 1), rng.in(0.5f, 2.2f), rng.in(-1, 1)}, {2.2f, 1.3f, 0.4f}, 0.3f, 0.3f, 0.03f, 12});
+        if (dot(p.k.wall, p.k.wall) > 0 && rng.f() < 0.7f * f) g.bits.push_back({p.p - p.k.wall * 0.4f + V3{0, 0.1f, 0}, p.k.wall * rng.in(0.5f, 2) + V3{0, rng.in(-0.5f, 1.5f), 0} - p.v * 0.1f, {2.0f, 1.4f, 0.6f}, 0.3f, 0.3f, 0.028f, 10});
+    }
+}
+static void effects_update(float dt) {
+    for (auto& r : rings) r.t -= dt;
+    std::erase_if(rings, [](const Ring& r) { return r.t <= 0; });
+    for (auto& s : shards) { s.t -= dt; s.p += s.v * dt; s.x = norm(s.x + s.y * (dt * 1.5f)); }
+    std::erase_if(shards, [](const Shard& s) { return s.t <= 0; });
+}
+static void effects_draw() { // between the solid world and your hands
+    for (int i = 0; i < PLAYERS; i++) {
+        const Trail& t = trails[i];
+        if (i == ME && me_alive()) continue; // you would only ever see it as a flash in your eyes
+        for (int k = 0; k + 1 < t.n; k++) {
+            float f = 1 - float(k) / TRAIL, a = t.heat[k] * f * f * save.fx;
+            if (a < 0.02f) continue;
+            streak(t.a[k], t.a[k + 1], 0.045f * f + 0.01f, bright(i) * 1.5f, a); streak(t.b[k], t.b[k + 1], 0.045f * f + 0.01f, bright(i) * 1.5f, a);
+        }
+    }
+    for (auto& r : rings) {
+        float f = 1 - r.t / r.life, R = r.to * (1 - powf(1 - f, 3)), a = (1 - f) * (0.3f + 0.7f * save.fx);
+        for (int k = 0; k < 12; k++) {
+            float th = TAU * k / 12, in = R * (k % 3 ? 0.86f : 0.72f), w = k % 3 ? 0.012f : 0.026f;
+            V3 d = r.x * cosf(th) + r.y * sinf(th), s = (r.y * cosf(th) - r.x * sinf(th)) * (w * r.to);
+            fx_tri(r.p + d * in - s, r.p + d * in + s, r.p + d * R + s, r.c, a); fx_tri(r.p + d * in - s, r.p + d * R + s, r.p + d * R - s, r.c, a);
+        }
+    }
+    for (auto& s : shards) { float f = s.t / s.life, z = s.size * f; fx_tri(s.p + s.x * z, s.p + s.y * z, s.p - (s.x + s.y) * (z * 0.7f), s.c * 1.1f, 0.65f * f * save.fx); }
+}

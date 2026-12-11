@@ -14,7 +14,8 @@ Build it (below), then run `Rewinders.exe`.
 |---|---|
 | W A S D | Run. Speed builds the longer you keep it. |
 | Space | Jump. By a wall, kick off it. Hold it near a wire to ride the wire. |
-| Shift | Slide. Press it just before a big landing to roll and keep your speed. |
+| Shift | Slide. In the air, dash. Just before a big landing, roll. |
+| Smash a wall or the floor | Throws you off it |
 | Run at something | Vault it, or climb it if you jump first |
 | Jump beside a wall | Run along it |
 | Left mouse | Punch. The third in a row is a hook. Keep holding after a punch to wind up a smash. |
@@ -35,14 +36,18 @@ You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is
 
 | File | What it holds |
 |---|---|
-| `code/sim.h` | All the rules: arena, movement, fighting, clocks, rewind, bots. It has no graphics, so a server could run it. |
+| `code/rules.h` | Every number that sets how the game plays |
+| `code/sim.h` | The match: players, clocks, rewind, the train. It and the next four have no graphics, so a server could run them. |
+| `code/movement.h`, `combat.h`, `bots.h`, `arena.h` | Moving, fighting, computer players, the station |
 | `code/main.cpp` | Input, drawing the world, sound cues |
 | `code/anim.h` | Fighter poses, your hands, the camera |
-| `code/screens.h` | The HUD and menus |
+| `code/effects.h` | Ribbons, shards and clock faces |
+| `code/hud.h`, `screens.h` | The HUD, and the menus |
 | `code/models.h` | The station, train, fighters and gloves, built from triangles |
 | `code/shaders.h` | Lighting and effects |
 | `code/audio.h` | Every sound, made from scratch at startup |
-| `REWINDERS - Game Design.md` | The full plan |
+| `PLAN.md` | What is done and what is next |
+| `REWINDERS - Game Design.md` | The full design |
 
 ## License
 

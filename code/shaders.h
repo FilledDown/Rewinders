@@ -139,7 +139,7 @@ layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) i
 out vec4 vc; out vec2 uv; void main(){ vc=c; uv=t; gl_Position = VP*vec4(p,1); })";
 inline const char* FX_FS = R"(
 in vec4 vc; in vec2 uv; out vec4 o;
-void main(){ float r = max(0.0,1.0-dot(uv,uv)); o = vec4(vc.rgb,vc.a*r*r); })";
+void main(){ if(uv.x>1.5){ o = vc; return; } float r = max(0.0,1.0-dot(uv,uv)); o = vec4(vc.rgb,vc.a*r*r); })";
 
 // After effects
 inline const char* POST_VS = R"(
