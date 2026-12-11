@@ -180,18 +180,17 @@ inline Mesh make_station() {
         slab(m, f * rotZ(0.9f) * move({0, 0.14f, 0.075f}), {0.03f, 0.18f, 0.01f}, INK, ENAMEL); slab(m, f * rotZ(-0.6f) * move({0, 0.2f, 0.08f}), {0.02f, 0.24f, 0.01f}, RED, ENAMEL);
     }
     // Hanging banners in each corner's colour
+    // Light strips
+    for (float s : {-1.f, 1.f}) { slab(m, {0, 2.36f, s * 6.02f}, {9, 0.03f, 0.03f}, VOLT, GLOW); slab(m, {s * 9.02f, 2.36f, 0}, {0.03f, 0.03f, 6}, VOLT, GLOW); }
+    slab(m, {0, 3.75f, -16.46f}, {20, 0.04f, 0.03f}, HOT, GLOW);
+    for (float z : {13.98f, 18.02f}) slab(m, {0, 0.8f, z}, {30, 0.03f, 0.03f}, ICE, GLOW);
+    for (float s : {-1.f, 1.f}) for (float y : {0.06f, 2.0f}) slab(m, {s * 1.57f, y, 0}, {0.02f, 0.02f, 6}, ICE, GLOW);
+    for (float s : {-1.f, 1.f}) for (float z : {-13.f, -4.f, 5.f}) slab(m, {s * 29.95f, 2.31f, z}, {0.03f, 0.04f, 3.5f}, s < 0 ? ICE : VOLT, GLOW);
     const struct { float x, z; V3 c; } flags[] = {{-24, -14, GREEN}, {-24, 2, GREEN}, {24, -14, YELLOW}, {24, 2, YELLOW}, {-12, -18, RED}, {12, -18, RED}, {-12, 10, BLUE}, {12, 10, BLUE}};
     for (auto& f : flags) { slab(m, {f.x, 9.2f, f.z}, {0.03f, 1.5f, 0.75f}, f.c, WOOD); slab(m, {f.x, 9.2f, f.z}, {0.04f, 1.1f, 0.16f}, CREAM, WOOD); slab(m, {f.x, 10.75f, f.z}, {0.06f, 0.06f, 0.9f}, BRASSY, BRASS); }
     // Railings along the gallery and footbridge
     for (float x = -19.5f; x < 20; x += 1) slab(m, {x, 4.96f, -16.6f}, {0.06f, 0.06f, 0.06f}, BRASSY, BRASS);
-    // Goods on the workshop shelves and market counters
-    Rng r(9);
-    auto toys = [&](float x0, float x1, float z0, float z1, float y, int n) { for (int i = 0; i < n; i++) { V3 c = std::initializer_list<V3>{RED, BLUE, YELLOW, GREEN, CREAM}.begin()[r.below(5)]; float s = r.in(0.07f, 0.16f); V3 p{r.in(x0, x1), y + s, r.in(z0, z1)}; if (r.f() < 0.5f) m.add(ball(s, 1, 8, 10, true, c), move(p)); else slab(m, move(p) * rotY(r.f() * 3), {s, s, s}, c, ENAMEL); } };
-    toys(-27.8f, -25.2f, 0.2f, 1, 1, 10);
-    toys(-23.9f, -23.3f, -9.8f, -3.2f, 2.6f, 14);
-    toys(-21.3f, -18.2f, -5.9f, -5.3f, 2.6f, 8);
     for (auto [x, z] : {std::pair{20.5f, -10.f}, {26.f, -5.5f}, {20.5f, -1.f}, {26.f, 3.5f}, {20.5f, 7.5f}}) {
-        toys(x - 1.8f, x + 1.8f, z - 1.15f, z - 0.7f, 1, 9);
         for (int i = 0; i < 8; i += 2) slab(m, {x - 1.75f + i * 0.5f, 2.5f, z}, {0.25f, 0.115f, 1.27f}, CREAM, ENAMEL);
     }
     return m;
@@ -218,9 +217,3 @@ inline Mesh make_train() {
     return m;
 }
 
-// --- the spring between a glove and a hand ----------------------------------------
-inline Mesh make_coil() { // one unit long, so it can be stretched
-    Mesh m;
-    for (int i = 0; i < 9; i++) m.add(ring(0.065f, 0.016f, paint::BRASSY, 16, 6), move({0, -(i + 0.5f) / 9, 0}) * rotX(PI / 2));
-    return m;
-}

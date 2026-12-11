@@ -11,13 +11,14 @@ struct Bit { V3 p, v, c; float t, life, size, grav; };
 struct Chunk { V3 p, v; float a, spin, t, size; V3 c; bool key; };
 struct Beam { V3 a, b, c; float w, t, life; };
 struct Ghost { V3 p; float yaw, t; int who; };
+constexpr float DYING = 0.85f; // how long the beaten take to fall apart
 struct Corpse { int style, glove, finisher, who; V3 p, v, paint; float yaw, spin, rate, t, key; };
 struct Feed { std::string by, who, how; bool mine; float t; };
 
 static Rng rng(GetTickCount());
 constexpr int PAINT_COUNT = 12;
-static const V3 PAINTS[PAINT_COUNT] = {hex(0x2F6FB0), hex(0x5E9E62), hex(0xE0AE3F), hex(0x8A5AA0), hex(0xE5853A), hex(0x3FA39C), hex(0x35323A), hex(0xD4608A), hex(0xB03A3A), hex(0x86D0A8), hex(0xEDE6D6), hex(0xD8A520)};
-static const char* HOW[HOWS] = {"punch", "hook", "smash", "kick", "tackle", "stomp", "wall slam", "train", "out of time"};
+static const V3 PAINTS[PAINT_COUNT] = {hex(0x2F6BFF), hex(0x8FD11F), hex(0xFFA918), hex(0x8448FF), hex(0xFF5C1F), hex(0x18BFD6), hex(0x3C404A), hex(0xFF3F86), hex(0xD81E34), hex(0x3FDB98), hex(0xE4DED0), hex(0xD9A11A)};
+static const char* HOW[HOWS] = {"punch", "hook", "smash", "kick", "tackle", "stomp", "wall slam", "rush", "dive kick", "riser", "ricochet", "phase", "echo", "power", "train", "out of time"};
 static const float SKILL[3] = {0.12f, 0.45f, 0.85f};
 static int ME = 0; // which of the eight is you
 static void animate(float dt);
@@ -33,7 +34,7 @@ static struct Game {
     V3 was[PLAYERS];
     float yaw = 0, pitch = 0, acc = 0, time = 0, state_t = 0;
     int count = 4, look = 0; // look: whoever you last hit
-    struct { bool fire, jump, slide, rewind, kick, block; } latch{};
+    struct { bool fire, jump, slide, rewind, kick, block, power; } latch{};
     V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0, rush = 0, frame_dt = 0, show_off = 9; // show_off: since you last changed your look
     std::string page; // which menu page is open
     float dial = LIFE, hitmark = 0, hurt = 0, shake = 0, kill_t = 0, blur = 0, sepia = 0, flash_t = 0;
@@ -46,7 +47,7 @@ static struct Game {
     bool tock = false;
 } g;
 
-static V3 tint(int i) { return g.w.rule().teams ? (i % 2 ? hex(0xD2453A) : hex(0x2F74C8)) : PAINTS[g.w.pl[i].colour % PAINT_COUNT]; }
+static V3 tint(int i) { return g.w.rule().teams ? (i % 2 ? hex(0xE02A38) : hex(0x2F6BFF)) : PAINTS[g.w.pl[i].colour % PAINT_COUNT]; }
 static bool playing() { return g.state == PLAY || g.state == PAUSE; }
 static bool me_alive() { return playing() && g.w.pl[ME].alive; }
 enum { OFFLINE, HOSTING, GUEST };
@@ -157,7 +158,7 @@ static void react(const Event& e) {
         V3 c = tint(e.a), at = e.p + V3{0, 1, 0};
         const Player& dead = w.pl[e.a];
         int fin = e.b >= 0 ? w.pl[e.b].finisher : 0;
-        g.corpses.push_back({dead.style, dead.glove, fin, e.a, e.p, e.q * 0.7f + V3{0, e.n == BY_CLOCK ? 1.f : 4.f, 0}, c, dead.yaw, 0, e.n == BY_CLOCK ? 0.f : rng.in(7, 13), e.n == BY_CLOCK ? 0.8f : 0.42f, g.key[e.a]});
+        g.corpses.push_back({dead.style, dead.glove, fin, e.a, e.p, e.q * 0.7f + V3{0, e.n == BY_CLOCK ? 1.f : 4.f, 0}, c, dead.yaw, 0, e.n == BY_CLOCK ? 0.f : rng.in(7, 13), DYING, 0});
         ring(at, g.cam - at, 1.9f, {1.6f, 1.1f, 0.4f}, 0.5f);
         if (e.b >= 0 && w.rule().clock) ring(w.pl[e.b].p + V3{0, 0.08f, 0}, {0, 1, 0}, 4.5f, {1.8f, 1.2f, 0.35f}, 0.7f); // time coming back
         g.feed.push_back({e.b >= 0 ? w.pl[e.b].name : "", w.pl[e.a].name, e.x > 0 ? "rewind kill" : e.n == BY_TRAIN && arena.drop ? "long drop" : HOW[e.n], playing() && (e.a == ME || e.b == ME), 4});
@@ -249,6 +250,7 @@ static Input my_input() {
     c.rewind = keys['Q'] || g.latch.rewind;
     c.kick = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.kick;
     c.block = keys[VK_RBUTTON] || g.latch.block;
+    c.power = keys['F'] || g.latch.power;
     return c;
 }
 static void tick() {
@@ -297,7 +299,7 @@ static void update(float real) {
         float sens = 0.0021f * save.sens;
         if (me_alive() || w.countdown > 0) { g.yaw = wrap(g.yaw - mdx * sens); g.pitch = clampf(g.pitch - mdy * sens, -1.5f, 1.5f); }
         g.latch.fire |= hit[VK_LBUTTON]; g.latch.jump |= hit[VK_SPACE]; g.latch.slide |= hit[VK_SHIFT] || hit[VK_CONTROL] || hit['C'];
-        g.latch.rewind |= hit['Q']; g.latch.kick |= hit['E'] || hit['V'] || hit[VK_XBUTTON1]; g.latch.block |= hit[VK_RBUTTON];
+        g.latch.rewind |= hit['Q']; g.latch.kick |= hit['E'] || hit['V'] || hit[VK_XBUTTON1]; g.latch.block |= hit[VK_RBUTTON]; g.latch.power |= hit['F'];
         bool choosing = !me_alive() || w.countdown > 0;
         for (int k = 0; k < 4; k++) if (choosing && hit['1' + k]) { save.glove = k; write_save(); audio::play(audio::CLICK); }
         int c = int(ceilf(w.countdown));
@@ -363,25 +365,45 @@ static void update(float real) {
 
 // --- drawing ------------------------------------------------------------------------
 struct FrameData { M4 vp, lvp; float v[12][4]; };
-struct Model3 { Batch station, train, coil, cube; };
+struct Model3 { Batch station, train, cube; };
 static Model3 models;
 static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
 constexpr float SHADOW_HALF = 40;
 
-struct Look { V3 paint, glow; float power = 0, flash = 0, ghost = 0, hands = 0; };
+struct Look { V3 paint, glow; float power = 0, flash = 0, ghost = 0, hands = 0, gone = 0; }; // gone: how far it has fallen apart
+static const M4* skin;
 static void put(const Prog& p, const Batch& b, const M4& m, const Look& l) {
     if (!b.count) return;
     glUniformMatrix4fv(p.M, 1, 0, m.m);
-    if (p.A >= 0) { glUniform4f(p.A, l.paint.x, l.paint.y, l.paint.z, 1); glUniform4f(p.B, l.glow.x, l.glow.y, l.glow.z, l.power); glUniform4f(p.C, l.flash, l.ghost, l.hands, 0); }
+    if (p.A >= 0) { glUniform4f(p.A, l.paint.x, l.paint.y, l.paint.z, 1); glUniform4f(p.B, l.glow.x, l.glow.y, l.glow.z, l.power); glUniform4f(p.C, l.flash, l.ghost, l.hands, l.gone); }
+    if (p.bones >= 0 && skin) glUniformMatrix4fv(p.bones, BONES, 0, skin[0].m);
     glBindVertexArray(b.vao);
     glDrawArraysInstanced(GL_TRIANGLES, 0, b.verts, b.count);
 }
 #include "anim.h"
+// Echoes: the past selves that rewinding leaves behind.
+template <class F> static void draw_echoes(F f) {
+    for (auto& e : g.w.echoes) {
+        if (e.at >= e.tape.size()) continue;
+        const Frame_& t = e.tape[e.at];
+        Body b = g.w.pl[e.who];
+        b.v = t.v; b.act = t.act; b.act_t = t.act_t; b.combo = t.combo; b.glove = t.glove; b.low = t.low; b.ground = t.ground; b.rewinding = -1; b.stun = 0; b.guard = -1; b.slide = t.low && t.ground ? 1.f : 0.f; b.k = Parkour{};
+        static Figure fig;
+        Choice c = whole_body(b, g.time, e.at * TICK * 2.6f);
+        fig.rig = sample(*c.clip, c.t);
+        if (const Clip* o = fist_clip(b)) { Rig r = sample(*o, b.swing() > 0 ? b.act_t / b.swing() * o->secs : 0); for (int k = 0; k < BONES; k++) if (!is_leg(k) && k != HIPS) fig.rig.q[k] = r.q[k]; }
+        Look l{tint(e.who), bright(e.who) * 0.7f}; l.ghost = 0.75f * std::min(1.f, (e.tape.size() - e.at) / 20.f);
+        draw_figure(b.style, move(t.p) * rotY(t.yaw), fig, t.glove, l, false, f);
+    }
+}
 template <class F> static void moving_things(bool include_me, F f) {
     World& w = g.w;
     for (int i = 0; i < PLAYERS; i++) if (w.pl[i].alive && (i != ME || include_me) && !((g.state == MENU || g.state == OVER) && len(w.pl[i].p - stage.at - V3{0, 0, arena.drop ? -1.5f : 1.5f}) < 3.4f)) {
-        Look l{tint(i), tint(i), 0.12f}; // a little glow, so nobody hides in the shade
+        if (w.pl[i].cloaked()) continue; // drawn later, as a shimmer
+        Look l{tint(i), bright_of(tint(i)), 0.3f}; // lit round the edges, so nobody hides in the shade
+        if (w.pl[i].power_t > 0) l.power = 1.6f;
+        if (w.pl[i].slow > 0) { l.glow = {0.3f, 0.6f, 1.6f}; l.power = 1.2f; }
         l.flash = std::max(0.f, 0.35f - w.pl[i].hurt_t * 4);
         if (w.pl[i].rewinding >= 0) { l.glow = tint(i); l.power = 0.6f; }
         fighter(i, where(i), w.pl[i].yaw, l, f);
@@ -390,19 +412,22 @@ template <class F> static void moving_things(bool include_me, F f) {
     for (auto& c : g.chunks) {
         float k = std::min(1.f, c.t * 2);
         M4 m = move(c.p) * rotY(c.a * 0.7f) * rotX(c.a);
-        c.key ? f(toys_.key, m * scale({k, k, k}), Look{}) : f(models.cube, m * scale(V3{1, 0.6f, 0.8f} * (c.size * k)), Look{c.c});
+        f(models.cube, m * scale(V3{1, 0.6f, 0.8f} * (c.size * k)), Look{c.c});
     }
     for (auto& q : g.corpses) {
         static Figure fig;
-        fig.rig = sample(clip("fall"), g.time * 2.2f + q.yaw);
-        Look l{q.paint, q.paint, 0.12f, clampf(q.t * 3 - 0.8f, 0, 0.5f)};
-        draw_figure(q.style, move(q.p) * rotY(q.yaw) * move({0, 0.9f, 0}) * rotX(q.spin) * move({0, -0.9f, 0}), fig, q.glove, q.key, l, l, false, f);
+        float age = DYING - q.t;
+        fig.rig = crossfade(sample(clip("hit"), 0), sample(clip("fall"), q.yaw), smooth(0.05f, 0.3f, age));
+        Look l{q.paint, bright_of(q.paint), 0.5f, clampf(0.35f - age * 2, 0, 0.35f)};
+        l.gone = smooth(0.15f, DYING, age);
+        draw_figure(q.style, move(q.p) * rotY(q.yaw) * move({0, 0.9f, 0}) * rotX(0.9f * smooth(0, 0.4f, age)) * move({0, -0.9f, 0}), fig, q.glove, l, false, f);
     }
     if (g.state == MENU || g.state == OVER) { // your fighter, on show
         const bool over = g.state == OVER;
         int who = over ? std::max(0, w.winner) : -1;
         Look l{over ? tint(who) : PAINTS[save.paint]};
-        draw_figure(over ? w.pl[who].style : save.style, move(stage.at) * rotY((arena.drop ? 0 : PI) + stage.turn), stage.fig, over ? w.pl[who].glove : save.glove, g.time * 3, l, l, false, f);
+        l.glow = l.paint; l.power = 0.5f;
+        draw_figure(over ? w.pl[who].style : save.style, move(stage.at) * rotY((arena.drop ? 0 : PI) + stage.turn), stage.fig, over ? w.pl[who].glove : save.glove, l, false, f);
     }
     if (!arena.train) return;
     // The station clock shows how much of the match is left
@@ -432,6 +457,7 @@ static void streak(V3 a, V3 b, float w, V3 c, float alpha) {
     if (dot(s, s) < 1e-9f) return;
     fx_quad((a + b) * 0.5f, d * 0.5f, norm(s) * w, c, alpha, 0.25f);
 }
+#include "effects_draw.h"
 static void flush_fx() {
     if (fx.empty()) return;
     glUseProgram(p_fx.id);
@@ -448,7 +474,7 @@ static void upload_frame(const M4& vp, const M4& lvp, V3 cam, const M4& basis, f
     set(0, cam, g.time); set(1, col(basis, 0), tx); set(2, col(basis, 1), ty); set(3, col(basis, 2) * -1.f, 0);
     const Sky& k = arena.sky;
     set(4, k.top, 0); set(5, k.horizon, 0); set(6, k.light, 0); set(7, k.sun, 0);
-    set(8, k.ambient, 0); set(9, k.bounce, 0); set(10, {1.f / SHADOW, SHADOW_HALF * 2 / SHADOW * 2.5f, 0}, k.fog); set(11, {}, 0);
+    set(8, k.ambient, 0); set(9, k.bounce, 0); set(10, {1.f / SHADOW, SHADOW_HALF * 2 / SHADOW * 2.5f, 0}, k.fog); set(11, k.lamp, 0);
     glBindBuffer(GL_UNIFORM_BUFFER, ubo);
     glBufferData(GL_UNIFORM_BUFFER, sizeof fd, &fd, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
@@ -457,10 +483,10 @@ static void upload_frame(const M4& vp, const M4& lvp, V3 cam, const M4& basis, f
 static Target icons;
 static void draw_icons() {
     if (!icons.fbo) {
-        make_target(icons, 2048, 1024);
+        make_target(icons, 2048, 1536);
         GLuint depth;
         glGenRenderbuffers(1, &depth); glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, 2048, 1024);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, 2048, 1536);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, icons.fbo);
@@ -472,15 +498,20 @@ static void draw_icons() {
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
     Look l{PAINTS[save.paint]}; l.hands = 1;
     static Figure fig; fig.rig = sample(clip("idle"), g.time);
-    for (int t = 0; t < 8; t++) {
+    for (int t = 0; t < 10; t++) {
         bool gun = t < 4;
-        V3 cam = gun ? V3{0, 0.1f, 1.75f} : V3{0, 1.06f, 3.5f};
+        V3 cam = gun ? V3{0, 0.1f, 1.75f} : V3{0, 1.32f, 2.2f};
         const float T = 0.36f, n = 0.1f, f = 20;
         M4 proj{{1 / T, 0, 0, 0, 0, 1 / T, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
         glViewport(t % 4 * 512, t / 4 * 512, 512, 512);
         upload_frame(proj * move(-cam), lit, cam, M4{}, T, T);
-        if (gun) show(toys_.glove[t], rotX(0.35f) * rotY(g.time * 1.1f + t) * rotZ(PI - 0.25f) * scale({1.55f, 1.55f, 1.55f}) * move({0, 0.17f, 0}), l);
-        else draw_figure(t < 7 ? t - 4 : save.style, rotY(t < 7 ? PI + 0.45f + 0.25f * sinf(g.time * 1.3f + t) : g.time * 0.9f), fig, save.glove, g.time * 4, l, l, false, show);
+        if (gun) { // the pair, held up
+            static M4 bone[BONES];
+            Rig r; for (int s = 0; s < 2; s++) { r.q[s ? ARM_R : ARM_L] = about({0, 0, 1}, (s ? -1 : 1) * 0.12f); r.q[s ? KNUC_R : KNUC_L] = about({0, 0, 1}, (s ? -1 : 1) * 1.4f); }
+            pose_bones(r, 0, 0, bone); to_skin(bone); skin = bone;
+            show(art.gear[t], rotX(0.35f) * rotY(0.5f + 0.35f * sinf(g.time * 0.9f + t)) * scale({1.75f, 1.75f, 1.75f}) * rotX(PI) * move({0, -0.9f, 0}), l);
+            skin = nullptr;
+        } else draw_figure(t - 4, rotY(PI + 0.35f + 0.2f * sinf(g.time * 1.1f + t)), fig, -1, l, false, show);
     }
     glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST);
 }
@@ -518,6 +549,8 @@ static void draw_scene() {
         fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : me.act == KICKING ? 0.35f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : me.act == KICKING ? 0.35f : 0, 0}, g.yaw, Look{tint(ME)}, show, true);
     }
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glDepthMask(0);
+    for (int i = 0; i < PLAYERS; i++) if (g.w.pl[i].alive && g.w.pl[i].cloaked() && (i != ME || !me_alive())) { Look l{tint(i), bright(i) * 0.25f}; l.ghost = 0.22f; fighter(i, where(i), g.w.pl[i].yaw, l, show); }
+    draw_echoes(show);
     for (auto& q : g.ghosts) if (q.who != ME || !me_alive()) { Look l{tint(q.who), tint(q.who) * 0.8f + V3{0.3f, 0.2f, 0.05f}}; l.ghost = clampf(q.t * 4, 0, 1); fighter(q.who, q.p, q.yaw, l, show); }
     glDisable(GL_CULL_FACE);
 
@@ -584,10 +617,10 @@ static void setup_graphics() {
     stream(vao_fx, vbo_fx, sizeof(FxVtx), {3, 4, 2});
     stream(vao_ui, vbo_ui, sizeof(UiVtx), {2, 2, 4});
     make_fonts();
-    load_toys();
-    Mesh train = make_train(), coil = make_coil(), cube;
+    load_art();
+    Mesh train = make_train(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
-    models.train = make_batch(train); models.coil = make_batch(coil); models.cube = make_batch(cube);
+    models.train = make_batch(train); models.cube = make_batch(cube);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW, SHADOW, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);

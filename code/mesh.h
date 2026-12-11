@@ -3,7 +3,7 @@
 #include "core.h"
 
 // --- meshes ---------------------------------------------------------------
-struct Vtx { V3 p, n, k; float ao = 1, mat = 0, lamp = 0.12f; }; // k = colour, ao = how open to the sky
+struct Vtx { V3 p, n, k; float ao = 1, mat = 0, lamp = 0.12f; uint8_t bone[4] = {}, weight[4] = {}; }; // k = colour, ao = how open to the sky
 struct Mesh {
     std::vector<Vtx> v;
     GLuint vbo = 0;
@@ -36,6 +36,8 @@ inline Batch make_batch(Mesh& m, const std::vector<M4>& places) {
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     for (int i = 0; i < 3; i++) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, 3, GL_FLOAT, 0, sizeof(Vtx), (void*)(size_t)(i * 12)); }
     glEnableVertexAttribArray(6); glVertexAttribPointer(6, 3, GL_FLOAT, 0, sizeof(Vtx), (void*)36);
+    glEnableVertexAttribArray(7); glVertexAttribPointer(7, 4, GL_UNSIGNED_BYTE, 0, sizeof(Vtx), (void*)48);
+    glEnableVertexAttribArray(8); glVertexAttribPointer(8, 4, GL_UNSIGNED_BYTE, 1, sizeof(Vtx), (void*)52);
     glGenBuffers(1, &ib);
     glBindBuffer(GL_ARRAY_BUFFER, ib);
     glBufferData(GL_ARRAY_BUFFER, rows.size() * 4, rows.data(), GL_STATIC_DRAW);

@@ -38,7 +38,7 @@ inline bool World::dash(int i, const Input& c, V3 wish, V3& h) {
     Parkour& k = p.k;
     bool landing = p.v.y < -HARD_FALL * 0.8f && wall_ray(p.p + V3{0, 0.3f, 0}, {0, -1, 0}, 3.5f) < 3.5f; // then Shift means "roll"
     if (c.slide && !p.was.slide && !p.ground && p.coyote <= 0 && k.dash_cd <= 0 && !landing) {
-        k.dash = norm(wish); k.dash_t = 0; k.dash_cd = DASH_WAIT; k.entry = len(h); k.lock = 0.15f; k.wall = {}; k.rising = false;
+        k.dash = norm(wish); k.dash_t = 0; k.dash_cd = DASH_WAIT * p.gift().dash; k.entry = len(h); k.lock = 0.15f; k.wall = {}; k.rising = false;
         feed(p, 0.08f);
         say(E_DASH, i, -1, p.p, k.dash);
     }
@@ -66,7 +66,9 @@ inline void World::steer(int i, const Input& c, V3 wish, V3& h) {
         if (!c.slide || sp < 6) p.slide = 0;
     } else if (p.ground) {
         float most = (RUN + FLOW * k.flow) * (k.hard_t < 0.28f ? 0.6f : 1.f);
+        most *= p.gift().speed;
         if (p.guard >= 0) most = 5.5f;
+        if (p.slow > 0) most *= 0.5f;
         if (sp > most && dot(h, wish) > 0) most = std::max(most, sp - 8 * TICK); // faster than you can run: bleed it off slowly
         V3 gap = wish * most - h;
         float grip = (p.knock_t < 0.4f || p.stun > 0 ? 14 : wl < 0.1f ? 55 : dot(h, wish) < 0 ? 115 : 80) * TICK, l = len(gap); // you skid when hit, and turn on a pin
@@ -172,7 +174,7 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
             v = 0;
         }
     }
-    if (!on_wall && k.dash_t >= DASH_TIME) p.v.y -= GRAVITY * rule().gravity * (p.v.y < 0 ? 1.15f : 1.f) * TICK;
+    if (!on_wall && k.dash_t >= DASH_TIME && !(p.act == DIVING && p.act_t < 0.35f)) p.v.y -= GRAVITY * rule().gravity * (p.v.y < 0 ? 1.15f : 1.f) * TICK;
     V3 q = p.p;
     q.y += p.v.y * TICK;
     float top = overlap_top(q, tall);

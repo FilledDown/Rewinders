@@ -8,13 +8,13 @@
 #pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E01; // change the last digits whenever a packet changes shape
+constexpr uint32_t MAGIC = 0x52574E02; // change the last digits whenever a packet changes shape
 constexpr int PORT = 27020, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
 enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE };
 
 struct Head { uint32_t magic = MAGIC, kind = 0; };
-struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0; char name[16] = ""; };
+struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0; char name[16] = ""; };
 struct Hello : Head { Look_ look; };
 struct Welcome : Head { int slot = 0; };
 struct Press { float x, z, yaw, pitch; uint32_t buttons; };
@@ -24,15 +24,15 @@ struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
 struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0; };
 
 inline float sane(float v, float lo, float hi) { return std::isfinite(v) ? clampf(v, lo, hi) : 0; }
-inline Press pack(const Input& c) { return {c.x, c.z, c.yaw, c.pitch, uint32_t(int(c.fire) | int(c.jump) << 1 | int(c.slide) << 2 | int(c.rewind) << 3 | int(c.kick) << 4 | int(c.block) << 5)}; }
+inline Press pack(const Input& c) { return {c.x, c.z, c.yaw, c.pitch, uint32_t(int(c.fire) | int(c.jump) << 1 | int(c.slide) << 2 | int(c.rewind) << 3 | int(c.kick) << 4 | int(c.block) << 5 | int(c.power) << 6)}; }
 inline Input unpack(const Press& p) {
     Input c;
     c.x = sane(p.x, -1, 1); c.z = sane(p.z, -1, 1); c.yaw = sane(p.yaw, -100, 100); c.pitch = sane(p.pitch, -1.5f, 1.5f);
-    c.fire = p.buttons & 1; c.jump = p.buttons >> 1 & 1; c.slide = p.buttons >> 2 & 1; c.rewind = p.buttons >> 3 & 1; c.kick = p.buttons >> 4 & 1; c.block = p.buttons >> 5 & 1;
+    c.fire = p.buttons & 1; c.jump = p.buttons >> 1 & 1; c.slide = p.buttons >> 2 & 1; c.rewind = p.buttons >> 3 & 1; c.kick = p.buttons >> 4 & 1; c.block = p.buttons >> 5 & 1; c.power = p.buttons >> 6 & 1;
     return c;
 }
 inline Look_ sane(Look_ l) {
-    l.style = std::clamp(l.style, 0, 5); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, 4); l.finisher = std::clamp(l.finisher, 0, 3); l.glove = std::clamp(l.glove, 0, 3);
+    l.style = std::clamp(l.style, 0, 5); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, 4); l.finisher = std::clamp(l.finisher, 0, 3); l.glove = std::clamp(l.glove, 0, 3); l.form = std::clamp(l.form, 0, STYLE_COUNT - 1);
     l.name[15] = 0;
     for (char* c = l.name; *c; c++) if (*c < 32 || *c > 126) *c = '?';
     if (!l.name[0]) strcpy_s(l.name, "Player");
@@ -83,7 +83,7 @@ struct Host {
     void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) { // after a match begins, puts everyone's name and looks back
-        for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.person = true; strcpy_s(q.name, p.look.name); }
+        for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.form = p.look.form; q.person = true; strcpy_s(q.name, p.look.name); }
     }
     void leave(World& w, size_t k) { w.pl[peers[k].slot].person = false; strcpy_s(w.pl[peers[k].slot].name, "Wind-up"); peers.erase(peers.begin() + k); } // a bot takes over
     void receive(World& w, int me, int map, double now) {
@@ -192,7 +192,7 @@ struct Client {
                     event = id;
                     Event e = q->e[i];
                     e.a = std::clamp(e.a, -1, PLAYERS - 1); e.b = std::clamp(e.b, -1, PLAYERS - 1); e.n = std::clamp(e.n, 0, HOWS - 1);
-                    if (e.type >= 0 && e.type <= E_GRAB && !own(e)) w.events.push_back(e);
+                    if (e.type >= 0 && e.type <= E_ECHO && !own(e)) w.events.push_back(e);
                 }
             }
         }
@@ -208,7 +208,7 @@ struct Client {
             Player& p = w.pl[i];
             V3 shown = p.p;
             (Body&)p = s.body[i];
-            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, 5); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, 4); p.finisher = std::clamp(p.finisher, 0, 3); p.act = std::clamp(p.act, 0, int(KICKING)); p.name[15] = 0;
+            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, 5); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, 4); p.finisher = std::clamp(p.finisher, 0, 3); p.act = std::clamp(p.act, 0, int(PHASING)); p.form = std::clamp(p.form, 0, STYLE_COUNT - 1); p.name[15] = 0;
             p.k.zip = 0;
             if (!std::isfinite(p.p.x + p.p.y + p.p.z + p.v.x + p.v.y + p.v.z)) { p.p = shown; p.v = {}; }
             if (i != slot && !first && len(shown - p.p) < 2.5f) p.p = mix(shown, p.p, 0.4f); // others glide to where they are

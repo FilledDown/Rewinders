@@ -20,3 +20,30 @@ inline const Mode MODES[] = {
     {"Moon", "Rewinders with hardly any gravity.", false, 0, true, 25, 300, 0.45f},
 };
 constexpr int MODE_COUNT = 5;
+
+// Styles: what you roll for. The rarer the tier, the more it gives you, and the stronger the players you are matched with.
+enum { COMMON, RARE, EPIC, LEGENDARY, MYTHIC, TIERS };
+inline const char* TIER_NAMES[TIERS] = {"Common", "Rare", "Epic", "Legendary", "Mythic"};
+constexpr float TIER_ODDS[TIERS] = {0.52f, 0.28f, 0.13f, 0.055f, 0.015f};
+enum { NO_POWER, BLINK, QUAKE, CLOAK, UNSTOPPABLE, STASIS, DOUBLE, ZERO_HOUR };
+// Everything is a multiple of normal, except hp and leech. power is what F does, every `wait` seconds.
+struct Style { const char *name, *what; int tier; float dmg, speed, hp, dash, clock, steal, leech; int power; float wait; const char* does; };
+inline const Style STYLES_[] = {
+    {"Street", "No edge yet.", COMMON, 1, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Drifter", "4% faster", COMMON, 1, 1.04f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Scrapper", "5% more damage", COMMON, 1.05f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Tough", "10 more health", COMMON, 1, 1, 10, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Boxer", "10% more damage", RARE, 1.10f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Runner", "8% faster", RARE, 1, 1.08f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Iron", "20 more health", RARE, 1, 1, 20, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Pickpocket", "Steals 60% more time", RARE, 1, 1, 0, 1, 1, 1.6f, 0, NO_POWER, 0, ""},
+    {"Volt", "6% faster, dash recharges 30% faster", EPIC, 1, 1.06f, 0, 0.7f, 1, 1, 0, BLINK, 8, "Blink: jump seven metres forward"},
+    {"Quake", "10% more damage", EPIC, 1.10f, 1, 0, 1, 1, 1, 0, QUAKE, 10, "Quake: knock everyone near you flying"},
+    {"Leech", "Heals for a quarter of the damage you do", EPIC, 1, 1, 0, 1, 1, 1, 0.25f, NO_POWER, 0, ""},
+    {"Phantom", "8% faster, 6% more damage", LEGENDARY, 1.06f, 1.08f, 0, 1, 1, 1, 0, CLOAK, 14, "Cloak: almost invisible for three seconds"},
+    {"Titan", "30 more health, 10% more damage", LEGENDARY, 1.10f, 1, 30, 1, 1, 1, 0, UNSTOPPABLE, 14, "Unstoppable: nothing moves or stuns you for three seconds"},
+    {"Chrono", "Your clock runs 20% slower", LEGENDARY, 1, 1.04f, 0, 1, 0.8f, 1, 0, STASIS, 13, "Stasis: slow everyone near you"},
+    {"Paradox", "10% more damage, 6% faster", MYTHIC, 1.10f, 1.06f, 0, 0.85f, 1, 1.3f, 0, DOUBLE, 9, "Double: send out an echo without rewinding"},
+    {"Zero Hour", "8% faster, clock runs 15% slower", MYTHIC, 1.05f, 1.08f, 10, 1, 0.85f, 1, 0, ZERO_HOUR, 15, "Zero Hour: freeze everyone near you"},
+};
+constexpr int STYLE_COUNT = 16;

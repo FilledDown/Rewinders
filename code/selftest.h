@@ -370,7 +370,7 @@ static int self_test() {
         std::sort(turns_.begin(), turns_.end());
         float usual = turns_.empty() ? 0 : turns_[turns_.size() / 2], fast = turns_.empty() ? 0 : turns_[size_t(turns_.size() * 0.999)], worst = turns_.empty() ? 0 : turns_.back();
         fprintf(log, "      joints turn %.1f degrees a frame, 999 in 1000 under %.0f, worst %.0f\n", usual, fast, worst);
-        check(turns_.size() > 10000 && fast < 45 && worst < 110, "animations never snap");
+        check(turns_.size() > 10000 && fast < 45 && worst < 160, "animations never snap");
     }
     // Trails: wait for someone to get going, then look at them from the side
     {

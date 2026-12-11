@@ -18,7 +18,7 @@ inline void steps(float x0, float z0, float y0, float x1, float z1, float y1, fl
 inline void build_terminus() {
     using namespace paint;
     arena.name = "Terminus"; arena.train = true; arena.drop = false; arena.tallest = 6;
-    arena.sky = {norm({0.45f, 0.74f, 0.50f}), hex(0xFFDDA8), hex(0x2E86E8), hex(0xFFEFD2), hex(0xA9C4E6) * 0.8f, hex(0xD2A97C) * 0.45f, 0.0028f};
+    arena.sky = {norm({0.45f, 0.74f, 0.50f}), hex(0x9DB8F0) * 0.75f, hex(0x060A18), hex(0x24375E), hex(0x5A74AC) * 0.62f, hex(0x4A4038) * 0.5f, 0.005f, V3{1.0f, 0.60f, 0.27f} * 2.3f};
     for (float x : {-23.f, -12.f, 12.f, 23.f}) for (float z : {-8.f, 5.f}) arena.lamps.push_back({x, 5.4f, z});
     for (float x : {-15.f, -5.f, 5.f, 15.f}) arena.lamps.push_back({x, 3.2f, -19.5f});
     for (float x : {-20.f, 0.f, 10.f, 24.f}) arena.lamps.push_back({x, 4.6f, 20.5f});
@@ -106,6 +106,8 @@ inline void build_terminus() {
     add(12, 0.9f, 11.3f, 14, 2.1f, 12.5f, OAK, WOOD);
     add(22, 0.9f, 11, 23.2f, 2.3f, 12.2f, OAK, WOOD);
 
+    for (float x : {-8.f, 0.f, 8.f}) arena.lamps.push_back({x, 4.9f, -5}); // floodlights
+    for (float z : {-3.f, 3.f}) arena.lamps.push_back({0, 1.8f, z});
     arena.pads = {{-12.6f, 0, -9.5f}, {12.5f, 0, 7.8f}, {23, 0, -15.6f}};
     arena.zips = {{{18.5f, 6.5f, -17}, {17, 6.0f, 19.6f}}, {{-18.5f, 6.5f, -17}, {-14.75f, 6.6f, 11.4f}}};
     const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
@@ -116,7 +118,7 @@ inline void build_terminus() {
 inline void build_skyline() {
     using namespace paint;
     arena.name = "Skyline"; arena.train = false; arena.drop = true; arena.tallest = 9.5f;
-    arena.sky = {norm({-0.62f, 0.34f, -0.45f}), hex(0xFF9A62), hex(0x2A2F7A), hex(0xF2906A), hex(0xA09CDC) * 0.95f, hex(0xA06A88) * 0.6f, 0.006f};
+    arena.sky = {norm({-0.62f, 0.34f, -0.45f}), hex(0xFF8A5A) * 0.9f, hex(0x141640), hex(0xC0567A), hex(0x8A86D8) * 0.75f, hex(0xA06A88) * 0.6f, 0.006f, V3{1.0f, 0.5f, 0.28f} * 1.6f};
     const V3 slate = hex(0x5B6078), plum = hex(0x7A5570), teal = hex(0x3F6F78), brick = hex(0xA8573F), tar = hex(0x6E6A72);
     // The tall buildings all round
     add(-31, -40, -23, 31, 15, -22, plum, WALL); add(-31, -40, 22, 31, 15, 23, teal, WALL); add(-31, -40, -22, -30, 15, 22, brick, WALL); add(30, -40, -22, 31, 15, 22, slate, WALL);
@@ -157,7 +159,7 @@ inline void build_skyline() {
 
 constexpr int MAP_COUNT = 2;
 inline const char* MAP_NAMES[MAP_COUNT] = {"Terminus", "Skyline"};
-inline const char* MAP_FEEL[MAP_COUNT] = {"A toy railway station. Mind the train.", "Rooftops at dusk. Mind the gap."};
+inline const char* MAP_FEEL[MAP_COUNT] = {"A station after midnight. Watch for the train.", "Rooftops at dusk. Do not fall."};
 inline int map_now = -1;
 inline void build_arena(int map) {
     map_now = map;

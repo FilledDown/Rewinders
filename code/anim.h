@@ -18,43 +18,62 @@ struct Melt { // carries the last pose into a new animation, then lets go of it
         last = pose;
     }
 };
+constexpr int SWOOSH = 9; // how many frames of fist trail
+struct Swoosh { V3 p[SWOOSH]; int n = 0; float heat = 0; void add(V3 at) { for (int k = std::min(n, SWOOSH - 1); k > 0; k--) p[k] = p[k - 1]; p[0] = at; n = std::min(n + 1, SWOOSH); } };
 static struct Figure {
     Rig rig;
     Melt body, hands; // one for each layer
     const Clip* base = nullptr; const Clip* over = nullptr;
     float phase = 0, idle = 0, fists = 0, over_t = 0, act_was = 0;
-    float squash = 1, squash_v = 0, left = 0, right = 0; // left, right: how far each glove has sprung out
-    Spring1 lean, tip, twist, nod, flinch;
-    V3 v;
+    float squash = 1, squash_v = 0, left = 0, right = 0; // left, right: how far each weapon has shot out
+    Spring1 lean, tip, twist, nod, flinch, tail[3], sway;
+    V3 v, fist[2]; // fist: where they last were in the world
+    Swoosh trail[2];
 } figures[PLAYERS];
 static void squish(int i, float push) { figures[i].squash_v += push; }
 
+static bool striking(const Body& p) { return p.act == JABBING || p.act == HOOKING || p.act == SMASHING || p.act >= KICKING; }
+static const Clip& weapon_clip(const char* n, int glove) { return clip(n + std::to_string(glove)); }
 struct Choice { const Clip* clip; float t; float melt; };
-static Choice whole_body(const Player& p, const Figure& f) { // which animation, and where in it
+static Choice whole_body(const Body& p, float idle, float phase) { // which animation, and where in it
     const Parkour& k = p.k;
     float sp = hypotf(p.v.x, p.v.z);
     auto c = [](const char* n, float t, float melt = 0.16f) { return Choice{&clip(n), t, melt}; };
+    auto at = [](const Clip& q, float t, float melt) { return Choice{&q, t, melt}; };
     if (p.rewinding >= 0) return c("rewind", p.rewinding, 0.1f);
-    if (p.stun > 0) return c("stun", f.idle, 0.12f);
+    if (p.stun > 0) return c("stun", idle, 0.12f);
+    switch (p.act) {
+    case RUSHING: return c("rush", p.act_t, 0.05f);
+    case DIVING: return c("dive", p.act_t, 0.06f);
+    case RISING: return c("riser", p.act_t, 0.05f);
+    case REBOUNDING: return c("ricochet", p.act_t, 0.05f);
+    case PHASING: return c("phase", p.act_t, 0.04f);
+    case KICKING: return c("kick", p.act_t, 0.06f);
+    case HOOKING: if (p.glove == 1) return at(clip("hook1"), p.act_t / std::max(p.swing(), 0.01f) * clip("hook1").secs, 0.06f); break;
+    case SMASHING: if (sp < 14) return at(weapon_clip("smash", p.glove), p.act_t, 0.08f); break;
+    }
     if (k.roll_t < 0.46f) return c("roll", k.roll_t, 0.06f);
     if (k.move == VAULT) return c("vault", k.t / k.secs * clip("vault").secs, 0.07f);
     if (k.move == MANTLE) return c("mantle", k.t / k.secs * clip("mantle").secs, 0.1f);
-    if (k.move == ZIPPING) return c("zip", f.idle, 0.14f);
-    if (k.climbing) return c("climb", f.idle * 1.15f, 0.1f);
-    if (p.act == KICKING) return c("kick", p.act_t, 0.07f);
-    if (p.act == SMASHING && sp < 14) return c("smash", p.act_t, 0.1f);
-    if (p.slide > 0) return c("slide", f.idle, 0.12f);
+    if (k.move == ZIPPING) return c("zip", idle, 0.14f);
+    if (k.climbing) return c("climb", idle * 1.15f, 0.1f);
+    if (p.slide > 0) return c("slide", idle, 0.12f);
     if (k.dash_t < 0.34f) return c("dash", k.dash_t, 0.06f);
     if (k.kick_t < 0.36f && !p.ground) return c("kickoff", k.kick_t, 0.07f);
-    if (dot(k.wall, k.wall) > 0) return c("run", f.phase, 0.12f);
-    if (!p.ground) return k.air < 0.5f && p.v.y > -3 ? c("jump", k.air, 0.08f) : c("fall", f.idle, 0.25f);
+    if (dot(k.wall, k.wall) > 0) return c("run", phase, 0.12f);
+    if (!p.ground) return k.air < 0.5f && p.v.y > -3 ? c("jump", k.air, 0.08f) : c("fall", idle, 0.25f);
     if ((k.land_t < 0.3f && sp < 5) || k.hard_t < 0.3f) return c("land", std::min(k.land_t, k.hard_t), 0.08f);
-    if (sp < 0.6f) return c("idle", f.idle, 0.22f);
-    return c("run", f.phase, 0.16f);
+    if (sp < 0.6f) return c("idle", idle, 0.22f);
+    return c("run", phase, 0.16f);
 }
-static const Clip* fist_clip(const Player& p) {
+static const Clip* fist_clip(const Body& p) {
     if (p.guard >= 0) return &clip("block");
-    switch (p.act) { case JABBING: return &clip(p.combo % 2 ? "jabR" : "jabL"); case HOOKING: return &clip("hook"); case CHARGING: return &clip("charge"); case SMASHING: return &clip("smash"); }
+    switch (p.act) {
+    case JABBING: return &weapon_clip(p.combo % 2 ? "jabR" : "jabL", p.glove);
+    case HOOKING: return p.glove == 1 ? nullptr : &weapon_clip("hook", p.glove);
+    case CHARGING: return &weapon_clip("charge", p.glove);
+    case SMASHING: return &weapon_clip("smash", p.glove);
+    }
     return nullptr;
 }
 static void animate(float dt) {
@@ -67,10 +86,10 @@ static void animate(float dt) {
         float sp = hypotf(p.v.x, p.v.z), fwd = dot(p.v, ahead), across = dot(p.v, side);
         f.idle += dt;
         float run = smooth(2.5f, 7, sp), back = fwd < -0.5f && fabsf(across) < -fwd * 1.5f ? -1.f : 1.f;
-        f.phase += dt * sp / (lerpf(1.35f, 3.2f, run) + std::max(0.f, sp - RUN) * 0.2f) * back; // one whole cycle every so many metres, so feet never skate
+        f.phase += dt * sp / (lerpf(1.6f, 3.7f, run) + std::max(0.f, sp - RUN) * 0.22f) * back; // one whole cycle every so many metres, so feet never skate
         f.phase -= floorf(f.phase);
         // The whole body
-        Choice c = whole_body(p, f);
+        Choice c = whole_body(p, f.idle, f.phase);
         Rig pose = sample(*c.clip, c.t);
         if (c.clip == &clip("run")) { if (run < 1) pose = crossfade(sample(clip("walk"), f.phase), pose, run); if (sp < 2.5f) pose = crossfade(sample(clip("idle"), f.idle), pose, smooth(0.4f, 2.5f, sp)); }
         if (c.clip != f.base) {
@@ -81,20 +100,20 @@ static void animate(float dt) {
         // Hips turn towards where you are going, shoulders stay on the target
         float go = p.ground && sp > 1 && c.clip == &clip("run") ? clampf(atan2f(across * back, fwd * back), -1.1f, 1.1f) : 0;
         f.twist.go(go, 180, 24, dt);
-        pose.q[HIPS] = about(Y, -f.twist.x) * pose.q[HIPS]; pose.q[CHEST] = about(Y, f.twist.x * 0.9f) * pose.q[CHEST];
+        pose.q[HIPS] = about(Y, -f.twist.x) * pose.q[HIPS]; pose.q[BELLY] = about(Y, f.twist.x * 0.45f) * pose.q[BELLY]; pose.q[CHEST] = about(Y, f.twist.x * 0.5f) * pose.q[CHEST];
         // Fists over the top
         const Clip* fists = fist_clip(p);
         bool again = fists && (fists != f.over || p.act_t < f.act_was); // a new punch, even if it's the same kind
         f.act_was = p.act_t;
         if (fists) { f.over = fists; f.over_t = p.act == JABBING || p.act == HOOKING || p.act == SMASHING ? p.act_t / std::max(p.swing(), 0.01f) * fists->secs : f.idle; }
-        f.fists = fists ? std::min(1.f, f.fists + dt / 0.05f) : std::max(0.f, f.fists - dt / 0.2f);
+        f.fists = fists ? std::min(1.f, f.fists + dt / 0.04f) : std::max(0.f, f.fists - dt / 0.2f);
         if (f.over && f.fists > 0) {
             if (!fists) f.over_t += dt;
             Rig o = sample(*f.over, f.over_t);
-            if (again && f.fists > 0.2f) f.hands.start(o, 0.09f);
+            if (again && f.fists > 0.2f) f.hands.start(o, 0.07f);
             f.hands.go(o, dt);
             float w = f.fists * f.fists * (3 - 2 * f.fists), legs = w * (1 - smooth(0.5f, 3, sp)) * (p.ground ? 1 : 0);
-            for (int b = 0; b < BONES; b++) pose.q[b] = slerp(pose.q[b], o.q[b], b == HIPS ? std::max(legs, w * 0.3f) : b < THIGH_L ? w : legs);
+            for (int b = 0; b < BONES; b++) pose.q[b] = slerp(pose.q[b], o.q[b], b == HIPS ? std::max(legs, w * 0.4f) : is_leg(b) ? legs : w);
             pose.loc = mix(pose.loc, o.loc, legs);
         }
         f.rig = pose;
@@ -102,118 +121,156 @@ static void animate(float dt) {
         V3 push = (p.v - f.v) * (1 / std::max(dt, 0.001f)); f.v = p.v;
         f.lean.go(clampf(-dot(push, ahead) * 0.004f - fwd * 0.006f, -0.4f, 0.4f), 120, 17, dt);
         f.tip.go(clampf(-dot(push, side) * 0.005f, -0.35f, 0.35f) - 0.45f * dot(k.wall, side) + (p.slide > 0 ? -across * 0.02f : 0), 120, 15, dt);
-        f.nod.go(p.stun > 0 ? 0 : p.pitch, 200, 26, dt);
+        f.nod.go(p.stun > 0 || p.act == DIVING ? 0 : p.pitch, 200, 26, dt);
         f.rig.q[HIPS] = about(Z, f.tip.x) * about(X, f.lean.x) * f.rig.q[HIPS];
-        f.rig.q[CHEST] = about(X, f.nod.x * 0.35f) * f.rig.q[CHEST]; f.rig.q[SKULL] = about(X, f.nod.x * 0.45f) * f.rig.q[SKULL];
-        for (int b : {ARM_L, ARM_R}) f.rig.q[b] = about(X, f.nod.x * 0.5f * f.fists) * f.rig.q[b];
+        for (int b : {BELLY, CHEST, NECK, SKULL}) f.rig.q[b] = about(X, f.nod.x * 0.2f) * f.rig.q[b];
+        for (int b : {ARM_L, ARM_R}) f.rig.q[b] = about(X, f.nod.x * 0.4f * f.fists) * f.rig.q[b];
         f.flinch.go(p.hurt_t < 0.09f ? 1.f : 0.f, 420, 30, dt);
-        if (fabsf(f.flinch.x) > 0.01f) { static const Rig hurt = sample(clip("hit"), 0); for (int b : {CHEST, SKULL, ARM_L, ARM_R}) f.rig.q[b] = f.rig.q[b] * slerp(Quat{}, hurt.q[b], clampf(f.flinch.x * 1.6f, -0.3f, 1.2f)); }
-        // Springs: squash and stretch, and gloves flying out
-        float t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0, out = smooth(0.05f, 0.33f, t) * (1 - smooth(0.4f, 0.9f, t)), far_ = p.glove == 0 ? 1.f : 0.45f;
-        f.left = p.act == JABBING && p.combo % 2 == 0 ? 0.5f * out * far_ : 0;
-        f.right = p.act == SMASHING ? (p.glove == 0 ? 4.5f : 0.5f) * out : (p.act == JABBING && p.combo % 2 ? 0.5f * out : p.act == HOOKING ? 0.35f * out : 0) * far_;
+        if (fabsf(f.flinch.x) > 0.01f) { static const Rig hurt = sample(clip("hit"), 0); for (int b : {BELLY, CHEST, NECK, SKULL, ARM_L, ARM_R}) f.rig.q[b] = f.rig.q[b] * slerp(Quat{}, hurt.q[b], clampf(f.flinch.x * 1.6f, -0.3f, 1.2f)); }
+        // Cloth trails behind, each length a little later than the one before
+        float want = clampf(0.10f + std::max(0.f, fwd) * 0.075f + std::max(0.f, -p.v.y) * 0.07f - f.lean.x, 0.05f, 1.5f) + sinf(f.idle * (4 + sp)) * std::min(0.16f, sp * 0.014f);
+        for (int n = 0; n < 3; n++) { f.tail[n].go(n ? f.tail[n - 1].x : want, 130 - n * 30.f, 13, dt); f.rig.q[TAIL_A + n] = about(X, -f.tail[n].x * (n ? 0.3f : 0.5f)); }
+        f.sway.go(clampf(across * 0.05f, -0.5f, 0.5f), 70, 9, dt);
+        for (int n = 0; n < 3; n++) f.rig.q[TAIL_A + n] = about(Z, -f.sway.x * 0.4f) * f.rig.q[TAIL_A + n];
+        // The piston that fires out of a fist
+        float t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0, out = smooth(0.1f, 0.33f, t) * (1 - smooth(0.42f, 0.8f, t));
+        if (p.glove) out = 0;
+        f.left = (p.act == JABBING && p.combo % 2 == 0 ? 0.22f : p.act == HOOKING ? 0.16f : 0) * out;
+        f.right = (p.act == SMASHING ? 4.5f : p.act == JABBING && p.combo % 2 ? 0.22f : p.act == RUSHING ? 0.4f : 0) * out;
         f.squash_v += ((1 - f.squash) * 260 - f.squash_v * 15) * dt;
         f.squash = clampf(f.squash + f.squash_v * dt, 0.6f, 1.35f);
+        for (int n = 0; n < 2; n++) { f.trail[n].add(f.fist[n]); f.trail[n].heat = lerpf(f.trail[n].heat, striking(p) && t > 0.1f && t < 0.6f && (n || p.act != KICKING) ? 1.f : 0.f, ease(26, dt)); }
     }
 }
-// Draws a toy in a pose. f(batch, matrix, look) does the drawing.
-template <class F> static void draw_figure(int style, const M4& at, const Figure& fig, int glove, float key, const Look& l, const Look& key_look, bool legs_only, F f) {
-    M4 bone[BONES];
-    float sq = fig.squash, fat = 1 / sqrtf(sq);
-    M4 root = at * scale({fat, sq, fat});
+
+// Works out where every bone is, ready for the skin to follow.
+static void pose_bones(const Rig& rig, float left, float right, M4* at) {
     for (int b = 0; b < BONES; b++) {
         int up = BONE_PARENT[b];
-        bone[b] = up < 0 ? root * matrix(fig.rig.q[b], BONE_AT[b] + fig.rig.loc) : bone[up] * matrix(fig.rig.q[b], BONE_AT[b] - BONE_AT[up]);
-        if (legs_only && b < THIGH_L) continue;
-        if (b == KEY) f(toys_.key, bone[b] * rotZ(key), key_look);
-        else f(toys_.part[style][b], bone[b], l);
+        V3 off = up < 0 ? BONE_AT[b] + rig.loc : BONE_AT[b] - BONE_AT[up];
+        if (b == BLOCK_L) off.y -= left;
+        if (b == BLOCK_R) off.y -= right;
+        at[b] = up < 0 ? matrix(rig.q[b], off) : at[up] * matrix(rig.q[b], off);
     }
-    if (legs_only || glove < 0) return;
-    for (bool right : {false, true}) {
-        const M4& fore = bone[right ? FORE_R : FORE_L];
-        float reach = right ? fig.right : fig.left;
-        if (reach > 0.03f) f(models.coil, fore * move({0, -0.25f, 0}) * scale({1, reach, 1}), l);
-        f(toys_.glove[glove], fore * move({0, -0.25f - reach, 0}), l);
-    }
+}
+static void to_skin(M4* at) { for (int b = 0; b < BONES; b++) at[b] = at[b] * move(-BONE_AT[b]); }
+// Draws a fighter in a pose. f(batch, matrix, look) does the drawing.
+template <class F> static void draw_figure(int style, const M4& at, Figure& fig, int glove, const Look& l, bool legs_only, F f) {
+    static M4 bone[BONES];
+    float sq = 1 + (fig.squash - 1) * 0.2f, fat = 1 / sqrtf(sq);
+    M4 root = at * scale({fat, sq, fat});
+    pose_bones(fig.rig, fig.left, fig.right, bone);
+    for (int n = 0; n < 2; n++) fig.fist[n] = apply(root * bone[n ? BLOCK_R : BLOCK_L], {0, 0, 0});
+    to_skin(bone);
+    skin = bone;
+    if (legs_only) f(art.legs[style], root, l);
+    else { f(art.body[style], root, l); if (glove >= 0) f(art.gear[glove], root, l); }
+    skin = nullptr;
 }
 template <class F> static void fighter(int i, V3 at, float yaw, const Look& l, F f, bool legs_only = false) {
     const Player& p = g.w.pl[i];
     Look k = l;
-    if (p.streak >= 3) { k.glow = {1, 0.45f, 0.1f}; k.power = p.streak >= 8 ? 1.2f : p.streak >= 5 ? 0.7f : 0.35f; }
-    draw_figure(p.style, move(at) * rotY(yaw), figures[i], p.glove, g.key[i], l, k, legs_only, f);
+    if (p.streak >= 3) { k.glow = {1, 0.3f, 0.08f}; k.power = p.streak >= 8 ? 1.6f : p.streak >= 5 ? 1.0f : 0.6f; }
+    draw_figure(p.style, move(at) * rotY(yaw), figures[i], p.glove, k, legs_only, f);
 }
 
 // --- your hands -------------------------------------------------------------------
-static struct Hands { float sway_x = 0, sway_y = 0, sprint = 0, wall = 0, vault = 0, mantle = 0, zip = 0, climb = 0, slide = 0, air = 0, guard = 0, stun = 0, charge = 0, dash = 0; } hand_state;
+// Your fists follow curves drawn in art/fight.py. The elbows work themselves out.
+static struct Hands {
+    Fists now_, gap; float t = 1, secs = 0.1f; const Clip* clip_ = nullptr; bool flip = false; float act_was = 9, idle = 0;
+    float sway_x = 0, sway_y = 0, air = 0, grip = 1, left = 0, right = 0;
+    V3 fist[2]; Swoosh trail[2];
+} hand_state;
+static Fists mirrored(const Fists& a) { Fists r; for (int i = 0; i < 6; i++) { r.v[i] = a.v[i + 6]; r.v[i + 6] = a.v[i]; } r.v[0] = -r.v[0]; r.v[6] = -r.v[6]; r.v[12] = a.v[12]; r.v[13] = -a.v[13]; r.v[14] = -a.v[14]; return r; }
 static void animate_hands(float dt) {
     const Player& p = g.w.pl[ME];
     const Parkour& k = p.k;
     Hands& h = hand_state;
     V3 right{cosf(p.yaw), 0, -sinf(p.yaw)};
     auto to = [&](float& x, float goal, float rate = 12) { x = lerpf(x, goal, ease(rate, dt)); };
-    float sp = hypotf(p.v.x, p.v.z);
-    to(h.sway_x, clampf(g.turn_x * 0.035f, -0.09f, 0.09f), 10); to(h.sway_y, clampf(g.turn_y * 0.03f, -0.07f, 0.07f), 10);
-    to(h.sprint, p.ground && p.slide <= 0 && sp > RUN * 0.8f && p.act == IDLE && p.guard < 0 && p.since > 0.5f ? 1.f : 0.f, 8);
-    to(h.wall, dot(k.wall, right), 14); to(h.vault, k.move == VAULT ? 1.f : 0.f, 26); to(h.mantle, k.move == MANTLE ? 1.f : 0.f, 22);
-    to(h.zip, k.move == ZIPPING ? 1.f : 0.f); to(h.climb, k.climbing ? 1.f : 0.f, 16); to(h.slide, p.slide > 0 ? 1.f : 0.f);
-    to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
-    to(h.dash, k.dash_t < 0.2f ? 1.f : 0.f, 22);
-    to(h.guard, p.guard >= 0 ? 1.f : 0.f, 26); to(h.stun, p.stun > 0 ? 1.f : 0.f, 14); to(h.charge, p.act == CHARGING ? p.charge : 0.f, p.act == SMASHING ? 40.f : 14.f);
+    float sp = hypotf(p.v.x, p.v.z), wall = dot(k.wall, right), t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0;
+    to(h.sway_x, clampf(g.turn_x * 0.02f, -0.05f, 0.05f), 10); to(h.sway_y, clampf(g.turn_y * 0.018f, -0.04f, 0.04f), 10); to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
+    h.idle += dt;
+    // Which animation
+    std::string n = "idle"; float at = h.idle, melt = 0.16f; bool flip = false, hit_ = false, open = false;
+    auto blow = [&](const char* name, bool by_weapon) { n = by_weapon ? name + std::to_string(p.glove) : name; at = t; melt = 0.06f; hit_ = true; };
+    if (p.rewinding >= 0) { n = "rewind"; melt = 0.08f; open = true; }
+    else if (p.stun > 0) { n = "stun"; melt = 0.12f; }
+    else if (p.act == JABBING) blow(p.combo % 2 ? "jabR" : "jabL", true);
+    else if (p.act == HOOKING) blow("hook", true);
+    else if (p.act == SMASHING) blow("smash", true);
+    else if (p.act == CHARGING) { n = "charge" + std::to_string(p.glove); melt = 0.14f; }
+    else if (p.act == RUSHING) blow("rush", false);
+    else if (p.act == DIVING) blow("dive", false);
+    else if (p.act == RISING) blow("riser", false);
+    else if (p.act == REBOUNDING) blow("ricochet", false);
+    else if (p.act == PHASING) blow("phase", false);
+    else if (p.act == KICKING) { n = "kick"; at = p.act_t; melt = 0.06f; }
+    else if (p.guard >= 0) { n = "block"; melt = 0.07f; }
+    else if (k.move == VAULT) { n = "vault"; at = k.t / k.secs * 0.36f; melt = 0.06f; open = true; }
+    else if (k.move == MANTLE) { n = "mantle"; at = k.t / k.secs * 0.42f; melt = 0.08f; open = true; }
+    else if (k.move == ZIPPING) { n = "zip"; open = true; }
+    else if (k.climbing) { n = "climb"; melt = 0.1f; open = true; }
+    else if (fabsf(wall) > 0.2f) { n = "wall"; flip = wall < 0; melt = 0.12f; open = true; }
+    else if (k.dash_t < 0.3f) { n = "dash"; at = k.dash_t; melt = 0.06f; }
+    else if (p.slide > 0) n = "slide";
+    else if (!p.ground) { n = "air"; melt = 0.22f; }
+    else if (sp > RUN * 0.75f && p.since > 0.5f) { n = "run"; at = figures[ME].phase; melt = 0.22f; }
+    const Clip* c = &fist_clip_(n);
+    Fists want = sample_fists(*c, at);
+    if (flip) want = mirrored(want);
+    if (c != h.clip_ || flip != h.flip || (hit_ && p.act_t < h.act_was)) { for (int i = 0; i < FISTS; i++) h.gap.v[i] = h.now_.v[i] - want.v[i]; h.t = 0; h.secs = melt; }
+    h.clip_ = c; h.flip = flip; h.act_was = p.act_t;
+    h.t = std::min(1.f, h.t + dt / h.secs);
+    float left = 1 - h.t * h.t * (3 - 2 * h.t);
+    for (int i = 0; i < FISTS; i++) h.now_.v[i] = want.v[i] + h.gap.v[i] * left;
+    to(h.grip, open ? 0.2f : 1.f, 16);
+    float out = p.glove ? 0 : smooth(0.1f, 0.31f, t) * (1 - smooth(0.46f, 0.8f, t));
+    h.left = (p.act == JABBING && p.combo % 2 == 0 ? 0.14f : p.act == HOOKING ? 0.1f : 0) * out;
+    h.right = (p.act == SMASHING ? 1.1f : p.act == JABBING && p.combo % 2 ? 0.14f : p.act == RUSHING ? 0.3f : 0) * out;
+    for (int s = 0; s < 2; s++) { h.trail[s].add(h.fist[s]); h.trail[s].heat = lerpf(h.trail[s].heat, hit_ && t > 0.12f && t < 0.55f ? 1.f : 0.f, ease(30, dt)); }
 }
-// Positions are in front of the camera: x right, y up, z towards you. e is where the elbow trails off to.
+static M4 eyes() { M4 m = g.cam_b; m.m[12] = g.cam.x; m.m[13] = g.cam.y; m.m[14] = g.cam.z; return m; }
 template <class F> static void hands(F f) {
     const Player& p = g.w.pl[ME];
-    const Hands& h = hand_state;
-    const float K = 0.7f;
+    Hands& h = hand_state;
     Look l{tint(ME)}; l.hands = 1;
     float run = p.ground && p.slide <= 0 ? std::min(1.2f, hypotf(p.v.x, p.v.z) / RUN) : 0, ph = figures[ME].phase * TAU;
-    struct Arm { V3 at, e; float reach = 0; } L{{-0.46f, -0.47f, -0.8f}, {-0.35f, -0.75f, 0.7f}}, R{{0.46f, -0.47f, -0.8f}, {0.35f, -0.75f, 0.7f}};
-    V3 off = V3{sinf(ph) * 0.025f, -fabsf(cosf(ph)) * 0.035f, 0} * run + V3{h.sway_x * 0.7f, -h.sway_y * 0.7f + h.air * 0.05f + g.dip * 0.3f, 0};
-    L.at += V3{0, -0.05f + sinf(ph) * 0.07f, sinf(ph) * 0.2f} * h.sprint; R.at += V3{0, -0.05f - sinf(ph) * 0.07f, -sinf(ph) * 0.2f} * h.sprint;
-    auto put_ = [&](Arm& a, float w, V3 at, V3 e) { w = clampf(w, 0, 1); a.at = mix(a.at, at, w); a.e = mix(a.e, e, w); };
-    // Parkour
-    float c = sinf(g.time * 15) * 0.14f;
-    put_(L, h.slide * 0.8f, {-0.6f, -0.45f, -0.7f}, {-0.3f, 0.1f, 0.9f});
-    put_(L, h.wall, {-0.66f, 0.02f, -0.66f}, {0.4f, -0.8f, 0.45f}); put_(R, -h.wall, {0.66f, 0.02f, -0.66f}, {-0.4f, -0.8f, 0.45f});
-    put_(L, h.climb, {-0.3f, 0.05f + c, -0.75f}, {-0.3f, -0.85f, 0.5f}); put_(R, h.climb, {0.3f, 0.05f - c, -0.75f}, {0.3f, -0.85f, 0.5f});
-    put_(L, h.vault, {-0.34f, -0.5f, -0.8f}, {-0.35f, 0.5f, 0.8f});
-    put_(L, h.mantle, {-0.3f, -0.1f - p.k.t * 0.8f, -0.75f}, {-0.3f, -0.7f, 0.5f}); put_(R, h.mantle, {0.3f, -0.1f - p.k.t * 0.8f, -0.75f}, {0.3f, -0.7f, 0.5f});
-    put_(L, h.zip, {-0.12f, 0.5f, -0.7f}, {-0.45f, -0.5f, 1.2f});
-    put_(L, h.dash, {-0.8f, -0.55f, -0.75f}, {-0.3f, -0.2f, 1}); put_(R, h.dash, {0.8f, -0.55f, -0.75f}, {0.3f, -0.2f, 1});
-    // Fighting
-    put_(L, h.guard, {-0.25f, -0.4f, -0.72f}, {-0.12f, -1, 0.25f}); put_(R, h.guard, {0.25f, -0.4f, -0.72f}, {0.12f, -1, 0.25f});
-    put_(L, h.stun, {-0.5f, -0.62f + c * 0.4f, -0.7f}, {-0.3f, -0.4f, 0.8f}); put_(R, h.stun, {0.5f, -0.62f - c * 0.4f, -0.7f}, {0.3f, -0.4f, 0.8f});
-    put_(R, h.charge, {0.5f, -0.3f, -0.5f}, {0.3f, -0.35f, 0.9f});
-    if (p.act == CHARGING) R.at += V3{sinf(g.time * 60), cosf(g.time * 53), 0} * (0.012f * p.charge);
-    float t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0, out = smooth(0, 0.28f, t) * (1 - smooth(0.42f, 1, t)), far_ = p.glove == 0 ? 1.f : 0.4f;
-    if (p.act == JABBING) {
-        Arm& a = p.combo % 2 ? R : L;
-        float s = p.combo % 2 ? 1.f : -1.f;
-        put_(a, out, {s * 0.05f, -0.13f, -1.15f}, {s * 0.25f, -0.4f, 1}); a.reach = 0.5f * out * far_;
-    } else if (p.act == HOOKING) {
-        float s = smooth(0.05f, 0.5f, t), w = smooth(0, 0.1f, t) * (1 - smooth(0.6f, 1, t));
-        put_(R, w, {lerpf(0.85f, -0.35f, s), -0.12f + 0.05f * sinf(s * PI), -0.75f - 0.4f * sinf(s * PI)}, {0.75f, -0.35f, 0.65f}); R.reach = 0.3f * w * far_;
-    } else if (p.act == SMASHING) {
-        float w = smooth(0, 0.16f, t) * (1 - smooth(0.5f, 1, t));
-        put_(R, w, {0.03f, -0.12f, -1.25f}, {0.2f, -0.35f, 1}); R.reach = 1.3f * w * far_;
-        put_(L, w, {-0.55f, -0.5f, -0.6f}, {-0.3f, -0.5f, 0.8f});
-    } else if (p.act == KICKING) off += V3{0, -0.12f * out, 0.1f * out};
-    if (p.rewinding >= 0) { L.at += V3{-0.15f, 0.1f, 0}; R.at += V3{0.15f, 0.1f, 0}; }
-    // Hands never jump: they chase where they should be, faster in a fight
-    static Arm was[2];
-    float rate = p.act == JABBING || p.act == HOOKING || p.act == SMASHING ? 60.f : 20.f, e_ = ease(rate, g.frame_dt);
-    for (int k = 0; k < 2; k++) { Arm& a = k ? R : L; was[k].at = mix(was[k].at, a.at, e_); was[k].e = mix(was[k].e, a.e, e_); was[k].reach = lerpf(was[k].reach, a.reach, ease(50, g.frame_dt)); a = was[k]; }
-    M4 cam = g.cam_b; cam.m[12] = g.cam.x; cam.m[13] = g.cam.y; cam.m[14] = g.cam.z;
-    M4 space = cam * rotZ(h.sway_x * 0.6f) * scale({K, K, K});
-    for (Arm* a : {&L, &R}) {
-        V3 e = norm(a->e), x = norm(cross(e, {0, 0, 1})), at = a->at + off;
-        M4 m = space * frame(x, e, cross(x, e), at + e * 0.53f);
-        bool right_ = a == &R;
-        f(toys_.part[p.style][right_ ? ARM_R : ARM_L], m * move({0, 1.1f, 0}) * scale({1, 5.1f, 1}), l); // long enough to leave the screen
-        f(toys_.part[p.style][right_ ? FORE_R : FORE_L], m * move({0, -0.28f, 0}), l);
-        if (a->reach > 0.03f) f(models.coil, m * move({0, -0.53f, 0}) * scale({1, a->reach, 1}), l);
-        f(toys_.glove[p.glove], m * move({0, -0.53f - a->reach, 0}), l);
+    V3 off = V3{sinf(ph) * 0.012f, -fabsf(cosf(ph)) * 0.018f, 0} * run + V3{h.sway_x, -h.sway_y + h.air * 0.03f + g.dip * 0.15f, 0};
+    if (p.act == CHARGING) off += V3{sinf(g.time * 60), cosf(g.time * 53), 0} * (0.005f * p.charge);
+    static M4 bone[BONES];
+    for (auto& b : bone) b = scale({0, 0, 0});
+    const float UP = 0.29f, DOWN = 0.36f; // shoulder to elbow, elbow to fist
+    for (int n = 0; n < 2; n++) {
+        const float s = n ? 1.f : -1.f; const float* v = h.now_.v + n * 6;
+        V3 fist = V3{v[0], v[1], v[2]} + off, from{s * 0.21f, -0.31f, 0.10f}, d = fist - from;
+        float l_ = len(d), roll = v[3] * PI / 180, pole = v[4] * PI / 180;
+        if (l_ > UP + DOWN - 0.02f) { from += d * ((l_ - (UP + DOWN - 0.02f)) / l_); d = fist - from; l_ = UP + DOWN - 0.02f; } // the shoulder goes with it
+        l_ = std::max(l_, 0.12f); d = norm(d);
+        V3 want{s * sinf(pole), -cosf(pole), 0.3f}; want = norm(want - d * dot(want, d));
+        float a = acosf(clampf((UP * UP + l_ * l_ - DOWN * DOWN) / (2 * UP * l_), -1, 1));
+        V3 elbow = from + d * (cosf(a) * UP) + want * (sinf(a) * UP), u = norm(elbow - from), w = norm(fist - elbow);
+        V3 x = norm(cross(u, w)) * -1.f; if (dot(cross(u, w), cross(u, w)) < 1e-6f) x = {1, 0, 0}; // the elbow's hinge
+        x = norm(cross(w, u)); if (!std::isfinite(x.x)) x = {1, 0, 0};
+        auto along = [&](V3 dir, V3 p_) { V3 y = dir * -1.f; return frame(x, y, cross(x, y), p_); };
+        int o = n ? ARM_R - ARM_L : 0;
+        bone[CLAV_L + o] = bone[ARM_L + o] = along(u, from);
+        bone[FORE_L + o] = along(w, elbow) * rotY(s * roll * 0.5f);
+        M4 hand_ = along(w, elbow) * rotY(s * roll) * move(BONE_AT[HAND_L] - BONE_AT[FORE_L]) * rotX(v[5] * PI / 180);
+        bone[HAND_L + o] = hand_;
+        bone[KNUC_L + o] = hand_ * move(BONE_AT[KNUC_L] - BONE_AT[HAND_L]) * rotZ(-s * h.grip * 1.4f);
+        bone[TIP_L + o] = bone[KNUC_L + o] * move(BONE_AT[TIP_L] - BONE_AT[KNUC_L]) * rotZ(-s * h.grip * 1.6f);
+        bone[n ? BLOCK_R : BLOCK_L] = hand_ * move(V3{0, -0.09f, 0});
+        bone[n ? BLOCK_R : BLOCK_L] = move(V3{0, 0, -(n ? h.right : h.left)}) * bone[n ? BLOCK_R : BLOCK_L]; // pistons fire straight ahead
+        h.fist[n] = apply(bone[n ? BLOCK_R : BLOCK_L], {0, 0, 0});
     }
+    bone[CHEST] = bone[ARM_L];
+    to_skin(bone);
+    skin = bone;
+    M4 space = eyes() * rotZ(h.sway_x * 0.5f);
+    f(art.arms[p.style], space, l);
+    f(art.gear[p.glove], space, l);
+    skin = nullptr;
 }
 
 // --- your fighter on show in the menus --------------------------------------------------
@@ -223,17 +280,19 @@ static void animate_stage(float dt) {
     if (g.state != MENU && g.state != OVER) { s.dist = 5.6f; return; }
     s.at = arena.drop ? V3{-5, 5, 0.6f} : V3{0.6f, 0.9f, 12.4f}; // where the light is good
     g.show_off += dt; s.t += dt;
-    const bool style = g.page == "Style", gloves = g.page == "Loadout", play = g.page == "Play" || g.page.empty();
-    static const char* SHOW[4] = {"jabR", "hook", "smash", "jabL"};
-    const Clip* want = g.state == OVER ? &clip("dance") : gloves && g.show_off < 0.55f ? &clip(SHOW[save.glove]) : style && g.show_off < 1 ? &clip("dance") : &clip("idle");
-    if (want != s.clip) { s.clip = want; s.t = 0; Rig first = sample(*want, 0); s.melt.start(first, 0.25f); }
+    const bool look = g.page == "Shop", gloves = g.page == "Loadout", play = g.page == "Play" || g.page.empty(), styles = g.page == "Styles";
+    static const char* SHOW[4][3] = {{"jabL0", "jabR0", "hook0"}, {"jabL1", "jabR1", "hook1"}, {"jabL2", "jabR2", "hook2"}, {"jabL3", "jabR3", "hook3"}};
+    int blow = int(g.show_off / 0.42f);
+    const Clip* want = g.state == OVER ? &clip("winner") : (gloves || look) && blow < 3 ? &clip(SHOW[save.glove][blow]) : styles ? &clip("winner") : &clip("idle");
+    if (want != s.clip) { s.clip = want; s.t = 0; Rig first = sample(*want, 0); s.melt.start(first, g.show_off < 2 ? 0.08f : 0.3f); }
     Rig pose = sample(*s.clip, s.t);
     s.melt.go(pose, dt);
     s.fig.rig = pose;
-    float turn_ = g.state == OVER ? 0 : style ? 0.35f + 0.5f * sinf(g.time * 0.45f) : gloves ? 0.3f : 0.2f;
+    for (int n = 0; n < 3; n++) s.fig.rig.q[TAIL_A + n] = about({1, 0, 0}, -0.06f - 0.04f * sinf(g.time * 1.3f - n * 0.8f)) * about({0, 0, 1}, 0.05f * sinf(g.time * 0.9f - n * 0.7f));
+    float turn_ = g.state == OVER ? 0 : look ? 0.35f + 0.7f * sinf(g.time * 0.45f) : gloves ? 0.25f : 0.12f;
     s.turn = lerpf(s.turn, turn_, ease(4, dt));
-    s.side = lerpf(s.side, g.state == OVER || play || style || gloves ? 0.f : -1.15f, ease(5, dt));
-    s.dist = lerpf(s.dist, g.state == OVER ? 4.4f : style || gloves ? 3.7f : 4.4f, ease(4.5f, dt));
+    s.side = lerpf(s.side, g.state == OVER || play || look || gloves || styles ? 0.f : -1.15f, ease(5, dt));
+    s.dist = lerpf(s.dist, g.state == OVER ? 4.1f : look || gloves ? 3.5f : 3.9f, ease(4.5f, dt));
 }
 
 // --- the camera ---------------------------------------------------------------------
@@ -256,6 +315,8 @@ static void set_camera(float dt) {
             g.dip_v += (-g.dip * 190 - g.dip_v * 17) * dt;
             g.dip = clampf(g.dip + g.dip_v * dt, -0.5f, 0.3f);
             roll = g.lean + sinf(ph) * 0.008f * run * lean;
+            const float* kick = hand_state.now_.v + 12; // each blow turns your head a little
+            pitch += kick[0] * PI / 180 * lean; yaw += kick[1] * PI / 180 * lean; roll += kick[2] * PI / 180 * lean;
             g.eye = lerpf(g.eye, me.low ? 0.95f : 1.62f, ease(15, dt));
             c = p + V3{0, g.eye + g.step_off + g.dip - fabsf(sinf(ph)) * 0.06f * run, 0} + right * (cosf(ph) * 0.025f * run);
             pitch += g.dip * 0.25f * lean;
@@ -276,8 +337,8 @@ static void set_camera(float dt) {
         }
     } else { // the menu: your fighter on show, with a camera that glides between pages
         const float way = arena.drop ? -1.f : 1.f; // on the rooftops the sun is behind you, so look the other way
-        c = stage.at + V3{stage.side * way, 1.5f + 0.03f * sinf(g.time * 0.5f), stage.dist * way};
-        yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = -0.125f; want = 0.62f;
+        c = stage.at + V3{stage.side * way, 1.35f + 0.02f * sinf(g.time * 0.5f), stage.dist * way};
+        yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = -0.10f; want = 0.62f;
     }
     g.fov = playing() ? lerpf(g.fov, want, ease(9, dt)) : want;
     g.tany = tanf(g.fov / 2); g.tanx = g.tany * W / H;

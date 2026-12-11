@@ -16,6 +16,7 @@ inline Input World::think(int i) {
             if (!foe(i, j) || !pl[j].alive) continue;
             V3 d = pl[j].eye() - V3{0, 0.4f, 0} - eye;
             float l = len(d);
+            if (pl[j].cloaked() && l > 3) continue;
             bool aware = dot(norm(d), facing(p.yaw, 0)) > 0.25f || l < 6 || (p.hurt_by == j && p.hurt_t < 1) || j == b.target;
             if (l > 45 || !aware || !sees(eye, pl[j].eye() - V3{0, 0.4f, 0})) continue;
             float score = l + pl[j].hp * 0.06f - (j == b.target ? 4 : 0) + (pl[j].person ? lerpf(10, 0, std::min(1.f, b.skill * 1.5f)) : 0); // gentler bots would rather fight each other
@@ -51,6 +52,7 @@ inline Input World::think(int i) {
         if (p.ground && l > 3 && l < 6.5f && len(p.v) > 7 && rng.f() < 0.012f * b.skill) c.slide = true;
         if (p.ground && rng.f() < 0.006f + 0.01f * b.skill) c.jump = true;
         if (!p.ground && l > 4 && rng.f() < 0.04f * b.skill) c.slide = true; // dashes in
+        if (p.gift().power && p.power_cd <= 0 && l < 6 && rng.f() < 0.03f * b.skill) c.power = true;
         if (p.hp < 45 && p.hurt_t < 0.4f && p.clock > 9 && rng.f() < 0.05f * b.skill) c.rewind = true;
     }
     if (follow) { // hunt: walk to the nearest ticking you can hear

@@ -1,2 +1,2 @@
 1 ICON "icon.ico"
-TOYS RCDATA "..\\art\\toys.bin"
+ART RCDATA "..\\art\\art.bin"

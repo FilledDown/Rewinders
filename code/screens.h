@@ -52,9 +52,9 @@ static void ui_round(float x, float y, float w, float h, float r, Col c) {
 }
 static void ui_box(float x, float y, float w, float h, float r, Col fill, float line = 3) { ui_round(x - line, y - line, w + line * 2, h + line * 2, r + line, {LINE.r, LINE.g, LINE.b, fill.a}); ui_round(x, y, w, h, r, fill); }
 static void ui_image(float x, float y, float w, float h, int tile) { // one of the 3D pictures from draw_icons
-    float u = 2 + (tile % 4) / 4.f, v = (tile / 4) / 2.f;
+    float u = 2 + (tile % 4) / 4.f, v = (tile / 4) / 3.f;
     const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
-    for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], u + (0.012f + 0.976f * k[0]) / 4, v + (0.012f + 0.976f * (1 - k[1])) / 2, 1, 1, 1, 1});
+    for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], u + (0.012f + 0.976f * k[0]) / 4, v + (0.012f + 0.976f * (1 - k[1])) / 3, 1, 1, 1, 1});
 }
 static void ink(int f, float x, float y, float px, const std::string& s, Col c = LINE, int align = 0) { text(f, x, y, px, s, c, align, false); } // no outline, for paper
 // --- controls: flat, quiet, one accent colour -------------------------------------------

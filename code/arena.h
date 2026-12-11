@@ -6,12 +6,12 @@
 enum { ENAMEL, TILE, WALL, WOOD, BRASS, IRON, GLOW, STONE }; // how the graphics card should paint a surface
 struct Box { V3 lo, hi, col; int mat; };
 namespace paint {
-inline const V3 CREAM = hex(0xF3E7CF), INK = hex(0x22201D), RED = hex(0xD6402B), BLUE = hex(0x2B5C8A), BRASSY = hex(0xC69A45),
-                GREEN = hex(0x4F7F5B), YELLOW = hex(0xE0AE3F), OAK = hex(0x8A5F38), DARK = hex(0x3A3F45), SAND = hex(0xCFC0A2);
+inline const V3 CREAM = hex(0xB4B3AF), INK = hex(0x131417), RED = hex(0x9C2420), BLUE = hex(0x24405F), BRASSY = hex(0x8C8577),
+                GREEN = hex(0x35504A), YELLOW = hex(0xB5852A), OAK = hex(0x55463A), DARK = hex(0x2C3036), SAND = hex(0x86857F), VOLT = hex(0xD4FF3A), HOT = hex(0xFF3B4E), ICE = hex(0xBFE4FF);
 }
 struct Node { V3 p; std::vector<std::pair<int, float>> next; };
 struct Zip { V3 a, b; };
-struct Sky { V3 sun, light, top, horizon, ambient, bounce; float fog; };
+struct Sky { V3 sun, light, top, horizon, ambient, bounce; float fog; V3 lamp; };
 struct Arena {
     const char* name = "";
     bool train = false, drop = false; // drop: there is a long way to fall

@@ -112,7 +112,7 @@ static void open_window() {
 }
 
 // --- shaders and render targets -------------------------------------------
-struct Prog { GLuint id = 0; GLint M, A, B, C, mode; };
+struct Prog { GLuint id = 0; GLint M, A, B, C, mode, bones; };
 static Prog make_prog(const char* vs, const char* fs) {
     Prog p;
     p.id = glCreateProgram();
@@ -131,7 +131,7 @@ static Prog make_prog(const char* vs, const char* fs) {
     GLuint block = glGetUniformBlockIndex(p.id, "Frame");
     if (block != 0xFFFFFFFF) glUniformBlockBinding(p.id, block, 0);
     auto loc = [&](const char* n) { return glGetUniformLocation(p.id, n); };
-    p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.mode = loc("uMode");
+    p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.mode = loc("uMode"); p.bones = loc("uBones");
     glUseProgram(p.id);
     glUniform1i(loc("uT"), 0); glUniform1i(loc("uBloom"), 1); glUniform1i(loc("uRays"), 2); glUniform1i(loc("uShadow"), 3);
     return p;

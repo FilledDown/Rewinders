@@ -31,7 +31,7 @@ in vec3 vd; out vec4 o;
 void main(){
     vec3 d = normalize(vd); vec3 e = normalize(vec3(d.x,max(d.y,0.0),d.z)); vec3 c = skyBase(e);
     float cl = fbm(vec3(d.xz/(max(d.y,0.0)+0.22)*1.15+vec2(TIME*0.012,0.0), 2.0));
-    c = mix(c, vec3(1.0,0.97,0.92)*1.25, smoothstep(0.44,0.62,cl)*smoothstep(0.0,0.2,d.y)*0.92);
+    c = mix(c, uHor.rgb*0.8+uSun.rgb*0.10, smoothstep(0.44,0.62,cl)*smoothstep(0.0,0.2,d.y)*0.92);
     float a = sunAngle(d);
     c += uSun.rgb*exp(-max(a-0.05,0.0)*9.0)*0.6;
     c = mix(c, uSun.rgb*5.0, 1.0-smoothstep(0.05,0.055,a));
@@ -43,18 +43,30 @@ inline const char* SOLID_VS = R"(
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 k;
 layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2;
 layout(location=6) in vec3 x; // how open to the sky, material, lamp light
+layout(location=7) in vec4 bi; layout(location=8) in vec4 bw; uniform mat4 uBones[28];
+void bend(inout vec4 q, inout vec3 m){ // skin follows its bones
+    if(bw.x <= 0.0) return;
+    mat4 B = uBones[int(bi.x+0.5)]*bw.x + uBones[int(bi.y+0.5)]*bw.y + uBones[int(bi.z+0.5)]*bw.z + uBones[int(bi.w+0.5)]*bw.w;
+    q = B*q; m = mat3(B)*m;
+}
 uniform mat4 uM;
 out vec3 wp, wn, lp, vk; out vec2 al; flat out int mat;
 void main(){
-    vec4 q = vec4(p,1);
-    vec3 l = vec3(dot(r0,q),dot(r1,q),dot(r2,q)), m = vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n));
+    vec4 q = vec4(p,1); vec3 nn = n; bend(q, nn);
+    vec3 l = vec3(dot(r0,q),dot(r1,q),dot(r2,q)), m = vec3(dot(r0.xyz,nn),dot(r1.xyz,nn),dot(r2.xyz,nn));
     vk = k; lp = p; al = x.xz; mat = int(x.y+0.5);
     vec4 w = uM*vec4(l,1); wp = w.xyz; wn = mat3(uM)*m; gl_Position = VP*w;
 })";
 inline const char* DEPTH_VS = R"(
 layout(location=0) in vec3 p; layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2;
 uniform mat4 uM;
-void main(){ vec4 q = vec4(p,1); gl_Position = LVP*uM*vec4(dot(r0,q),dot(r1,q),dot(r2,q),1); })";
+layout(location=7) in vec4 bi; layout(location=8) in vec4 bw; uniform mat4 uBones[28];
+void bend(inout vec4 q, inout vec3 m){ // skin follows its bones
+    if(bw.x <= 0.0) return;
+    mat4 B = uBones[int(bi.x+0.5)]*bw.x + uBones[int(bi.y+0.5)]*bw.y + uBones[int(bi.z+0.5)]*bw.z + uBones[int(bi.w+0.5)]*bw.w;
+    q = B*q; m = mat3(B)*m;
+}
+void main(){ vec4 q = vec4(p,1); vec3 nn = vec3(0); bend(q, nn); gl_Position = LVP*uM*vec4(dot(r0,q),dot(r1,q),dot(r2,q),1); })";
 inline const char* DEPTH_FS = R"(void main(){})";
 inline const char* SOLID_FS = R"(
 in vec3 wp, wn, lp, vk; in vec2 al; flat in int mat; out vec4 o;
@@ -71,6 +83,8 @@ void main(){
     vec3 N = normalize(wn), V = normalize(uCam.xyz-wp), L = uSunDir.xyz;
     float rim = pow(1.0-max(dot(N,V),0.0),2.0);
     if(uC.y>0.0){ o = vec4(uB.rgb*(0.25+rim*1.6)*uC.y*(0.75+0.25*sin(wp.y*40.0+TIME*30.0)),1); return; }
+    float burn = 0.0; // how close this is to crumbling away
+    if(uC.w>0.0){ float h = ns(lp*16.0)*0.7+ns(lp*47.0)*0.3; if(h<uC.w) discard; burn = 1.0-smoothstep(0.0,0.09,h-uC.w); }
     vec3 alb = vk.r>1.5 ? uA.rgb*vk.g : vk, em = vec3(0);
     float gloss = 0.12, metal = 0.0;
     vec2 u = abs(N.x)>0.5 ? wp.zy : abs(N.z)>0.5 ? wp.xy : wp.xz;
@@ -84,10 +98,10 @@ void main(){
         if(top){
             vec2 g = floor(u), f = abs(fract(u)-0.5);
             float ch = mod(g.x+g.y,2.0);
-            alb *= mix(0.62,1.0,ch)*(0.92+0.14*h31(vec3(g,1.0)));
+            alb *= mix(0.86,1.0,ch)*(0.92+0.14*h31(vec3(g,1.0)));
             alb *= 1.0-0.35*smoothstep(0.475,0.495,max(f.x,f.y));
-            alb *= 0.9+0.2*ns(vec3(u*1.7,0.0));
-            gloss = 0.4;
+            alb *= 0.8+0.3*ns(vec3(u*1.7,0.0));
+            gloss = 0.75+0.25*ns(vec3(u*0.6,7.0)); // still wet
         } else alb *= 0.6;
     } else if(mat==2){ // walls: glazed tiles below, plaster above, tall windows at the top
         if(wp.y<2.2){
@@ -97,7 +111,8 @@ void main(){
         } else if(wp.y<2.42) { alb = vec3(0.05,0.045,0.04); gloss = 0.3; }
         else {
             vec3 base = alb;
-            alb = vec3(0.70,0.60,0.44)*(0.86+0.16*fbm(vec3(u*0.6,1.0)));
+            alb = (base*0.35+vec3(0.15,0.155,0.17))*(0.8+0.3*fbm(vec3(u*0.6,1.0)));
+            vec2 sl = abs(fract(u/vec2(3.0,1.4))-0.5); alb *= 1.0-0.35*smoothstep(0.485,0.495,max(sl.x,sl.y)); // concrete slabs
             if(!top && wp.y>4.6 && wp.y<10.2){
                 float x = abs(fract(u.x/6.0)-0.5)*6.0, y = wp.y-5.2, arch = 8.2-5.2;
                 float lim = y>arch ? sqrt(max(0.0,2.2*2.2-(y-arch)*(y-arch)*2.0)) : 2.2;
@@ -106,7 +121,7 @@ void main(){
                 float bars = smoothstep(0.44,0.46,max(pn.x,pn.y));
                 alb = mix(alb, base, frm);
                 alb = mix(alb, vec3(0.03), inw*bars);
-                em = vec3(1.0,0.70,0.36)*inw*(1.0-bars)*(0.45+0.3*h31(vec3(floor(vec2(u.x,wp.y)/1.1),3.0)));
+                float pane = h31(vec3(floor(vec2(u.x,wp.y)/1.1),3.0)); em = uSpare.rgb*inw*(1.0-bars)*(pane>0.62 ? 0.35*pane : 0.03);
             }
         }
     } else if(mat==3){ // wooden boards
@@ -117,19 +132,25 @@ void main(){
     } else if(mat==4){ gloss = 1.0; metal = 1.0; alb *= 0.85+0.2*ns(lp*20.0); }
     else if(mat==5){ gloss = 0.45; metal = 0.4; alb *= 0.85+0.25*ns(wp*3.0);
         vec2 f = fract(u*2.0)-0.5; alb *= 1.0+0.5*(1.0-smoothstep(0.06,0.09,length(f)))*(1.0-uC.z); }
-    else if(mat==6){ em = vk*2.6; alb *= 0.3; }
+    else if(mat==6){ em = alb*(vk.r>1.5 ? 3.2 : 2.6); alb *= 0.3; }
+    else if(mat==8){ // cloth: a fine weave, soft at the edges
+        vec3 w = lp*420.0; alb *= 0.9+0.12*ns(lp*60.0)+0.06*sin(w.x+w.y)*sin(w.y-w.z); alb += alb*rim*0.45; gloss = 0.06; }
+    else if(mat==9){ alb *= 0.9+0.2*ns(lp*40.0); gloss = 0.35; }
+    else if(mat==10){ // worn armour
+        float c = ns(lp*22.0)*0.6+ns(lp*70.0)*0.4; alb *= 0.9+0.15*ns(lp*9.0); alb = mix(alb, vec3(0.35), smoothstep(0.80,0.84,c)*0.4); gloss = 0.75; metal = 0.35; }
+    else if(mat==11){ alb *= 0.94+0.1*ns(lp*30.0); em = alb*vec3(0.5,0.12,0.06)*rim*0.12; gloss = 0.22; }
     else { alb *= 0.82+0.28*fbm(wp*1.3); vec2 f = abs(fract(u/vec2(1.2,0.6))-0.5); if(!top) alb *= 1.0-0.25*smoothstep(0.46,0.49,max(f.x,f.y)); gloss = 0.15; }
 
     float ao = al.x, nl = max(dot(N,L),0.0), sh = nl>0.0 ? sunlit(N) : 0.0;
     vec3 amb = mix(uBounce.rgb, uAmb.rgb, N.y*0.5+0.5)*ao;
     vec3 sun = uSun.rgb*nl*sh*2.2;
-    vec3 c = alb*(1.0-metal*0.75)*(amb + sun + vec3(1.0,0.56,0.25)*al.y*1.1);
+    vec3 c = alb*(1.0-metal*0.75)*(amb + sun + uSpare.rgb*al.y);
     vec3 H = normalize(L+V), R = reflect(-V,N), tint = mix(vec3(1), alb*1.6, metal);
     c += uSun.rgb*tint*gloss*pow(max(dot(N,H),0.0),mix(30.0,90.0,gloss))*sh*1.5;
     float fr = mix(0.04,0.55,metal)+0.4*pow(1.0-max(dot(N,V),0.0),5.0);
     vec3 env = mix(uBounce.rgb*0.8, skyBase(vec3(R.x,abs(R.y),R.z)), smoothstep(-0.3,0.4,R.y));
     c += env*tint*gloss*fr*ao*0.75;
-    c += em + uB.rgb*uB.a;
+    c += em + uB.rgb*uB.a*(0.05+rim*rim*1.7) + uB.rgb*burn*7.0;
     c = mix(c, vec3(1.6,1.5,1.3), uC.x);
     o = vec4(uC.z>0.0 ? c : fogged(c,wp),1);
 })";
