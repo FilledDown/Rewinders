@@ -27,6 +27,8 @@ static struct Figure {
     float phase = 0, idle = 0, fists = 0, over_t = 0, act_was = 0;
     float squash = 1, squash_v = 0, left = 0, right = 0; // left, right: how far each weapon has shot out
     Spring1 lean, tip, twist, nod, flinch, tail[3], sway;
+    Spring1 coil, lunge, dip, kx, kz, whip, look; // the body behind each blow, getting hit, and the head leading turns
+    float stop = 0, yaw_was = 0; // stop: hit-stop, the pose held for a few frames when a blow lands
     V3 v, fist[2]; // fist: where they last were in the world
     Swoosh trail[2];
 } figures[PLAYERS];
@@ -82,6 +84,7 @@ static void animate(float dt) {
         const Player& p = g.w.pl[i];
         Figure& f = figures[i];
         const Parkour& k = p.k;
+        if (f.stop > 0) { f.stop -= dt; f.v = p.v; f.yaw_was = p.yaw; for (int n = 0; n < 2; n++) f.trail[n].add(f.fist[n]); continue; } // hit-stop: hold the pose
         V3 ahead{-sinf(p.yaw), 0, -cosf(p.yaw)}, side{cosf(p.yaw), 0, -sinf(p.yaw)};
         float sp = hypotf(p.v.x, p.v.z), fwd = dot(p.v, ahead), across = dot(p.v, side);
         f.idle += dt;
@@ -127,6 +130,37 @@ static void animate(float dt) {
         for (int b : {ARM_L, ARM_R}) f.rig.q[b] = about(X, f.nod.x * 0.4f * f.fists) * f.rig.q[b];
         f.flinch.go(p.hurt_t < 0.09f ? 1.f : 0.f, 420, 30, dt);
         if (fabsf(f.flinch.x) > 0.01f) { static const Rig hurt = sample(clip("hit"), 0); for (int b : {BELLY, CHEST, NECK, SKULL, ARM_L, ARM_R}) f.rig.q[b] = f.rig.q[b] * slerp(Quat{}, hurt.q[b], clampf(f.flinch.x * 1.6f, -0.3f, 1.2f)); }
+        // The body behind the blow: wind the hips back, drive through, let it carry past, settle. Springs give the overshoot.
+        const bool hand_blow = p.act == JABBING || p.act == HOOKING || p.act == SMASHING || p.act == KICKING;
+        const float u = hand_blow && p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 1, hit_at = hand_blow ? p.impact() / p.swing() : 0.3f;
+        const float side_ = p.act == KICKING ? -1.f : p.act == HOOKING || p.act == SMASHING || p.combo % 2 ? 1.f : -1.f;
+        const float amp = p.act == SMASHING ? 0.62f : p.act == HOOKING ? 0.48f : p.act == KICKING ? 0.3f : 0.26f;
+        float coil = 0, lunge = 0, dip = 0;
+        if (hand_blow && u < 1) {
+            if (u < hit_at * 0.65f) { coil = -0.55f * amp; dip = 0.05f; } // anticipation
+            else if (u < hit_at + 0.12f) { coil = 1.15f * amp; lunge = amp * 0.42f; dip = -0.02f; } // the drive
+            else coil = 0.25f * amp; // follow-through
+        }
+        if (p.act == CHARGING) { coil = -0.5f * std::min(1.f, p.charge + 0.3f); dip = 0.08f; } // loading up, coiled
+        f.coil.go(coil * side_, 260, 15, dt); f.lunge.go(lunge, 300, 20, dt); f.dip.go(dip, 220, 18, dt);
+        f.rig.q[HIPS] = about(Y, f.coil.x * 0.45f) * f.rig.q[HIPS];
+        f.rig.q[CHEST] = about(Y, f.coil.x * 0.7f) * about(X, -f.lunge.x * 0.5f) * f.rig.q[CHEST];
+        f.rig.q[NECK] = about(Y, -f.coil.x * 0.55f) * f.rig.q[NECK]; // eyes stay on the target while the body turns under them
+        f.rig.loc += V3{0, -f.dip.x - std::max(0.f, 1 - f.squash) * 0.55f, -f.lunge.x * 0.5f}; // landing sinks the hips instead of squashing the body
+        // Getting hit: bent away from the blow, a stagger, and the head whipping a moment later
+        f.kx.go(0, 150, 11, dt); f.kz.go(0, 150, 11, dt); f.whip.go(f.kz.x, 90, 9, dt);
+        f.rig.q[BELLY] = about(Z, -f.kx.x * 0.35f) * about(X, f.kz.x * 0.3f) * f.rig.q[BELLY];
+        f.rig.q[CHEST] = about(Z, -f.kx.x * 0.45f) * about(X, f.kz.x * 0.45f) * f.rig.q[CHEST];
+        f.rig.q[SKULL] = about(X, (f.whip.x - f.kz.x) * 0.8f + f.kz.x * 0.3f) * f.rig.q[SKULL];
+        f.rig.loc += V3{f.kx.x, 0, f.kz.x} * 0.22f;
+        // The head turns into a turn before the body does; hips roll as they run; the chest breathes
+        float turn = wrap(p.yaw - f.yaw_was) / std::max(dt, 0.001f); f.yaw_was = p.yaw;
+        f.look.go(clampf(turn * 0.07f, -0.5f, 0.5f), 140, 18, dt);
+        f.rig.q[NECK] = about(Y, f.look.x * 0.5f) * f.rig.q[NECK]; f.rig.q[SKULL] = about(Y, f.look.x * 0.5f) * f.rig.q[SKULL];
+        f.rig.q[HIPS] = about(Z, f.look.x * -0.12f * smooth(1, 6, sp)) * f.rig.q[HIPS];
+        float ph = f.phase * TAU;
+        f.rig.q[HIPS] = about(Z, sinf(ph) * 0.07f * run * (p.ground ? 1.f : 0.f)) * about(Y, cosf(ph) * 0.06f * run) * f.rig.q[HIPS];
+        f.rig.q[CHEST] = about(Z, -sinf(ph) * 0.05f * run) * about(X, sinf(f.idle * 1.7f) * 0.025f * (1 - run)) * f.rig.q[CHEST];
         // Cloth trails behind, each length a little later than the one before
         float want = clampf(0.10f + std::max(0.f, fwd) * 0.075f + std::max(0.f, -p.v.y) * 0.07f - f.lean.x, 0.05f, 1.5f) + sinf(f.idle * (4 + sp)) * std::min(0.16f, sp * 0.014f);
         for (int n = 0; n < 3; n++) { f.tail[n].go(n ? f.tail[n - 1].x : want, 130 - n * 30.f, 13, dt); f.rig.q[TAIL_A + n] = about(X, -f.tail[n].x * (n ? 0.3f : 0.5f)); }
@@ -157,7 +191,7 @@ static void to_skin(M4* at) { for (int b = 0; b < BONES; b++) at[b] = at[b] * mo
 // Draws a fighter in a pose. f(batch, matrix, look) does the drawing.
 template <class F> static void draw_figure(int style, const M4& at, Figure& fig, int glove, const Look& l, bool legs_only, F f) {
     static M4 bone[BONES];
-    float sq = 1 + (fig.squash - 1) * 0.2f, fat = 1 / sqrtf(sq);
+    float sq = 1 + (fig.squash - 1) * 0.08f, fat = 1 / sqrtf(sq); // only a hint: the hips do the real sinking
     M4 root = at * scale({fat, sq, fat});
     pose_bones(fig.rig, fig.left, fig.right, bone);
     for (int n = 0; n < 2; n++) fig.fist[n] = apply(root * bone[n ? BLOCK_R : BLOCK_L], {0, 0, 0});
@@ -178,7 +212,8 @@ template <class F> static void fighter(int i, V3 at, float yaw, const Look& l, F
 // Your fists follow curves drawn in art/fight.py. The elbows work themselves out.
 static struct Hands {
     Fists now_, gap; float t = 1, secs = 0.1f; const Clip* clip_ = nullptr; bool flip = false; float act_was = 9, idle = 0;
-    float sway_x = 0, sway_y = 0, air = 0, grip = 1, left = 0, right = 0;
+    float sway_x = 0, sway_y = 0, air = 0, grip = 1, left = 0, right = 0, stop = 0;
+    Spring1 sx, sy, drive, push, kick, drop; // springs, so the arms overshoot and settle instead of sliding into place
     V3 fist[2]; Swoosh trail[2];
 } hand_state;
 static Fists mirrored(const Fists& a) { Fists r; for (int i = 0; i < 6; i++) { r.v[i] = a.v[i + 6]; r.v[i + 6] = a.v[i]; } r.v[0] = -r.v[0]; r.v[6] = -r.v[6]; r.v[12] = a.v[12]; r.v[13] = -a.v[13]; r.v[14] = -a.v[14]; return r; }
@@ -188,8 +223,17 @@ static void animate_hands(float dt) {
     Hands& h = hand_state;
     V3 right{cosf(p.yaw), 0, -sinf(p.yaw)};
     auto to = [&](float& x, float goal, float rate = 12) { x = lerpf(x, goal, ease(rate, dt)); };
+    if (h.stop > 0) { h.stop -= dt; return; } // hit-stop
     float sp = hypotf(p.v.x, p.v.z), wall = dot(k.wall, right), t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0;
-    to(h.sway_x, clampf(g.turn_x * 0.02f, -0.05f, 0.05f), 10); to(h.sway_y, clampf(g.turn_y * 0.018f, -0.04f, 0.04f), 10); to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
+    h.sx.go(clampf(g.turn_x * 0.02f, -0.06f, 0.06f), 150, 13, dt); h.sy.go(clampf(g.turn_y * 0.018f, -0.05f, 0.05f), 150, 13, dt); h.sway_x = h.sx.x; h.sway_y = h.sy.x;
+    to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
+    // Throw the shoulder into every blow, then let it come back past where it started
+    const bool blow_ = p.act == JABBING || p.act == HOOKING || p.act == SMASHING;
+    const float hit_at = blow_ ? p.impact() / p.swing() : 0.3f, side_ = p.act == JABBING && p.combo % 2 == 0 ? -1.f : 1.f, amp = p.act == SMASHING ? 1.f : p.act == HOOKING ? 0.8f : 0.5f;
+    float drive = 0, push = 0;
+    if (blow_ && t < 1) { if (t < hit_at * 0.65f) { drive = -0.5f * amp; push = -0.3f * amp; } else if (t < hit_at + 0.12f) { drive = amp; push = amp; } else drive = 0.2f * amp; }
+    if (p.act == CHARGING) { drive = -0.6f * std::min(1.f, p.charge + 0.3f); push = -0.5f; }
+    h.drive.go(drive * side_, 240, 14, dt); h.push.go(push, 280, 17, dt); h.kick.go(0, 220, 13, dt); h.drop.go(g.dip, 110, 9, dt);
     h.idle += dt;
     // Which animation
     std::string n = "idle"; float at = h.idle, melt = 0.16f; bool flip = false, hit_ = false, open = false;
@@ -230,6 +274,20 @@ static void animate_hands(float dt) {
     h.right = (p.act == SMASHING ? 1.1f : p.act == JABBING && p.combo % 2 ? 0.14f : p.act == RUSHING ? 0.3f : 0) * out;
     for (int s = 0; s < 2; s++) { h.trail[s].add(h.fist[s]); h.trail[s].heat = lerpf(h.trail[s].heat, hit_ && t > 0.12f && t < 0.55f ? 1.f : 0.f, ease(30, dt)); }
 }
+// Hit-stop: both fighters freeze for a few frames, then the one hit is knocked the way the blow went.
+static void feel_hit(int victim, int by, bool big, float power, bool by_me) {
+    const float stop = big ? 0.085f : power < 0.6f ? 0.045f : 0.06f;
+    figures[victim].stop = stop;
+    if (by >= 0) {
+        figures[by].stop = stop;
+        const Player &a = g.w.pl[victim], &b = g.w.pl[by];
+        V3 d = norm(a.p - b.p + V3{0.001f, 0, 0});
+        const float k = big ? 7.f : 1 + 4 * power;
+        figures[victim].kx.v += dot(d, V3{cosf(a.yaw), 0, -sinf(a.yaw)}) * k;
+        figures[victim].kz.v -= dot(d, V3{-sinf(a.yaw), 0, -cosf(a.yaw)}) * k;
+    }
+    if (by_me) { hand_state.stop = stop; hand_state.kick.v += 5 * power; }
+}
 static M4 eyes() { M4 m = g.cam_b; m.m[12] = g.cam.x; m.m[13] = g.cam.y; m.m[14] = g.cam.z; return m; }
 template <class F> static void hands(F f) {
     const Player& p = g.w.pl[ME];
@@ -267,7 +325,8 @@ template <class F> static void hands(F f) {
     bone[CHEST] = bone[ARM_L];
     to_skin(bone);
     skin = bone;
-    M4 space = eyes() * rotZ(h.sway_x * 0.5f);
+    const V3 chest{0, -0.45f, 0.18f}; // the blows turn the arms round your chest, not round your eyes
+    M4 space = eyes() * rotZ(h.sway_x * 0.5f) * move(chest) * rotY(h.drive.x * 0.3f) * rotX(h.kick.x * 0.18f) * move(-chest) * move({0, (h.drop.x - g.dip) * 0.12f, -h.push.x * 0.1f + h.kick.x * 0.06f});
     f(art.arms[p.style], space, l);
     f(art.gear[p.glove], space, l);
     skin = nullptr;
@@ -280,7 +339,7 @@ static void animate_stage(float dt) {
     if (g.state != MENU && g.state != OVER) { s.dist = 5.6f; return; }
     s.at = arena.drop ? V3{-5, 5, 0.6f} : V3{0.6f, 0.9f, 12.4f}; // where the light is good
     g.show_off += dt; s.t += dt;
-    const bool look = g.page == "Shop", gloves = g.page == "Loadout", play = g.page == "Play" || g.page.empty(), styles = g.page == "Styles";
+    const bool look = false, gloves = g.page == "Loadout", play = g.page == "Home" || g.page.empty(), styles = g.page == "Styles";
     static const char* SHOW[4][3] = {{"jabL0", "jabR0", "hook0"}, {"jabL1", "jabR1", "hook1"}, {"jabL2", "jabR2", "hook2"}, {"jabL3", "jabR3", "hook3"}};
     int blow = int(g.show_off / 0.42f);
     const Clip* want = g.state == OVER ? &clip("winner") : (gloves || look) && blow < 3 ? &clip(SHOW[save.glove][blow]) : styles ? &clip("winner") : &clip("idle");
@@ -294,6 +353,8 @@ static void animate_stage(float dt) {
     s.side = lerpf(s.side, g.state == OVER || play || look || gloves || styles ? 0.f : -1.15f, ease(5, dt));
     s.dist = lerpf(s.dist, g.state == OVER ? 4.1f : look || gloves ? 3.5f : 3.9f, ease(4.5f, dt));
 }
+
+#include "shop.h"
 
 // --- the camera ---------------------------------------------------------------------
 static void set_camera(float dt) {
@@ -335,6 +396,9 @@ static void set_camera(float dt) {
             pitch = lerpf(pitch, -0.35f, clampf(me.dead_t * 2, 0, 1));
             g.lean = g.lean_v = g.dip = g.dip_v = 0;
         }
+    } else if (in_shop()) {
+        c = SHOP_AT + V3{shop.cam_x + 0.04f * sinf(g.time * 0.4f), 1.5f + 0.02f * sinf(g.time * 0.5f), shop.cam_z};
+        yaw = 0.01f * sinf(g.time * 0.31f); pitch = -0.06f; want = 0.66f;
     } else { // the menu: your fighter on show, with a camera that glides between pages
         const float way = arena.drop ? -1.f : 1.f; // on the rooftops the sun is behind you, so look the other way
         c = stage.at + V3{stage.side * way, 1.35f + 0.02f * sinf(g.time * 0.5f), stage.dist * way};
@@ -350,8 +414,9 @@ static void set_camera(float dt) {
     const float n = 0.05f, f = 300;
     M4 proj{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
     view_proj = proj * view;
-    const V3 sun = arena.sky.sun;
+    const V3 sun = sky_now().sun;
     V3 lx = norm(cross(V3{0, 1, 0}, sun)), ly = cross(sun, lx);
     float s = 1 / SHADOW_HALF, k = 1 / 60.f;
     light_proj = M4{{lx.x * s, ly.x * s, -sun.x * k, 0, lx.y * s, ly.y * s, -sun.y * k, 0, lx.z * s, ly.z * s, -sun.z * k, 0, 0, 0, 0, 1}};
+    if (in_shop()) light_proj = light_proj * move(-SHOP_AT);
 }

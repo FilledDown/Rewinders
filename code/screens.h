@@ -51,10 +51,22 @@ static void ui_round(float x, float y, float w, float h, float r, Col c) {
     ui_tri(x + w / 2, y + h / 2, px, py, fx_, fy, c);
 }
 static void ui_box(float x, float y, float w, float h, float r, Col fill, float line = 3) { ui_round(x - line, y - line, w + line * 2, h + line * 2, r + line, {LINE.r, LINE.g, LINE.b, fill.a}); ui_round(x, y, w, h, r, fill); }
-static void ui_image(float x, float y, float w, float h, int tile) { // one of the 3D pictures from draw_icons
-    float u = 2 + (tile % 4) / 4.f, v = (tile / 4) / 3.f;
+static void ui_image(float x, float y, float w, float h, int tile, float alpha = 1) { // one of the pictures from pictures.h
     const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
-    for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], u + (0.012f + 0.976f * k[0]) / 4, v + (0.012f + 0.976f * (1 - k[1])) / 3, 1, 1, 1, 1});
+    for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], 2 + (tile % 8 + 0.015f + 0.97f * k[0]) / 8, (tile / 8 + 0.015f + 0.97f * (1 - k[1])) / 8, 1, 1, 1, alpha});
+}
+static void ui_photo(float x, float y, float w, float h, int map, float bright = 1, float alpha = 1) {
+    const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], 4 + (map + k[0]) * 0.25f, (1536 + 288 * (1 - k[1])) / 2048, bright, bright, bright, alpha});
+}
+static void coin(float x, float y, float r) { disc(x, y, r, {0.55f, 0.36f, 0.05f}); disc(x, y, r * 0.88f, {1, 0.76f, 0.22f}); ui_slice(x, y, r * 0.5f, r * 0.64f, 0, TAU, {0.75f, 0.5f, 0.1f}); ui_rect(x - r * 0.09f, y - r * 0.34f, r * 0.18f, r * 0.5f, {0.75f, 0.5f, 0.1f}); }
+static void die(float x, float y, float r, Col c) { ui_round(x - r, y - r, r * 2, r * 2, r * 0.35f, c); for (float a : {-0.5f, 0.f, 0.5f}) disc(x + a * r, y + a * r, r * 0.17f, LINE); }
+static void medal(float x, float y, float r, Col c) { ui_tri(x - r * 0.8f, y + r * 0.4f, x + r * 0.1f, y + r * 0.5f, x - r * 0.5f, y + r * 2, fade(c, 0.7f)); ui_tri(x + r * 0.8f, y + r * 0.4f, x - r * 0.1f, y + r * 0.5f, x + r * 0.5f, y + r * 2, fade(c, 0.7f)); disc(x, y, r, c); ui_slice(x, y, r * 0.55f, r * 0.72f, 0, TAU, {0, 0, 0, 0.35f}); }
+static bool to_screen(V3 p, float& x, float& y) { // where a spot in the world is on the page
+    const float* m = view_proj.m; float w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+    if (w < 0.1f) return false;
+    x = ((m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]) / w * 0.5f + 0.5f) * VW; y = (0.5f - (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / w * 0.5f) * VH;
+    return true;
 }
 static void ink(int f, float x, float y, float px, const std::string& s, Col c = LINE, int align = 0) { text(f, x, y, px, s, c, align, false); } // no outline, for paper
 // --- controls: flat, quiet, one accent colour -------------------------------------------
@@ -166,39 +178,6 @@ static float para(float x, float y, float px, float w, const std::string& s, Col
 }
 static float searching = -1; // seconds spent looking for a match
 static void find_match() { if (save.name.empty()) save.name = "Player"; searching = 0; net_note.clear(); if (!save.server.empty()) guest.seek(save.server.c_str(), best_tier(), now()); }
-static void page_play(float t) {
-    float y = 168;
-    for (int i = 0; i < MODE_COUNT; i++) { // the chosen one grows, the rest make room
-        std::string id = "mode" + std::to_string(i);
-        float a = warmth(id, save.mode == i, 13), px = lerpf(26, 52, a), h = px * 1.2f + 30 * a;
-        bool over = hover(40, y, 460, h);
-        float hv = warmth(id + "h", over);
-        size_t from = ui.size();
-        ink(BIG, 48 + 8 * hv * (1 - a), y, px, up(MODES[i].name), blend(SOFT, WHITE, std::max(a, hv)));
-        if (a > 0.02f) ink(SMALL, 50, y + px * 1.2f, 17, MODES[i].what, fade(ACCENT, a * a));
-        reveal(from, t, i);
-        if (clicked(over)) { save.mode = i; write_save(); }
-        y += h + 8;
-    }
-    size_t from = ui.size();
-    ink(SMALL, 48, 596, 14, "Map", SOFT);
-    for (int i = 0; i < MAP_COUNT; i++) if (chip("map" + std::to_string(i), 48 + i * 128.f, 622, 120, MAP_NAMES[i], save.map == i)) { save.map = i; write_save(); fresh_match(); g.w.countdown = 0; }
-    ink(SMALL, 338, 596, 14, "Practice bots", SOFT);
-    static const char* LV[3] = {"Easy", "Normal", "Hard"};
-    for (int i = 0; i < 3; i++) if (chip("lv" + std::to_string(i), 338 + i * 98.f, 622, 90, LV[i], save.bots == i)) { save.bots = i; write_save(); }
-    reveal(from, t, 6);
-    from = ui.size();
-    const int tier = best_tier();
-    ink(SMALL, VW - 48, 500, 16, std::string(TIER_NAMES[tier]) + " league", TIER_COL[tier], 2);
-    if (searching >= 0) {
-        ink(SMALL, VW - 48, 476, 16, "Looking for players" + std::string(1 + int(searching * 2) % 3, '.'), WHITE, 2);
-        if (big_button("cancel", VW - 328, 530, 280, 68, "CANCEL", 28, SOFT)) { searching = -1; guest.close(); finder.close(); }
-    } else if (big_button("find", VW - 328, 530, 280, 68, "FIND MATCH", 30)) find_match();
-    bool go = button("start", VW - 328, 612, 280, 48, "Practice against bots", 19, false) || (hit[VK_RETURN] && typing.empty());
-    reveal(from, t, 5, 26);
-    if (go) { searching = -1; guest.close(); ranked = false; set_fullscreen(save.full); begin(); }
-}
-
 // --- styles: what you roll for -------------------------------------------------------------
 constexpr int REEL = 48, REEL_WIN = 42;
 constexpr float REEL_TIME = 4.6f;
@@ -228,7 +207,8 @@ static void draw_reel() {
         float a = clampf(1 - fabsf(x + w / 2 - cx) / (VW * 0.55f), 0, 1) * (1 - show);
         if (a < 0.01f) continue;
         ui_rect(x + 5, cy - 92, w - 10, 184, {0.09f, 0.09f, 0.105f, a}); ui_grad(x + 5, cy - 10, w - 10, 102, fade(c, 0), fade(c, 0.45f * a), false); ui_rect(x + 5, cy + 86, w - 10, 6, fade(c, a));
-        ink(BIG, x + w / 2, cy - 30, 27, up(s.name), fade(WHITE, a), 1); ink(SMALL, x + w / 2, cy + 56, 14, TIER_NAMES[s.tier], fade(c, a), 1);
+        ui_image(x + w / 2 - 62, cy - 92, 124, 124, PIC_STYLE + reel.card[i], a);
+        ink(BIG, x + w / 2, cy + 28, 27, up(s.name), fade(WHITE, a), 1); ink(SMALL, x + w / 2, cy + 62, 14, TIER_NAMES[s.tier], fade(c, a), 1);
     }
     ui_rect(cx - 1.5f, cy - 112, 3, 224, fade(ACCENT, 1 - show)); ui_tri(cx - 10, cy - 116, cx + 10, cy - 116, cx, cy - 100, fade(ACCENT, 1 - show));
     if (!done) { if (reel.t > 0.4f && (hit[VK_SPACE] || hit[VK_RETURN])) reel.t = std::max(reel.t, REEL_TIME - 0.35f); return; }
@@ -237,14 +217,15 @@ static void draw_reel() {
     // Rays of light behind the winner: the better it is, the more of them
     for (int k = 0; k < 6 + s.tier * 5; k++) { float a = TAU * k / (6 + s.tier * 5) + reel.t * 0.15f, r0 = 60, r1 = (260 + 70 * s.tier) * show, sp = 0.05f; ui_tri(cx + cosf(a) * r0, 300 + sinf(a) * r0, cx + cosf(a - sp) * r1, 300 + sinf(a - sp) * r1, cx + cosf(a + sp) * r1, 300 + sinf(a + sp) * r1, fade(c, 0.13f * show)); }
     size_t from = ui.size();
-    ink(SMALL, cx, 176, 20, up(TIER_NAMES[s.tier]), c, 1); ink(BIG, cx, 196, 92, up(s.name), WHITE, 1);
-    ink(SMALL, cx, 316, 21, s.what, WHITE, 1); if (*s.does) ink(SMALL, cx, 348, 18, std::string("F: ") + s.does, c, 1);
-    if (reel.back) ink(SMALL, cx, 392, 17, "You already have it. +" + std::to_string(reel.back) + " coins", SOFT, 1);
+    ui_image(cx - 125, 110, 250, 250, PIC_STYLE + reel.won);
+    ink(SMALL, cx, 352, 20, up(TIER_NAMES[s.tier]), c, 1); ink(BIG, cx, 364, 84, up(s.name), WHITE, 1);
+    ink(SMALL, cx, 468, 21, s.what, WHITE, 1); if (*s.does) ink(SMALL, cx, 498, 18, std::string("F: ") + s.does, c, 1);
+    if (reel.back) ink(SMALL, cx, 526, 17, "You already have it. +" + std::to_string(reel.back) + " coins", SOFT, 1);
     ui_xform(from, cx, 280, lerpf(1.5f, 1, show), 0, show);
     if (show < 0.8f) return;
-    if (big_button("wear", cx - 290, 470, 180, 60, save.form == reel.won ? "EQUIPPED" : "EQUIP", 26, ACCENT, save.form != reel.won)) { save.form = reel.won; write_save(); }
-    if (big_button("again", cx - 90, 470, 180, 60, "ROLL (" + std::to_string(save.rolls) + ")", 26, c, save.rolls > 0)) { roll(); return; }
-    if (big_button("shut", cx + 110, 470, 180, 60, "DONE", 26, {0.75f, 0.76f, 0.78f})) reel.t = -1;
+    if (big_button("wear", cx - 290, 566, 180, 60, save.form == reel.won ? "EQUIPPED" : "EQUIP", 26, ACCENT, save.form != reel.won)) { save.form = reel.won; write_save(); }
+    if (big_button("again", cx - 90, 566, 180, 60, "ROLL (" + std::to_string(save.rolls) + ")", 26, c, save.rolls > 0)) { roll(); return; }
+    if (big_button("shut", cx + 110, 566, 180, 60, "DONE", 26, {0.75f, 0.76f, 0.78f})) reel.t = -1;
 }
 static void page_styles(float t) {
     if (reel.t >= 0) return;
@@ -271,7 +252,8 @@ static void page_styles(float t) {
         float a = warmth("sty" + std::to_string(i), over);
         ui_rect(x, yy, 134, 76, {0.05f, 0.05f, 0.06f, 0.72f + 0.2f * a}); if (own) ui_grad(x, yy + 20, 134, 56, fade(k, 0), fade(k, 0.18f + 0.2f * a + (on ? 0.2f : 0)), false);
         ui_rect(x, yy + 73, 134, 3, fade(k, own ? 1 : 0.25f));
-        ink(BIG, x + 10, yy + 10, 23, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); ink(SMALL, x + 10, yy + 44, 13, on ? "Equipped" : own ? "Owned" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, own ? 0.9f : 0.5f));
+        ui_image(x + 62, yy + 2, 74, 74, PIC_STYLE + i, own ? 1.f : 0.22f);
+        ink(BIG, x + 10, yy + 10, 21, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); ink(SMALL, x + 10, yy + 44, 13, on ? "Equipped" : own ? "Owned" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, own ? 0.9f : 0.5f));
         reveal(from, t, i / 3, 26);
         if (over) look = i;
         if (own && clicked(over)) { save.form = i; write_save(); }
@@ -284,36 +266,122 @@ static void page_styles(float t) {
 static const char* FIGHTERS[6] = {"Ash", "Circuit", "Oni", "Kitsune", "Revenant", "Bulwark"};
 static const char* PAINT_NAMES[PAINT_COUNT] = {"Cobalt", "Acid", "Amber", "Violet", "Ember", "Cyan", "Steel", "Hot pink", "Crimson", "Mint", "Bone", "Gold"};
 static const int FIGHTER_COST[6] = {0, 500, 900, 1400, 2000, 3000}, PAINT_COST[PAINT_COUNT] = {0, 0, 0, 0, 150, 150, 150, 250, 250, 250, 400, 2000}, RIBBON_COST[5] = {0, 400, 400, 1200, 0}, FINISH_COST[4] = {0, 300, 600, 1000};
+static void sticker(float x, float y, const std::string& s, Col c, float tilt = -0.08f) { // a slanted label, slapped on
+    size_t from = ui.size();
+    float w = text_w(BIG, 15, s) + 16;
+    ui_rect(x + 3, y + 3, w, 24, {0, 0, 0, 0.35f}); ui_rect(x, y, w, 24, c); ink(BIG, x + w / 2, y + 3, 15, s, LINE, 1);
+    ui_xform(from, x + w / 2, y + 12, 1, tilt);
+}
+static void card_back(float x, float y, float w, float h, float hot, Col edge) { // a dark card, lifted when you reach for it
+    ui_rect(x + 4, y + 6, w, h, {0, 0, 0, 0.3f + 0.15f * hot});
+    ui_rect(x, y, w, h, {0.06f, 0.06f, 0.07f, 0.88f}); ui_grad(x, y + h * 0.4f, w, h * 0.6f, fade(edge, 0), fade(edge, 0.1f + 0.14f * hot), false); ui_rect(x, y + h - 3, w, 3, fade(edge, 0.5f + 0.5f * hot));
+}
+
+// Today's deal: one thing in the shop, 30% off, a different one each day
+static void deal_of_day(int& shelf, int& item) {
+    static const int* COST[4] = {FIGHTER_COST, PAINT_COST, RIBBON_COST, FINISH_COST}; static const int N[4] = {6, PAINT_COUNT, 5, 4};
+    shelf = today() % 4; std::vector<int> paid; for (int i = 0; i < N[shelf]; i++) if (COST[shelf][i] > 0) paid.push_back(i);
+    item = paid[(today() / 4) % paid.size()];
+}
+static int shop_price(int shelf, int i, int full) { int s, k; deal_of_day(s, k); return s == shelf && k == i ? full * 7 / 10 : full; }
+struct Fly { float x, y, vx, vy, t, spin; };
+static std::vector<Fly> flying; // coins thrown in the air when you buy something
 static void page_shop(float t) {
-    static int shelf = 0; static std::string sure; // sure: what a second click will buy
+    Shop& sh = shop;
+    static int last_shelf = -1, stamp_shelf = -1, stamp_item = -1, hovered = -1; static float shelf_t = 0, stamp_t = 9;
+    if (sh.shelf != last_shelf) { last_shelf = sh.shelf; shelf_t = 0; audio::play(audio::CHIPS, 0.5f); }
+    shelf_t += ui_dt; stamp_t += ui_dt;
+    int deal_shelf, deal_item; deal_of_day(deal_shelf, deal_item);
     static const char* SHELVES[4] = {"Fighters", "Colours", "Trails", "Finishers"};
     struct { const char* const* names; const int* cost; int n; int* own; int* worn; } s[4] = {{FIGHTERS, FIGHTER_COST, 6, &save.fighters, &save.style}, {PAINT_NAMES, PAINT_COST, PAINT_COUNT, &save.paints, &save.paint}, {TRAILS, RIBBON_COST, 5, &save.ribbons, &save.trail}, {FINISHERS, FINISH_COST, 4, &save.finishers, &save.finisher}};
-    size_t from = ui.size();
-    for (int i = 0; i < 4; i++) if (chip("shelf" + std::to_string(i), 48 + i * 104.f, 118, 98, SHELVES[i], shelf == i)) { shelf = i; sure.clear(); }
-    reveal(from, t, 0);
-    auto& q = s[shelf];
-    float y = 170;
-    for (int i = 0; i < q.n; i++) {
-        from = ui.size();
-        const std::string id = "buy" + std::to_string(shelf * 20 + i);
-        const bool own = *q.own >> i & 1, on = own && *q.worn == i, can = save.coins >= q.cost[i], over = hover(48, y, 410, 40);
-        float a = warmth(id, over);
-        ui_rect(48, y, 410, 38, {0.05f, 0.05f, 0.06f, 0.6f + 0.25f * a}); if (on) ui_rect(48, y, 3, 38, ACCENT);
-        if (shelf == 1) ui_rect(62, y + 11, 16, 16, raw(PAINTS[i]));
-        ink(SMALL, (shelf == 1 ? 88 : 64) + 4 * a, y + 8, 19, q.names[i], on ? ACCENT : WHITE);
-        ink(SMALL, 444, y + 9, 17, on ? "Equipped" : own ? "Owned" : sure == id ? "Click again to buy" : thousands(q.cost[i]) + " coins", on || sure == id ? ACCENT : own ? SOFT : can ? WHITE : Col{1, 0.45f, 0.4f, 0.8f}, 2);
-        reveal(from, t, 1 + i);
-        if (over && shelf == 0) g.try_style = i;
-        if (over && shelf == 1) g.try_paint = i;
-        if (clicked(over)) {
-            if (own) { *q.worn = i; g.show_off = 0; sure.clear(); write_save(); }
-            else if (!can) audio::play(audio::DRY, 0.8f);
-            else if (sure != id) sure = id;
-            else { save.coins -= q.cost[i]; *q.own |= 1 << i; *q.worn = i; sure.clear(); g.show_off = 0; write_save(); audio::play(audio::KILL, 0.8f); }
+    auto look_at = [&](int i) { // picking something off the shelf
+        sh.pick[sh.shelf] = i;
+        if (sh.shelf == 3) { Corpse q{}; q.finisher = i; q.p = SHOP_AT + FITTING; q.paint = PAINTS[save.paint]; finish(q); }
+        const bool own = *s[sh.shelf].own >> i & 1; const int short_ = s[sh.shelf].cost[i] - save.coins;
+        static const char* PITCH[4] = {"That one wins fights before they start.", "Suits you. Obviously.", "Good eye. Not many people pick that.", "Take it. Nobody else is wearing it tonight."};
+        say(own ? "That's already yours." : short_ > 0 ? "You're " + thousands(short_) + " coins short. Go hit somebody." : PITCH[(i + sh.shelf) % 4]);
+    };
+    auto icon = [&](int shelf_, int i, float cx, float cy) { // what each thing looks like on its card
+        if (shelf_ == 0) ui_image(cx - 38, cy - 38, 76, 76, PIC_FACE + i);
+        if (shelf_ == 1) { Col c = raw(PAINTS[i]); ui_round(cx - 24, cy - 24, 48, 54, 5, {0.55f, 0.56f, 0.6f}); ui_rect(cx - 24, cy - 12, 48, 30, c); ui_round(cx - 27, cy - 30, 54, 12, 4, c); ui_rect(cx - 16, cy - 8, 10, 22, {1, 1, 1, 0.25f}); } // a tin of paint
+        if (shelf_ == 2) { if (i == 4) { ui_line(cx - 20, cy + 20, cx + 20, cy - 20, 4, SOFT); ui_slice(cx, cy, 26, 30, 0, TAU, SOFT); } else for (int b = 0; b < 2; b++) for (int k = 0; k < 24; k++) { auto py = [&](int n) { return cy + (b ? 8 : -8) + 15 * sinf(n * 0.32f - g.time * 3 + b * PI); }; Col c = i == 3 ? raw(trail_colour(3, {}) * (0.5f + 0.5f * k / 24)) : raw(trail_colour(i, PAINTS[save.paint])); ui_line(cx - 50 + k * 4.2f, py(k), cx - 50 + (k + 1) * 4.2f, py(k + 1), 1 + k * 0.22f, fade(c, 0.2f + 0.8f * k / 24)); } }
+        if (shelf_ == 3) for (int k = 0; k < 12; k++) { // each finisher as a little burst
+            float an = TAU * k / 12 + (i == 3 ? -g.time : g.time) * 0.5f, r0 = i == 2 ? 22.f : 6.f, r1 = i == 1 ? 34 - (k % 2) * 12.f : 30.f; Col c = i == 1 ? raw(PAINTS[k]) : i == 2 ? Col{1, 0.8f, 0.3f} : raw(PAINTS[save.paint]);
+            if (i == 0 || i == 3) { float s_ = an + 0.35f; ui_tri(cx + cosf(an) * 12, cy + sinf(an) * 12, cx + cosf(s_) * (r1 - 6), cy + sinf(s_) * (r1 - 6), cx + cosf(an) * r1, cy + sinf(an) * r1, fade(c, 0.5f + 0.04f * k)); } else ui_line(cx + cosf(an) * r0, cy + sinf(an) * r0, cx + cosf(an) * r1, cy + sinf(an) * r1, i == 2 && k % 3 == 0 ? 5.f : 3.f, c);
         }
-        y += 42;
+    };
+    size_t from = ui.size();
+    for (int i = 0; i < 4; i++) if (chip("shelf" + std::to_string(i), 48 + i * 106.f, 112, 100, SHELVES[i], sh.shelf == i)) sh.shelf = i;
+    reveal(from, t, 0);
+    auto& q = s[sh.shelf];
+    for (int i = 0; i < q.n; i++) { // what's on this shelf
+        from = ui.size();
+        const bool own = *q.own >> i & 1, on = own && *q.worn == i, held = sh.pick[sh.shelf] == i;
+        const float x = 48 + (i % 3) * 142.f, y = 160 + (i / 3) * 118.f, w = 134, h = 110;
+        const bool over = hover(x, y, w, h);
+        if (over && hovered != sh.shelf * 20 + i) { hovered = sh.shelf * 20 + i; audio::play(audio::HOVER, 0.3f); }
+        float a = warmth("card" + std::to_string(sh.shelf * 20 + i), over), m = warmth("held" + std::to_string(sh.shelf * 20 + i), held);
+        const int price = shop_price(sh.shelf, i, q.cost[i]); const bool deal = sh.shelf == deal_shelf && i == deal_item;
+        ui_rect(x, y, w, h, {0.05f, 0.045f, 0.06f, 0.78f + 0.1f * a}); ui_grad(x, y, w, h, fade(ACCENT, 0), fade(ACCENT, 0.10f * m), false);
+        if (m > 0.02f) { ui_rect(x, y, w, 2, fade(ACCENT, m)); ui_rect(x, y + h - 2, w, 2, fade(ACCENT, m)); ui_rect(x, y, 2, h, fade(ACCENT, m)); ui_rect(x + w - 2, y, 2, h, fade(ACCENT, m)); }
+        const float cx = x + w / 2, cy = y + 40 - 3 * a;
+        icon(sh.shelf, i, cx, cy);
+        { float sweep = fmodf(g.time * 0.35f + i * 0.07f, 1.6f) * (w + 120) - 60; ui_tri(x + sweep, y, x + sweep + 26, y, x + sweep - 14, y + h, {1, 1, 1, 0.05f}); ui_tri(x + sweep + 26, y, x + sweep + 12, y + h, x + sweep - 14, y + h, {1, 1, 1, 0.05f}); } // light catching the card
+        if (!own) ui_rect(x, y, w, h, {0, 0, 0, 0.12f * (1 - a)});
+        ink(SMALL, x + 10, y + h - 37, 15, q.names[i], on ? ACCENT : WHITE);
+        if (own) ink(SMALL, x + 10, y + h - 20, 13, on ? "Wearing it" : "Yours", on ? ACCENT : SOFT); else { coin(x + 16, y + h - 12, 6); ink(SMALL, x + 27, y + h - 20, 13, thousands(price), save.coins >= price ? WHITE : Col{1, 0.45f, 0.4f}); if (deal) { float ox = x + 34 + text_w(SMALL, 13, thousands(price)); ink(SMALL, ox, y + h - 20, 12, thousands(q.cost[i]), SOFT); ui_rect(ox - 1, y + h - 12, text_w(SMALL, 12, thousands(q.cost[i])) + 2, 1.5f, SOFT); } }
+        if (deal && !own) sticker(x + w - 62, y - 8, "-30%", {1, 0.78f, 0.24f}, 0.1f);
+        if (stamp_shelf == sh.shelf && stamp_item == i && stamp_t < 2.5f) { size_t st = ui.size(); const float k = 1 - bounce(stamp_t * 1.4f) + 1; ui_rect(cx - 46, y + 30, 92, 36, fade(DANGER, 0.9f)); ink(BIG, cx, y + 34, 26, "SOLD", WHITE, 1); ui_xform(st, cx, y + 48, k, -0.2f, smooth(2.5f, 2.0f, stamp_t)); }
+        reveal(from, t, 1 + i / 3, 0);
+        ui_xform(from, cx, y + h / 2, lerpf(0.82f, 1, bounce(std::max(0.f, shelf_t - i * 0.035f))), 0, smooth(0, 0.12f, shelf_t - i * 0.035f)); // cards pop in when you change shelf
+        if (clicked(over)) look_at(i);
     }
-    ink(SMALL, 50, 684, 14, "Looks never change how you fight. Coins come from kills and matches.", SOFT);
+    if (sh.shelf == 0) for (int i = 0; i < 6; i++) { // price tags on the plinths, and you can click whoever is standing there
+        float px, py, hx, hy;
+        if (!to_screen(SHOP_AT + plinth(i) + V3{0, -0.18f, 0.7f}, px, py) || !to_screen(SHOP_AT + plinth(i) + V3{0, 1.85f, 0}, hx, hy) || px < 560 || px > VW - 40) continue;
+        const bool own = save.fighters >> i & 1, over = hover(px - 62, hy, 124, py - hy);
+        float a = warmth("stand" + std::to_string(i), over || sh.pick[0] == i);
+        std::string tag = own ? save.style == i ? "Wearing it" : "Yours" : thousands(FIGHTER_COST[i]);
+        ui_rect(px - 48, py - 13, 96, 26, {0.96f, 0.93f, 0.86f, 0.75f + 0.25f * a}); if (!own) coin(px - 34, py, 7); ink(SMALL, px + (own ? 0 : 8), py - 9, 15, tag, LINE, 1);
+        if (mx / W * VW > 480 && my / H * VH < 520 && clicked(over)) look_at(i);
+    }
+    // The till: what you are holding, and the button
+    const int i = std::clamp(sh.pick[sh.shelf], 0, q.n - 1);
+    const int price = shop_price(sh.shelf, i, q.cost[i]);
+    const bool own = *q.own >> i & 1, on = own && *q.worn == i, can = save.coins >= price;
+    ui_grad(VW * 0.45f, VH - 300, VW * 0.55f, 300, {0.02f, 0.02f, 0.03f, 0}, {0.02f, 0.02f, 0.03f, 0.9f}, false);
+    ink(BIG, VW - 48, 486, 44, up(q.names[i]), WHITE, 2);
+    if (own) ink(SMALL, VW - 48, 538, 17, on ? "Wearing it" : "Yours already", SOFT, 2); else { std::string c = thousands(price) + " coins"; ink(SMALL, VW - 48, 538, 18, c, can ? ACCENT : Col{1, 0.45f, 0.4f}, 2); coin(VW - 62 - text_w(SMALL, 18, c), 548, 8); }
+    if (big_button("till", VW - 298, 568, 250, 58, on ? "WEARING" : own ? "WEAR IT" : can ? "BUY" : "NOT ENOUGH", 28, ACCENT, !on && (own || can))) {
+        if (!own) {
+            save.coins -= price; *q.own |= 1 << i; audio::play(audio::CASH, 0.9f); audio::play(audio::COINS, 0.8f); sh.cheer = 0; stamp_shelf = sh.shelf; stamp_item = i; stamp_t = 0;
+            for (int k = 0; k < 28; k++) flying.push_back({VW - 173 + rng.in(-90, 90), 590, rng.in(-260, 260), rng.in(-900, -420), 0, rng.in(-8, 8)}); static const char* SOLD[3] = {"Sold. No refunds, no rewinds.", "Pleasure doing business.", "Wear it like you've earned it. You did."}; say(SOLD[save.coins % 3]); } else say("There. Better.");
+        *q.worn = i; write_save();
+    }
+    // Today's deal, on a board by the till
+    {
+        const auto& d = s[deal_shelf]; const bool have = *d.own >> deal_item & 1, over = hover(VW - 298, 330, 250, 132);
+        const float a = warmth("dealb", over), dy = sinf(g.time * 1.3f) * 2 - 4 * a;
+        size_t st = ui.size();
+        ui_rect(VW - 294, 336 + dy, 250, 132, {0, 0, 0, 0.35f}); ui_rect(VW - 298, 330 + dy, 250, 132, {0.12f, 0.1f, 0.09f, 0.95f}); ui_rect(VW - 298, 330 + dy, 250, 26, {1, 0.78f, 0.24f});
+        ink(BIG, VW - 286, 333 + dy, 19, "TODAY'S DEAL", LINE);
+        icon(deal_shelf, deal_item, VW - 240, 408 + dy);
+        ink(BIG, VW - 180, 370 + dy, 22, up(d.names[deal_item]), WHITE);
+        if (have) ink(SMALL, VW - 180, 400 + dy, 15, "You got it", ACCENT);
+        else { coin(VW - 172, 410 + dy, 7); ink(SMALL, VW - 160, 400 + dy, 17, thousands(d.cost[deal_item] * 7 / 10), ACCENT); ink(SMALL, VW - 160, 424 + dy, 13, "was " + thousands(d.cost[deal_item]), SOFT); }
+        ui_xform(st, VW - 173, 396, 1, -0.025f);
+        if (clicked(over)) { sh.shelf = deal_shelf; look_at(deal_item); }
+    }
+    // Coins in the air
+    for (auto& c : flying) { c.t += ui_dt; c.vy += 1900 * ui_dt; c.x += c.vx * ui_dt; c.y += c.vy * ui_dt; size_t st = ui.size(); coin(c.x, c.y, 9); ui_xform(st, c.x, c.y, 1, c.t * c.spin, clampf(2 - c.t * 1.5f, 0, 1)); }
+    std::erase_if(flying, [](const Fly& c) { return c.t > 1.4f; });
+    // Whoever minds the shop
+    ui_rect(500, VH - 84, VW - 548, 64, {0.05f, 0.045f, 0.06f, 0.92f}); ui_rect(500, VH - 84, 3, 64, {1, 0.72f, 0.25f});
+    ui_image(508, VH - 112, 92, 92, PIC_KEEPER);
+    const int said = std::min((int)sh.says.size(), int(sh.talk * 34)); static int heard = 0;
+    if (said < heard) heard = 0;
+    if (said > heard + 2) { heard = said; if (said < (int)sh.says.size()) audio::play(audio::FLAP, 0.5f, rng.in(0.55f, 0.8f)); }
+    ink(SMALL, 612, VH - 76, 13, "Morrow, shopkeeper", {1, 0.78f, 0.4f}); ink(SMALL, 612, VH - 54, 19, sh.says.substr(0, said), WHITE);
 }
 static void page_gloves(float t) {
     const Glove& k = GLOVES[save.glove];
@@ -347,12 +415,6 @@ static void page_gloves(float t) {
 }
 static void page_online(float x, float y, float w) {
     static std::string address;
-    const int tier = best_tier();
-    ink(BIG, x, y - 12, 36, "YOUR LEAGUE:", WHITE); ink(BIG, x + 12 + text_w(BIG, 36, "YOUR LEAGUE:"), y - 12, 36, up(TIER_NAMES[tier]), TIER_COL[tier]); y += 40;
-    para(x, y, 15, w, "Find Match puts you with players whose best style is the same tier as yours. Bots with styles from your league take any empty places.", SOFT); y += 50;
-    if (searching >= 0) { if (big_button("cancel2", x, y, w, 50, "LOOKING... CLICK TO CANCEL", 22, SOFT)) { searching = -1; guest.close(); } }
-    else if (big_button("find2", x, y, w, 50, "FIND MATCH", 24)) find_match();
-    y += 66;
     ink(SMALL, x, y + 8, 17, "Your name", SOFT); text_box("name", x + 150, y, 200, save.name, 12, "Player", false); y += 46;
     ink(SMALL, x, y + 8, 17, "Match server", SOFT); text_box("server", x + 150, y, 200, save.server, 15, "this network only", true); y += 56;
     ink(BIG, x, y, 28, "WITH FRIENDS", WHITE); y += 40;
@@ -375,7 +437,8 @@ static void page_progress(float x, float y, float w) {
         float sx = x + (i % 2) * (w / 2 + 10), sy = y + (i / 2) * 52.f, sw = w / 2 - 10;
         bool done = earned(i), worn = save.title == i + 1;
         if (done && clicked(hover(sx, sy - 4, sw, 44))) { save.title = worn ? 0 : i + 1; write_save(); } // click a finished goal to wear it as your title
-        ink(SMALL, sx, sy, 17, FEATS[i].name, done ? ACCENT : WHITE); ink(SMALL, sx + sw, sy + 2, 14, worn ? "Your title" : done ? "Wear as title" : FEATS[i].what, SOFT, 2);
+        medal(sx + 10, sy + 9, 9, done ? Col{1, 0.78f, 0.28f} : Col{0.35f, 0.36f, 0.4f});
+        ink(SMALL, sx + 30, sy, 17, FEATS[i].name, done ? ACCENT : WHITE); ink(SMALL, sx + sw, sy + 2, 14, worn ? "Your title" : done ? "Wear as title" : FEATS[i].what, SOFT, 2);
         meter(sx, sy + 28, sw, float(*FEATS[i].have) / FEATS[i].need, done ? ACCENT : Col{1, 1, 1, 0.6f});
     }
 }
@@ -391,6 +454,8 @@ static void page_moves(float x, float y, float w) {
     static const char* rows[16][2] = {{"Left click", "Attack. Keep clicking for a combo."}, {"...while sprinting", "Rush: a flying punch."}, {"...while falling", "Dive kick. Hit someone and you bounce off."}, {"...while sliding", "Riser: an uppercut that takes you both up."}, {"...on a wall", "Ricochet: a spinning kick off the wall."}, {"...after a dash", "Phase: cut straight through them."},
         {"Hold after a hit", "Wind up a smash. Let go to throw it."}, {"Right click", "Block. At the last moment, it stuns them."}, {"E", "Kick. Breaks a block."}, {"F", "Your style's power, if it has one."}, {"Q", "Rewind. Your past self stays and repeats your hits."},
         {"Shift", "Slide on the ground. Dash in the air."}, {"Shift on landing", "Roll out of a big fall."}, {"Run at things", "Vault. Jump first to climb."}, {"Jump by a wall", "Run along it. Space again kicks off."}, {"Space at a wire", "Hold it to ride."}};
+    static const char* SHOW[5] = {"Rush", "Dive kick", "Riser", "Ricochet", "Phase"}; // what the moving attacks look like
+    for (int i = 0; i < 5; i++) { float px = 716 + (i % 3) * 178.f, py = 150 + (i / 3) * 226.f; ui_rect(px, py, 168, 210, {0.05f, 0.05f, 0.06f, 0.8f}); ui_grad(px, py + 100, 168, 110, fade(ACCENT, 0), fade(ACCENT, 0.14f), false); ui_image(px + 4, py + 6, 160, 160, PIC_MOVE + i); ink(BIG, px + 84, py + 168, 24, up(SHOW[i]), WHITE, 1); }
     for (auto& r : rows) { ink(SMALL, x, y, 17, r[0], ACCENT); ink(SMALL, x + 190, y, 17, r[1], WHITE); rule_(x, y + 26, w); y += 32; }
 }
 static void score_rows(float x, float y, float w) {
@@ -400,35 +465,30 @@ static void score_rows(float x, float y, float w) {
         float yy = y + k * 40.f;
         Col c = o[k] == ME ? ACCENT : WHITE;
         rule_(x, yy, w);
-        ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k]));
-        ink(SMALL, x + 44, yy + 9, 19, p.name, c); ink(SMALL, x + w - 130, yy + 13, 14, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); if (o[k] == ME && save.title) ink(SMALL, x + 54 + text_w(SMALL, 19, p.name), yy + 13, 14, FEATS[save.title - 1].name, SOFT); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
+        ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k])); ui_image(x + 36, yy + 2, 36, 36, PIC_FACE + p.style);
+        ink(SMALL, x + 78, yy + 9, 19, p.name, c); ink(SMALL, x + w - 130, yy + 13, 14, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); if (o[k] == ME && save.title) ink(SMALL, x + 88 + text_w(SMALL, 19, p.name), yy + 13, 14, FEATS[save.title - 1].name, SOFT); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
     }
 }
-static void wordmark(float x, float y, float px) {
-    float t = 1 - fmodf(g.time, 20) / 20, r = px * 0.36f, cy = y + px * 0.62f;
-    ui_rect(x + r - 4, cy - r - 10, 8, 8, WHITE); disc(x + r, cy, r, WHITE); disc(x + r, cy, r - 4, {0.05f, 0.05f, 0.056f}); ui_slice(x + r, cy, 0, r - 7, 0, TAU * t, ACCENT);
-    float cx = x + r * 2 + 20;
-    for (char c : std::string("REWINDERS")) { std::string s(1, c); ink(BIG, cx, y, px, s, WHITE); cx += text_w(BIG, px, s) + px * 0.09f; }
-}
+#include "home.h"
 static void draw_menus() {
     static State last = PLAY;
     static float open = 0, page_t = 0, line_x = 330, line_w = 40;
-    if (g.state != last) { last = g.state; open = 0; g.tab = 0; g.page.clear(); typing.clear(); }
+    if (g.state != last) { last = g.state; open = 0; g.tab = 0; g.page.clear(); typing.clear(); setup = SETUP_NONE; }
     open += ui_dt; page_t += ui_dt;
     if (g.state == MENU || g.state == PAUSE) {
         const bool menu = g.state == MENU;
-        static const std::vector<std::string> HOME = {"Play", "Online", "Styles", "Shop", "Loadout", "Progress", "Settings", "Moves", "Quit"}, HALT = {"Resume", "Loadout", "Settings", "Moves", "Leave match"};
+        static const std::vector<std::string> HOME = {"Home", "Community", "Styles", "Shop", "Loadout", "Progress", "Settings", "Moves", "Quit"}, HALT = {"Resume", "Loadout", "Settings", "Moves", "Leave match"};
         const auto& names = menu ? HOME : HALT;
         std::string page = !menu && !g.tab ? "" : names[g.tab];
-        const bool staged = page == "Play" || page == "Loadout" || page == "Shop" || page == "Styles"; // the fighter has the middle to themselves
+        const bool staged = page == "Home" || page ==  "Loadout" || page == "Shop" || page == "Styles" || page == "Moves"; // the fighter has the middle to themselves
         float plain = warmth("plain", !staged && !page.empty(), 10);
         if (!menu) ui_rect(0, 0, VW, VH, {0.03f, 0.03f, 0.035f, 0.62f * smooth(0, 0.15f, open)});
-        ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, 0.8f}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(0, VH - 220, VW, 220, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.75f}, false);
+        ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, page == "Shop" ? 0.35f : page == "Moves" ? 0.95f : 0.8f}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(0, VH - 220, VW, 220, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.75f}, false);
         float right = warmth("right", page == "Loadout" || page == "Styles", 10);
         if (right > 0.01f) ui_grad(VW * 0.62f, 84, VW * 0.38f, VH - 84, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.85f * right}, true);
-        if (plain > 0.01f) ui_rect(0, 84, 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
+        if (plain > 0.01f) ui_rect(0, 84, page == "Community" ? VW : 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
         ui_rect(0, 0, VW, 84, {0.03f, 0.03f, 0.035f, 0.78f});
-        wordmark(48, 22, 30);
+        if (page != "Home" || setup) logo(48, 30, 5, 9, true);
         float x = 330, want_x = x, want_w = 40;
         int pick_ = -1;
         for (int i = 0; i < (int)names.size(); i++) {
@@ -443,18 +503,22 @@ static void draw_menus() {
         line_x = lerpf(line_x, want_x, ease(16, ui_dt)); line_w = lerpf(line_w, want_w, ease(16, ui_dt)); // the underline glides between tabs
         if (menu || g.tab) ui_rect(line_x, 62, line_w, 3, ACCENT);
         int lv = level();
-        if (menu) { ink(SMALL, VW - 48, 18, 19, thousands(save.coins) + " coins", ACCENT, 2); ink(SMALL, VW - 48, 46, 14, "Level " + std::to_string(lv) + (save.rolls ? "   " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls") : ""), SOFT, 2); }
+        if (menu) { ink(SMALL, VW - 48, 16, 21, thousands(save.coins), WHITE, 2); coin(VW - 62 - text_w(SMALL, 21, thousands(save.coins)), 29, 10);
+            if (save.rolls) die(VW - 60 - text_w(SMALL, 14, "Level " + std::to_string(lv) + "   " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls")), 54, 7, ACCENT);
+            ink(SMALL, VW - 48, 46, 14, "Level " + std::to_string(lv) + (save.rolls ? "   " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls") : ""), SOFT, 2); }
         if (!menu && (pick_ == 0 || (hit[VK_RETURN] && open > 0.2f))) { g.state = PLAY; capture(true); return; }
         if (pick_ == (int)names.size() - 1) { if (menu) running = false; else to_menu(); return; }
-        if (pick_ >= 0 && (reel.t < 0 || reel.t > REEL_TIME)) { g.tab = pick_; reel.t = -1; }
+        if (pick_ >= 0 && (reel.t < 0 || reel.t > REEL_TIME)) { g.tab = pick_; reel.t = -1; if (setup) close_setup(); }
         page = !menu && !g.tab ? "" : names[g.tab];
-        if (page != g.page) { g.page = page; page_t = 0; typing.clear(); net_note.clear(); if (page == "Online") net_address = testing ? "192.168.1.20" : net::my_address(); }
-        if ((page == "Online" || searching >= 0) && !testing) finder.look(now()); else finder.close();
+        if (page != g.page) { g.page = page; page_t = 0; typing.clear(); net_note.clear(); }
+        if (setup == SETUP_FRIENDS && net_address.empty()) net_address = testing ? "192.168.1.20" : net::my_address();
+        if ((setup == SETUP_FRIENDS || searching >= 0) && !testing) finder.look(now()); else finder.close();
         g.try_style = save.style; g.try_paint = save.paint;
         size_t from = ui.size();
-        if (page == "Play") page_play(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
+        if (setup) draw_setup();
+        else if (page == "Home") page_home(page_t); else if (page == "Community") page_community(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
         else if (!page.empty()) {
-            if (page == "Online") page_online(48, 140, 584); else if (page == "Progress") page_progress(48, 140, 584); else if (page == "Settings") page_settings(48, 130, 584); else page_moves(48, 140, 584);
+            if (page == "Progress") page_progress(48, 140, 584); else if (page == "Settings") page_settings(48, 130, 584); else page_moves(48, 140, 584);
             reveal(from, page_t, 0);
         }
         if (menu) draw_reel();
@@ -478,7 +542,7 @@ static void draw_menus() {
             const Player& p = g.w.pl[o[k]];
             float y = 178 + k * 43.f;
             Col c = o[k] == ME ? ACCENT : WHITE;
-            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ink(SMALL, 90, y + 10, 20, p.name, c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
+            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_image(84, y + 2, 40, 40, PIC_FACE + p.style); ink(SMALL, 130, y + 10, 20, p.name, c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
             reveal(from, t - 0.3f, k);
         }
         float rx = VW - 328;
@@ -486,7 +550,7 @@ static void draw_menus() {
         const struct { const char* n; std::string v; } st[6] = {{"Kills", std::to_string(me.kills)}, {"Deaths", std::to_string(me.deaths)}, {"Rewind kills", std::to_string(me.rewind_kills)}, {"Best run", std::to_string(me.best_streak)}, {"Ran out of time", std::to_string(me.timeouts)}, {"Seconds to spare", b}};
         for (int i = 0; i < 6; i++) { from = ui.size(); float x = rx + (i % 2) * 150, y = 178 + (i / 2) * 92.f; ink(BIG, x, y, 40, st[i].v, WHITE); ink(SMALL, x, y + 50, 15, st[i].n, SOFT); reveal(from, t - 0.5f, i, 26); }
         float f; int lv = level(&f);
-        ink(SMALL, rx, 474, 16, "Level " + std::to_string(lv), SOFT); ink(SMALL, rx + 280, 474, 16, "+" + thousands(me.kills * COINS_KILL + (won ? COINS_WIN : COINS_LOSS)) + " coins", ACCENT, 2); meter(rx, 502, 280, f * smooth(0.6f, 1.6f, t));
+        ink(SMALL, rx, 474, 16, "Level " + std::to_string(lv), SOFT); ink(SMALL, rx + 280, 474, 16, "+" + thousands(with_bonus(me.kills * COINS_KILL) + with_bonus(won ? COINS_WIN : COINS_LOSS)) + " coins", ACCENT, 2); meter(rx, 502, 280, f * smooth(0.6f, 1.6f, t));
         bool ready = t > 1;
         from = ui.size();
         bool again = false, home = false;

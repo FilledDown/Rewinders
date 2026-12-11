@@ -1,2 +1,4 @@
 1 ICON "icon.ico"
 ART RCDATA "..\\art\\art.bin"
+PHOTOS RCDATA "..\\art\\photos.bin"
+SOUNDS RCDATA "..\\art\\sounds.bin"

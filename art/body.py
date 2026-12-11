@@ -74,32 +74,41 @@ class Model:
         ob.location = G(at)
         ob.rotation_euler = (Matrix.Rotation(math.radians(rot[1]), 4, 'Z') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(-rot[2]), 4, 'Y')).to_euler()
         return ob
-    # --- soft things: cloth, skin, muscle. Strokes are lists of (x, y, z, radius across[, radius deep[, radius tall]]),
-    # painted with overlapping balls, melted into one smooth surface.
-    def soft(self, bones, mat, strokes, voxel=.011, smooth=8, keep=.2):
-        V, F = ico(); vs, fs = [], []
-        def ball(p):
-            x, y, z, rx = p[:4]; rz = p[4] if len(p) > 4 else rx; ry = p[5] if len(p) > 5 else (rx + rz) / 2
-            o = len(vs)
-            vs.extend([(x + v[0] * rx, -(z + v[1] * rz), y + v[2] * ry) for v in V]); fs.extend([tuple(i + o for i in f) for f in F])
+    # --- bodies and clothes. Strokes are lists of (x, y, z, half as wide[, half as deep[, half as tall]]), each built as a chunky
+    # square-edged bar through those points. The skin still bends smoothly at the joints.
+    def soft(self, bones, mat, strokes, **_):
+        vs, fs = [], []
         for st in strokes:
             full = [tuple(p) + ((p[3],) if len(p) == 4 else ()) for p in st]
             full = [p if len(p) == 6 else p + ((p[3] + p[4]) / 2,) for p in full]
-            if len(full) == 1: ball(full[0])
-            for a, b in zip(full, full[1:]):
-                d = math.dist(a[:3], b[:3]); n = max(1, math.ceil(d / (.28 * min(a[3], b[3], a[4], b[4], a[5], b[5]))))
-                for i in range(n + 1): ball(tuple(lerp(u, v, i / n) for u, v in zip(a, b)))
-        me = bpy.data.meshes.new("soft"); me.from_pydata(vs, [], fs)
-        ob = bpy.data.objects.new("soft", me); bpy.context.scene.collection.objects.link(ob)
-        m = ob.modifiers.new("melt", 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = voxel
-        if smooth: m = ob.modifiers.new("smooth", 'SMOOTH'); m.factor = .5; m.iterations = smooth
-        if keep < 1: m = ob.modifiers.new("thin", 'DECIMATE'); m.ratio = keep
-        return self.add(ob, bones, mat, 180)
+            pts = [Vector(p[:3]) for p in full]; rad = [Vector((p[3], p[5], p[4])) for p in full]
+            span = pts[-1] - pts[0] if (pts[-1] - pts[0]).length > .01 else Vector((1, 0, 0))
+            if len(pts) == 1: pts = [pts[0] - Vector((0, rad[0].y * .9, 0)), pts[0] + Vector((0, rad[0].y * .9, 0))]; rad = rad * 2; span = Vector((0, 1, 0)); grow = 0
+            else: grow = .55
+            upright = abs(span.y) > max(abs(span.x), abs(span.z))
+            ref = Vector((1, 0, 0)) if upright else Vector((0, 1, 0))
+            first = len(vs)
+            for i, p in enumerate(pts):
+                t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+                u = ref - t * t.dot(ref); u = u.normalized() if u.length > .05 else Vector((0, 0, 1)); v = t.cross(u)
+                wide = lambda d: math.sqrt(sum((d[k] * rad[i][k]) ** 2 for k in range(3)))
+                end = -1 if i == 0 else 1 if i == len(pts) - 1 else 0
+                c = p + t * (end * grow * wide(t)) if grow and len(pts) < 5 else p
+                for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)): q = c + u * (su * wide(u) * .92) + v * (sv * wide(v) * .92); vs.append((q.x, -q.z, q.y))
+            n = len(pts)
+            for i in range(n - 1):
+                o = first + i * 4
+                for k in range(4): fs.append((o + k, o + (k + 1) % 4, o + 4 + (k + 1) % 4, o + 4 + k))
+            fs += [(first + 3, first + 2, first + 1, first), tuple(first + (n - 1) * 4 + k for k in range(4))]
+        me = bpy.data.meshes.new("block"); me.from_pydata(vs, [], fs)
+        ob = bpy.data.objects.new("block", me); bpy.context.scene.collection.objects.link(ob)
+        m = ob.modifiers.new("bevel", 'BEVEL'); m.width = .007; m.segments = 1; m.limit_method = 'ANGLE'
+        return self.add(ob, bones, mat, 25)
     # --- hard things: armour, masks, straps
     def ball(self, bone, mat, at, r, squash=(1, 1, 1), rot=(0, 0, 0), n=16):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=n, ring_count=max(8, n * 2 // 3), radius=1)
+        bpy.ops.mesh.primitive_cube_add(size=1.72)
         ob = self._new(at, rot); ob.scale = (r * squash[0], r * squash[2], r * squash[1])
-        return self.add(ob, bone, mat, 180)
+        return self.add(ob, bone, mat, 25)
     def box(self, bone, mat, at, half, rot=(0, 0, 0), bevel=.012, taper=None):
         bpy.ops.mesh.primitive_cube_add(size=2)
         ob = self._new(at, rot)
@@ -108,7 +117,7 @@ class Model:
                 if v.co.z > 0: v.co.x *= taper[0]; v.co.y *= taper[1]
         ob.scale = (half[0], half[2], half[1])
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-        b = ob.modifiers.new("bevel", 'BEVEL'); b.width = min(bevel, min(half) * .9); b.segments = 2
+        b = ob.modifiers.new("bevel", 'BEVEL'); b.width = min(bevel, min(half) * .9); b.segments = 1
         return self.add(ob, bone, mat, 40)
     def plate(self, bone, mat, points, thick, bevel=.008, at=(0, 0, 0), rot=(0, 0, 0), bend=0):
         """A flat shape seen from the front (x, y pairs), given some thickness."""
@@ -121,33 +130,36 @@ class Model:
         if bevel: b = ob.modifiers.new("bevel", 'BEVEL'); b.width = bevel; b.segments = 2
         self._new(at, rot)
         return self.add(ob, bone, mat, 35)
-    def spin(self, bone, mat, at, outline, rot=(0, 0, 0), n=28, smooth=45, curve=1):
+    def spin(self, bone, mat, at, outline, rot=(0, 0, 0), n=8, smooth=25, curve=0):
         """Turns an outline of (radius, height) pairs, listed top to bottom, on a lathe."""
         me = bpy.data.meshes.new("spin")
         me.from_pydata([(r, 0, y) for r, y in outline], [(i, i + 1) for i in range(len(outline) - 1)], [])
         ob = bpy.data.objects.new("spin", me); bpy.context.scene.collection.objects.link(ob)
         bpy.context.view_layer.objects.active = ob
         if curve: s = ob.modifiers.new("round", 'SUBSURF'); s.levels = s.render_levels = curve
-        w = ob.modifiers.new("spin", 'SCREW'); w.steps = w.render_steps = n; w.use_merge_vertices = True; w.merge_threshold = .0005; w.use_normal_calculate = True
+        w = ob.modifiers.new("spin", 'SCREW'); w.steps = w.render_steps = min(n, 8); w.use_merge_vertices = True; w.merge_threshold = .0005; w.use_normal_calculate = True
         self._new(at, rot)
         return self.add(ob, bone, mat, smooth)
-    def tube(self, bone, mat, at, r, length, rot=(0, 0, 0), r2=None, n=24, bevel=.006):
+    def tube(self, bone, mat, at, r, length, rot=(0, 0, 0), r2=None, n=6, bevel=.006):
         bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=r, radius2=r if r2 is None else r2, depth=length)
         ob = self._new(at, rot)
         if bevel: b = ob.modifiers.new("bevel", 'BEVEL'); b.width = min(bevel, r * .5); b.segments = 2; b.limit_method = 'ANGLE'
         return self.add(ob, bone, mat, 50)
     def ring(self, bone, mat, at, R, r, rot=(0, 0, 0), squash=(1, 1), n=24):
         """Faces forwards, like a wheel seen from the front."""
-        bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, major_segments=n, minor_segments=6)
+        square = n == 24  # straps and cuffs go round square limbs
+        bpy.ops.mesh.primitive_torus_add(major_radius=R * 1.32 if square else R, minor_radius=r, major_segments=4 if square else 8, minor_segments=4)
+        me = bpy.context.object.data
+        if square: me.transform(Matrix.Rotation(math.radians(45), 4, 'Z'))
         ob = self._new(at, (rot[0] + 90, rot[1], rot[2])); ob.scale = (squash[0], squash[1], 1)
-        return self.add(ob, bone, mat, 180)
+        return self.add(ob, bone, mat, 25)
     def path(self, bone, mat, points, r, flat=1):
         """A smooth wire through some points, each (place, how thick)."""
-        cu = bpy.data.curves.new("path", 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 1; cu.bevel_resolution = 2; cu.use_fill_caps = True; cu.resolution_u = 6
+        cu = bpy.data.curves.new("path", 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 1; cu.bevel_resolution = 0; cu.use_fill_caps = True; cu.resolution_u = 3
         sp = cu.splines.new('BEZIER'); sp.bezier_points.add(len(points) - 1)
         for b, (p, k) in zip(sp.bezier_points, points):
             b.co = G(p); b.radius = r * k; b.handle_left_type = b.handle_right_type = 'AUTO'
         ob = bpy.data.objects.new("path", cu); bpy.context.scene.collection.objects.link(ob)
         bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
         bpy.ops.object.convert(target='MESH')
-        return self.add(bpy.context.object, bone, mat, 180)
+        return self.add(bpy.context.object, bone, mat, 25)

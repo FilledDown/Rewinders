@@ -1,16 +1,27 @@
-// Sound: every note and noise is synthesised at startup, then mixed on its own thread.
+// Sound: recorded effects and music (art/sounds.bin, all CC0) plus the game's own synthesised ones, mixed on their own thread.
 #pragma once
 #include "core.h"
+#pragma warning(push, 0)
+#define STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c" // public domain Ogg Vorbis decoder by Sean Barrett
+#pragma warning(pop)
 
 namespace audio {
-constexpr int SR = 44100, LOOPS = 5;
+constexpr int SR = 44100, LOOPS = 7;
 struct Sound { std::vector<float> l, r; };
-enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, DASH_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
+enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, SHOP, MENU_, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, DASH_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, CASH, WIN, LOSE, GO,
+    HOVER, COINS, CHIPS, THUD, EPIC, DONE, OPEN, SHUT, OK, NOPE, COUNT };
+// The names art/sounds.py gives each recording, by Id. Empty: synthesised only.
+inline const char* RECORDED[COUNT] = {"", "MUSIC", "RUSH", "", "", "SHOP", "MENU", "", "PUNCH", "SMASH", "BLOCK", "PARRY", "", "", "", "SWING", "TINK", "", "", "", "", "", "BOOM", "", "LAND", "", "STEP", "DRY", "", "CLICK", "FLAP", "CASH", "WIN", "LOSE", "",
+    "HOVER", "COINS", "CHIPS", "THUD", "EPIC", "DONE", "OPEN", "SHUT", "OK", "NOPE"};
 inline Sound bank[COUNT];
+inline std::vector<Sound> takes[COUNT]; // recordings: one is picked at random each time
 inline std::atomic<bool> ready{false}, quit{false};
 inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
+struct Stream { stb_vorbis* v = nullptr; short buf[1024 * 2]; }; // music, decoded a little at a time as it plays
+inline Stream streams[LOOPS];
 
-struct Voice { int id; double pos; float rate, l, r; };
+struct Voice { const Sound* s; double pos; float rate, l, r; };
 inline std::vector<Voice> voices;
 inline std::mutex lock;
 inline std::thread maker, mixer;
@@ -19,11 +30,13 @@ inline std::thread maker, mixer;
 inline void play(Id id, float vol = 1, float rate = 1, float pan = 0) {
     if (!ready || vol < 0.02f) return;
     static DWORD last[COUNT];
+    static Rng pick(GetTickCount());
     DWORD t = GetTickCount();
     if (t - last[id] < 18) return;
     last[id] = t;
+    const Sound* s = takes[id].empty() ? &bank[id] : &takes[id][pick.below((int)takes[id].size())];
     std::lock_guard<std::mutex> g(lock);
-    if (voices.size() < 40) voices.push_back({id, 0, rate, vol * sqrtf(1 - pan * 0.8f), vol * sqrtf(1 + pan * 0.8f)});
+    if (voices.size() < 48) voices.push_back({s, 0, rate, vol * sqrtf(1 - pan * 0.8f), vol * sqrtf(1 + pan * 0.8f)});
 }
 
 // --- synthesis
@@ -103,27 +116,39 @@ inline float bell(float m, float t, float secs) {
 }
 inline float clack(float t, float f) { return t < 0 ? 0 : (sine(f * t) * 0.6f + rnd() * 0.5f) * expf(-t * 120); }
 
-inline void make_all() {
-    // The music: a slow heavy beat, sliding bass and a cowbell riff in F minor. The last 45 seconds doubles the drums.
-    const float S = 60 / 140.f / 4; // a sixteenth
-    const int ROOT[8] = {29, 29, 25, 27, 29, 29, 32, 24}, RIFF[16] = {65, 0, 0, 65, 0, 0, 68, 0, 65, 0, 0, 63, 0, 60, 0, 63};
-    for (Id id : {MUSIC, RUSH}) {
-        const bool hard = id == RUSH;
-        Sound& b = bank[id];
-        blank(b, S * 16 * 8);
-        for (int bar = 0; bar < 8; bar++) for (int k = 0; k < 16; k++) {
-            float at = (bar * 16 + k) * S, root = float(ROOT[bar]);
-            if (k == 0 || k == 10 || (bar % 2 && k == 7) || (hard && k % 4 == 0)) stamp(b, at, 0.4f, 0, 1.5f, [](float t) { return sine(46 * t + 3.2f * (1 - expf(-t * 34))) * expf(-t * 9) + rnd() * expf(-t * 400) * 0.4f; });
-            if (k == 8 || (hard && k == 4) || (hard && k == 12)) stamp(b, at, 0.3f, 0, 0.75f, [](float t) { return (rnd() * expf(-t * 17) + sine(190 * t) * expf(-t * 30)) * clampf(t / 0.002f, 0, 1); });
-            if (k % 2 == 0 || hard || (bar % 4 == 3 && k > 11)) stamp(b, at, 0.06f, k % 4 ? 0.35f : -0.35f, k % 4 ? 0.13f : 0.2f, [](float t) { return rnd() * expf(-t * 130); });
-            if (k == 0 || k == 6 || k == 10) stamp(b, at, S * 5, 0, 0.75f, [=](float t) { float f = hz(root) * (k == 10 ? 1 + 0.5f * expf(-t * 14) : 1.f); return tanhf(2.4f * sine(f * t)) * expf(-t * 2.2f) * clampf(t / 0.004f, 0, 1) * clampf((S * 5 - t) / 0.02f, 0, 1); });
-            int n = RIFF[k];
-            if (n && (hard || bar > 1)) stamp(b, at, 0.35f, 0.15f, hard ? 0.3f : 0.24f, [=](float t) { float f = hz(float(n + (bar == 2 ? 3 : bar == 3 || bar == 7 ? -2 : 0))); return tanhf(3 * (sine(f * t) + 0.8f * sine(f * 1.504f * t))) * expf(-t * 13); });
-            if (k == 0 && !hard) stamp(b, at, S * 16, -0.2f, 0.10f, [=](float t) { float s_ = 0; for (float m : {36.f, 39.f, 43.f}) for (float d : {0.997f, 1.004f}) s_ += sine(hz(root + m - 12) * d * t) + 0.4f * sine(hz(root + m) * d * t); return s_ * smooth(0, 0.6f, t) * clampf((S * 16 - t) / 0.4f, 0, 1); });
-            if (quit) return;
+// Recordings and music from the SOUNDS resource (art/sounds.py). Punches and smashes keep a little synthesised thump underneath.
+inline void load_recordings() {
+    HRSRC r = FindResourceW(nullptr, L"SOUNDS", RT_RCDATA);
+    if (!r) return;
+    const unsigned char* p = (const unsigned char*)LockResource(LoadResource(nullptr, r));
+    const unsigned char* end = p + SizeofResource(nullptr, r);
+    if (end - p < 8 || memcmp(p, "RWSN", 4)) return;
+    uint32_t n; memcpy(&n, p + 4, 4); p += 8;
+    for (uint32_t i = 0; i < n && end - p >= 20 && !quit; i++) {
+        char name[17] = {}; memcpy(name, p, 16);
+        uint32_t size; memcpy(&size, p + 16, 4); p += 20;
+        if (size > uint32_t(end - p)) return;
+        int id = -1;
+        for (int k = 0; k < COUNT; k++) if (!strcmp(RECORDED[k], name)) id = k;
+        if (id >= 0 && id < LOOPS) streams[id].v = stb_vorbis_open_memory(p, (int)size, nullptr, nullptr);
+        else if (id >= 0) {
+            int ch = 0, rate = 0; short* pcm = nullptr;
+            int frames = stb_vorbis_decode_memory(p, (int)size, &ch, &rate, &pcm);
+            if (frames > 0 && ch > 0) {
+                Sound s; s.l.resize(frames);
+                for (int f = 0; f < frames; f++) s.l[f] = pcm[f * ch] / 32768.f;
+                float peak = 0; for (float v : bank[id].l) peak = std::max(peak, fabsf(v));
+                if (id == PUNCH_ || id == SMASH_) { s.l.resize(std::max(s.l.size(), bank[id].l.size())); for (size_t f = 0; f < bank[id].l.size(); f++) s.l[f] += bank[id].l[f] * 0.4f; }
+                s.r = s.l;
+                level(s, peak > 0 ? peak : id == HOVER ? 0.16f : id == OPEN || id == SHUT ? 0.3f : id == EPIC ? 0.8f : 0.5f);
+                takes[id].push_back(std::move(s));
+            }
+            free(pcm);
         }
-        reverb(b, hard ? 0.12f : 0.22f, 0.7f, true); level(b, 0.62f);
+        p += size;
     }
+}
+inline void make_all() {
     blank(bank[ROOM], 7);
     hiss(bank[ROOM], [](float t) { return 220 + 60 * sinf(t * TAU / 3); }, 0.6f, [](float) { return 1.f; });
     seam(bank[ROOM], 1); level(bank[ROOM], 0.4f);
@@ -187,6 +212,7 @@ inline void make_all() {
     one(HORN, 2.2f, 0.8f, 0.7f, [](float t) { float e = clampf(t / 0.06f, 0, 1) * ((t > 0.45f && t < 0.6f) ? 0.f : 1.f) * clampf((1.7f - t) / 0.4f, 0, 1), s = 0; for (float m : {65.f, 69.f, 72.f, 74.f}) for (int k = 1; k < 4; k++) s += sine(hz(m) * k * t) / k; return s * e + rnd() * 0.25f * e; });
     one(CLICK, 0.15f, 0.4f, 0.1f, [](float t) { return clack(t, 900) + sine(420 * t) * expf(-t * 50) * 0.4f; });
     one(FLAP, 0.06f, 0.22f, 0, [](float t) { return rnd() * expf(-t * 160) + sine(700 * t) * expf(-t * 120) * 0.5f; });
+    one(CASH, 1.2f, 0.7f, 0.2f, [](float t) { float s = clack(t, 700) * 1.2f + clack(t - 0.07f, 420) * 1.4f + (t > 0.14f ? bell(100, t - 0.14f, 0.9f) : 0) + (t > 0.2f ? bell(105, t - 0.2f, 0.9f) * 0.7f : 0); for (int i = 0; i < 6; i++) s += clack(t - 0.3f - i * 0.035f, 3200.f + i * 170) * 0.35f; return s; });
     one(GO, 0.9f, 0.6f, 0.4f, [](float t) { return tanhf(3 * (sine(hz(53) * t) + sine(hz(60) * t) + 0.6f * sine(hz(65) * t))) * expf(-t * 5) + rnd() * expf(-t * 30) * 0.4f; });
     blank(bank[WIN], 4);
     const int up[7] = {53, 56, 60, 65, 68, 72, 77};
@@ -196,6 +222,7 @@ inline void make_all() {
     const int down[5] = {65, 63, 60, 56, 53};
     for (int i = 0; i < 5; i++) stamp(bank[LOSE], i * (0.16f + i * 0.05f), 2, 0, 1, [m = down[i]](float t) { return tanhf(2 * sine(hz(float(m - 12)) * t)) * expf(-t * 4); });
     reverb(bank[LOSE], 0.6f, 0.84f, false); level(bank[LOSE], 0.6f);
+    load_recordings();
     ready = true;
 }
 
@@ -213,17 +240,28 @@ inline void mix_loop() {
         for (int b = 0; b < B; b++) {
             if (!(hd[b].dwFlags & WHDR_DONE)) continue;
             std::lock_guard<std::mutex> g(lock);
+            bool live[LOOPS] = {};
+            if (ready) for (int k = 0; k < LOOPS; k++) { // music: decode just this block, and only while it can be heard
+                Stream& st = streams[k];
+                if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f)) continue;
+                int got = 0, tries = 0;
+                while (got < N && tries < 3) { int m = stb_vorbis_get_samples_short_interleaved(st.v, 2, st.buf + got * 2, (N - got) * 2); if (m > 0) got += m; else { stb_vorbis_seek_start(st.v); tries++; } }
+                for (int i = got * 2; i < N * 2; i++) st.buf[i] = 0;
+                live[k] = true;
+            }
             for (int i = 0; i < N; i++) {
                 float L = 0, R = 0;
                 if (ready) {
                     for (int k = 0; k < LOOPS; k++) {
                         vol[k] += (loop_goal[k] - vol[k]) * 0.00008f;
+                        if (streams[k].v) { if (live[k]) { L += streams[k].buf[i * 2] * (vol[k] / 32768); R += streams[k].buf[i * 2 + 1] * (vol[k] / 32768); } continue; }
                         auto& s = bank[k];
+                        if (s.l.empty()) continue;
                         L += s.l[at[k]] * vol[k]; R += s.r[at[k]] * vol[k];
                         at[k] = (at[k] + 1) % s.l.size();
                     }
                     for (auto& v : voices) {
-                        auto& s = bank[v.id]; size_t p = size_t(v.pos);
+                        auto& s = *v.s; size_t p = size_t(v.pos);
                         if (p < s.l.size()) { L += s.l[p] * v.l; R += s.r[p] * v.r; }
                         v.pos += v.rate;
                     }
@@ -231,7 +269,7 @@ inline void mix_loop() {
                 lv += (master - lv) * 0.0005f;
                 buf[b][i * 2] = int16_t(tanhf(L * lv) * 32000); buf[b][i * 2 + 1] = int16_t(tanhf(R * lv) * 32000);
             }
-            std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= bank[v.id].l.size(); });
+            std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= v.s->l.size(); });
             hd[b].dwFlags &= ~WHDR_DONE;
             waveOutWrite(out, &hd[b], sizeof hd[b]);
         }

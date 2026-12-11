@@ -24,7 +24,10 @@ static int ME = 0; // which of the eight is you
 static void animate(float dt);
 static void animate_hands(float dt);
 static void animate_stage(float dt);
+static void animate_shop(float dt);
+static bool in_shop();
 static void squish(int i, float push);
+static void feel_hit(int victim, int by, bool big, float power, bool by_me);
 
 static struct Game {
     State state = MENU;
@@ -44,10 +47,13 @@ static struct Game {
     struct { std::string small_, big, after; Col c; float t = 0, age = 0; } pop;
     float turn_x = 0, turn_y = 0, lean = 0, lean_v = 0, dip = 0, dip_v = 0, kill_pop = 0;
     std::vector<Bit> bits; std::vector<Chunk> chunks; std::vector<Beam> beams; std::vector<Ghost> ghosts; std::vector<Feed> feed; std::vector<Corpse> corpses;
-    float tick_at[PLAYERS] = {}, key[PLAYERS] = {}, land = 0;
+    float tick_at[PLAYERS] = {}, key[PLAYERS] = {}, land = 0, slow = 0; // slow: a moment of slow motion after you win a fight
     bool tock = false;
 } g;
 
+static int today() { return int(time(nullptr) / 86400); } // days since 1970, UTC
+static int featured_mode() { return today() % MODE_COUNT; }
+static int with_bonus(int coins) { return g.w.mode == featured_mode() ? coins + coins / 2 : coins; } // today's mode pays half again
 static V3 tint(int i) { return g.w.rule().teams ? (i % 2 ? hex(0xE02A38) : hex(0x2F6BFF)) : PAINTS[g.w.pl[i].colour % PAINT_COUNT]; }
 static bool playing() { return g.state == PLAY || g.state == PAUSE; }
 static bool me_alive() { return playing() && g.w.pl[ME].alive; }
@@ -129,6 +135,8 @@ static void react(const Event& e) {
         audio::Id id = e.n == SLAM ? audio::BOOM : big ? audio::SMASH_ : audio::PUNCH_;
         float rate = e.n == PUNCH ? 1.15f : e.n == HOOK ? 0.9f : 1.f;
         if (by_me || mine) audio::play(id, by_me ? 0.95f : 0.8f, rate * rng.in(0.95f, 1.05f)); else sound(id, at, 1, rate);
+        feel_hit(e.a, e.b, big, power, by_me);
+        for (int s = 0; s < (big ? 9 : 6); s++) { V3 dir = norm(V3{rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}); g.beams.push_back({at + dir * 0.06f, at + dir * (big ? 0.62f : 0.34f) * rng.in(0.6f, 1), {3, 2.6f, 1.8f}, big ? 0.034f : 0.02f, 0.1f, 0.1f}); } // a star where it landed
         if (by_me) { g.hitmark = 1; g.look = e.a; g.look_t = 2; g.hit_kick = power; g.shake = std::max(g.shake, 0.22f + 0.25f * power); g.lean_v += (e.n == PUNCH && w.pl[ME].combo % 2 == 0 ? -0.5f : 0.5f) * power; }
         if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.014f); g.lean_v += rng.in(-1, 1) * (1 + power); g.dip_v -= 0.8f * power; g.shake = std::max(g.shake, 0.3f + 0.25f * power); audio::play(audio::OUCH, 0.4f); }
         break;
@@ -171,10 +179,11 @@ static void react(const Event& e) {
         g.feed.push_back({e.b >= 0 ? w.pl[e.b].name : "", w.pl[e.a].name, e.x > 0 ? "rewind kill" : e.n == BY_TRAIN && arena.drop ? "long drop" : HOW[e.n], playing() && (e.a == ME || e.b == ME), 4});
         if (g.feed.size() > 4) g.feed.erase(g.feed.begin());
         if (playing() && e.b == ME) {
-            audio::play(audio::KILL, 0.9f);
+            audio::play(audio::KILL, 0.9f); audio::play(audio::COINS, 0.6f);
             if (e.x > 0) audio::play(audio::DING, 0.8f);
+            if (!testing && online == OFFLINE) g.slow = 0.22f;
             g.kill_t = 1.3f; g.kill_a = w.pl[e.a].name; g.kill_pop = 1; g.kill_b = e.x > 0 ? "Rewind kill" : e.n == BY_TRAIN ? arena.drop ? "Long drop" : "Hit by the train" : e.n == SMASH ? "Smash" : e.n == STOMP ? "Stomp" : e.n == SLAM ? "Wall slam" : e.n == TACKLE ? "Swept" : e.n == KICK ? "Kick" : e.n == RUSH ? "Rush" : e.n == DIVE ? "Dive kick" : e.n == RISER ? "Riser" : e.n == RICOCHET ? "Ricochet" : e.n == PHASE ? "Phase" : e.n == ECHO ? "Echo kill" : "";
-            int coins = COINS_KILL + (e.x > 0 ? COINS_REWIND : 0);
+            int coins = with_bonus(COINS_KILL + (e.x > 0 ? COINS_REWIND : 0));
             save.coins += coins; g.kill_b += (g.kill_b.empty() ? "+" : "   +") + std::to_string(coins) + " coins";
             if (++save.to_roll >= KILLS_PER_ROLL) { save.to_roll = 0; save.rolls++; popup("", "ROLL EARNED", "Spend it on the Styles page", CALM, 2.5f); }
             save.xp += e.x > 0 ? 20 : 10; save.kills++; save.with[w.pl[ME].glove]++; save.rewinds += e.x > 0; save.stomps += e.n == STOMP; save.smashes += e.n == SMASH; save.hazards += e.n == BY_TRAIN; save.streak = std::max(save.streak, w.pl[ME].streak);
@@ -243,7 +252,7 @@ static void react(const Event& e) {
             g.state = OVER; g.state_t = 0; capture(false);
             bool won = e.a >= 0 && (e.a == ME || (w.rule().teams && e.a % 2 == ME % 2));
             audio::play(won ? audio::WIN : audio::LOSE, 0.9f);
-            save.games++; save.wins += won; save.xp += won ? 100 : 25; save.coins += won ? COINS_WIN : COINS_LOSS; save.best = std::max(save.best, w.pl[ME].kills);
+            save.games++; save.wins += won; save.xp += won ? 100 : 25; save.coins += with_bonus(won ? COINS_WIN : COINS_LOSS); save.best = std::max(save.best, w.pl[ME].kills);
             write_save();
         }
         break;
@@ -316,7 +325,7 @@ static void update(float real) {
         if (guest.full || guest.ended) { bool full = guest.full; leave_online(); net_note = full ? "That match is full." : "Nobody answered at that address."; fresh_match(); w.countdown = 0; }
         else if (guest.state) { ME = guest.slot; if (guest.map != map_now) load_map(guest.map); set_fullscreen(save.full); clear_effects(); g.yaw = w.pl[ME].yaw; g.pitch = 0; g.state = PLAY; g.state_t = g.acc = 0; capture(true); }
     } else if (g.state != PAUSE || online != OFFLINE) {
-        g.acc = std::min(g.acc + real, 0.1f);
+        g.acc = std::min(g.acc + (g.slow > 0 ? real * 0.3f : real), 0.1f);
         while (g.acc >= TICK) { g.acc -= TICK; tick(); }
     }
     if (g.state == PLAY) {
@@ -335,12 +344,14 @@ static void update(float real) {
     wheel = 0; mdx = mdy = 0;
     if (g.state == MENU && online == OFFLINE && w.over && w.over_t > 1) { fresh_match(); w.countdown = 0; }
     guest.slip = guest.slip * (1 - ease(12, real));
-    float dt = g.state == PAUSE && online == OFFLINE ? 0 : real;
+    float dt = g.state == PAUSE && online == OFFLINE ? 0 : g.slow > 0 ? real * 0.3f : real;
+    g.slow = std::max(0.f, g.slow - real);
     auto fade = [&](float& x, float rate) { x = toward(x, 0, dt * rate); };
     fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5); fade(g.rush, 4);
     g.step_off *= 1 - ease(14, dt);
     if (dt > 0) { animate(dt); animate_hands(dt); }
     animate_stage(real);
+    animate_shop(real);
     const Player& me = w.pl[ME];
     float goal = me.alive ? me.clock : 0;
     g.dial = goal > g.dial + 0.5f ? lerpf(g.dial, goal, ease(11, dt)) : goal;
@@ -369,7 +380,7 @@ static void update(float real) {
         Corpse& q = g.corpses[k];
         q.t -= dt; q.v.y -= GRAVITY * dt; q.p += q.v * dt; q.spin += q.rate * dt;
         float f = floor_under(q.p.x, q.p.z, q.p.y + 0.5f);
-        if (q.p.y < f) { q.p.y = f; q.v = {q.v.x * 0.6f, fabsf(q.v.y) * 0.4f, q.v.z * 0.6f}; }
+        if (q.p.y < f) { if (q.v.y < -3) sound(audio::THUD, q.p, 0.8f); q.p.y = f; q.v = {q.v.x * 0.6f, fabsf(q.v.y) * 0.4f, q.v.z * 0.6f}; }
         if (q.t > 0) { k++; continue; }
         finish(q);
         g.corpses.erase(g.corpses.begin() + k);
@@ -383,15 +394,17 @@ static void update(float real) {
 
     audio::master = save.volume;
     audio::loop_goal[audio::ROOM] = 0.25f;
-    audio::loop_goal[audio::MUSIC] = (g.state == MENU ? 0.75f : g.state == OVER ? 0.6f : w.final_wind || w.overtime ? 0.f : 0.32f) * save.music;
-    audio::loop_goal[audio::RUSH] = g.state == PLAY && (w.final_wind || w.overtime) && !w.over ? 0.8f * save.music : 0;
+    audio::loop_goal[audio::SHOP] = in_shop() ? 0.85f * save.music : 0;
+    audio::loop_goal[audio::MENU_] = !in_shop() && g.state == MENU ? 0.8f * save.music : 0;
+    audio::loop_goal[audio::MUSIC] = in_shop() || g.state == MENU ? 0 : (g.state == OVER ? 0.5f : w.final_wind || w.overtime ? 0.f : 0.42f) * save.music;
+    audio::loop_goal[audio::RUSH] = g.state == PLAY && (w.final_wind || w.overtime) && !w.over ? 0.6f * save.music : 0;
     audio::loop_goal[audio::AIR] = g.state == PLAY && me.alive ? clampf((len(me.v) - 9) / 9, 0, 1) * 0.55f : 0;
     audio::loop_goal[audio::TRAIN] = playing() && fabsf(w.train_x) < 60 ? 0.9f / (1 + 0.06f * len(V3{w.train_x, 1, 16} - g.cam)) : 0;
 }
 
 // --- drawing ------------------------------------------------------------------------
 struct FrameData { M4 vp, lvp; float v[12][4]; };
-struct Model3 { Batch station, train, cube; };
+struct Model3 { Batch station, train, cube, shop; };
 static Model3 models;
 static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
@@ -484,6 +497,7 @@ static void streak(V3 a, V3 b, float w, V3 c, float alpha) {
     fx_quad((a + b) * 0.5f, d * 0.5f, norm(s) * w, c, alpha, 0.25f);
 }
 #include "effects_draw.h"
+static void shop_effects();
 static void flush_fx() {
     if (fx.empty()) return;
     glUseProgram(p_fx.id);
@@ -498,49 +512,14 @@ static void upload_frame(const M4& vp, const M4& lvp, V3 cam, const M4& basis, f
     fd.vp = vp; fd.lvp = lvp;
     auto set = [&](int i, V3 a, float w) { fd.v[i][0] = a.x; fd.v[i][1] = a.y; fd.v[i][2] = a.z; fd.v[i][3] = w; };
     set(0, cam, g.time); set(1, col(basis, 0), tx); set(2, col(basis, 1), ty); set(3, col(basis, 2) * -1.f, 0);
-    const Sky& k = arena.sky;
+    const Sky& k = sky_now();
     set(4, k.top, 0); set(5, k.horizon, 0); set(6, k.light, 0); set(7, k.sun, 0);
     set(8, k.ambient, 0); set(9, k.bounce, 0); set(10, {1.f / SHADOW, SHADOW_HALF * 2 / SHADOW * 2.5f, 0}, k.fog); set(11, k.lamp, 0);
     glBindBuffer(GL_UNIFORM_BUFFER, ubo);
     glBufferData(GL_UNIFORM_BUFFER, sizeof fd, &fd, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
 }
-// Little 3D pictures of weapons and fighters for the menus: four weapons, three fighters, then yours turning round.
-static Target icons;
-static void draw_icons() {
-    if (!icons.fbo) {
-        make_target(icons, 2048, 1536);
-        GLuint depth;
-        glGenRenderbuffers(1, &depth); glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, 2048, 1536);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, icons.fbo);
-    glClearColor(0, 0, 0, 0); glDepthMask(1); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glUseProgram(p_solid.id);
-    glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
-    M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
-    auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
-    Look l{PAINTS[save.paint]}; l.hands = 1;
-    static Figure fig; fig.rig = sample(clip("idle"), g.time);
-    for (int t = 0; t < 10; t++) {
-        bool gun = t < 4;
-        V3 cam = gun ? V3{0, 0.1f, 1.75f} : V3{0, 1.32f, 2.2f};
-        const float T = 0.36f, n = 0.1f, f = 20;
-        M4 proj{{1 / T, 0, 0, 0, 0, 1 / T, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
-        glViewport(t % 4 * 512, t / 4 * 512, 512, 512);
-        upload_frame(proj * move(-cam), lit, cam, M4{}, T, T);
-        if (gun) { // the pair, held up
-            static M4 bone[BONES];
-            Rig r; for (int s = 0; s < 2; s++) { r.q[s ? ARM_R : ARM_L] = about({0, 0, 1}, (s ? -1 : 1) * 0.12f); r.q[s ? KNUC_R : KNUC_L] = about({0, 0, 1}, (s ? -1 : 1) * 1.4f); }
-            pose_bones(r, 0, 0, bone); to_skin(bone); skin = bone;
-            show(art.gear[t], rotX(0.35f) * rotY(0.5f + 0.35f * sinf(g.time * 0.9f + t)) * scale({1.75f, 1.75f, 1.75f}) * rotX(PI) * move({0, -0.9f, 0}), l);
-            skin = nullptr;
-        } else draw_figure(t - 4, rotY(PI + 0.35f + 0.2f * sinf(g.time * 1.1f + t)), fig, -1, l, false, show);
-    }
-    glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST);
-}
+#include "pictures.h"
 static void draw_scene() {
     size_targets();
     if (g.state != PLAY) draw_icons();
@@ -554,8 +533,7 @@ static void draw_scene() {
     glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(p_depth.id);
     auto cast = [&](const Batch& b, const M4& m, const Look& l) { put(p_depth, b, m, l); };
-    cast(models.station, M4{}, {});
-    moving_things(true, cast);
+    if (in_shop()) draw_shop(cast); else { cast(models.station, M4{}, {}); moving_things(true, cast); }
 
     glBindFramebuffer(GL_FRAMEBUFFER, ms_fbo);
     glViewport(0, 0, rw, rh);
@@ -568,8 +546,7 @@ static void draw_scene() {
     glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glUseProgram(p_solid.id);
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
-    show(models.station, M4{}, {});
-    moving_things(!me_alive(), show);
+    if (in_shop()) draw_shop(show); else { show(models.station, M4{}, {}); moving_things(!me_alive(), show); }
     if (me_alive()) { // your own legs, when you look down or slide
         V3 ahead{-sinf(g.yaw), 0, -cosf(g.yaw)};
         fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : me.act == KICKING ? 0.35f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : me.act == KICKING ? 0.35f : 0, 0}, g.yaw, Look{tint(ME)}, show, true);
@@ -587,7 +564,7 @@ static void draw_scene() {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     for (auto& q : g.bits) if (q.grav >= 0) { float f = q.t / q.life; fx_quad(q.p, r * (q.size * f), u * (q.size * f), q.c, f); }
     for (auto& q : g.beams) { float f = q.t / q.life; streak(q.a, q.b, q.w, q.c, f); }
-    effects_draw();
+    if (in_shop()) shop_effects(); effects_draw();
     flush_fx();
     glDepthMask(1); glDisable(GL_BLEND);
     if (me_alive() && g.w.countdown <= 0) {
@@ -605,9 +582,9 @@ static void draw_scene() {
         Target& src = i ? bloom[i - 1] : hdr;
         full_screen(p_down, bloom[i].fbo, bloom[i].w, bloom[i].h, src.tex, 1.f / src.w, 1.f / src.h, i ? 0.f : 1.1f, 0);
     }
-    float away = -dot(arena.sky.sun, col(g.cam_b, 2)), sx = 0.5f, sy = 0.5f, power = 0;
+    float away = -dot(sky_now().sun, col(g.cam_b, 2)), sx = 0.5f, sy = 0.5f, power = 0;
     if (away > 0.05f) {
-        sx = 0.5f + dot(arena.sky.sun, r) / (away * g.tanx) * 0.5f; sy = 0.5f + dot(arena.sky.sun, u) / (away * g.tany) * 0.5f;
+        sx = 0.5f + dot(sky_now().sun, r) / (away * g.tanx) * 0.5f; sy = 0.5f + dot(sky_now().sun, u) / (away * g.tany) * 0.5f;
         power = smooth(0.05f, 0.6f, away) * 0.12f;
     }
     full_screen(p_rays, rays.fbo, rays.w, rays.h, bloom[1].tex, sx, sy, power, 0);
@@ -663,6 +640,7 @@ static void setup_graphics() {
     Mesh train = make_train(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
     models.train = make_batch(train); models.cube = make_batch(cube);
+    Mesh room = make_shop(); models.shop = make_batch(room);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW, SHADOW, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);

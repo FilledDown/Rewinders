@@ -368,6 +368,8 @@ static int self_test() {
     save.kills = 130; save.xp = 900; save.with[0] = 90;
     save.coins = 1240; save.styles = 0x1595; save.form = 8;
     for (int t = 0; t < 8; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    for (int k = SETUP_FIND; k <= SETUP_FRIENDS; k++) { g.tab = 0; setup = k; setup_t = 0; for (int i = 0; i < 60; i++) frame_(); snap("02-setup" + std::to_string(k)); }
+    setup = SETUP_NONE;
     g.tab = 2; roll(); for (int i = 0; i < 100; i++) frame_(); snap("17-roll-a"); for (int i = 0; i < 280; i++) frame_(); snap("17-roll-b");
     check(reel.t > REEL_TIME && save.rolls == 2 && (save.styles >> reel.won & 1), "a roll gives you a style");
     reel.t = -1; save.styles = 0x1595; save.form = 8; save.coins = 1240; g.tab = 0;
@@ -523,7 +525,14 @@ static int self_test() {
     check(glGetError() == 0, "no graphics errors");
     audio::make_all();
     bool sound_ok = true;
-    for (auto& s : audio::bank) { float m = 0; for (float v : s.l) m = std::max(m, fabsf(v)); if (!(m > 0.05f && m < 1)) sound_ok = false; }
+    auto sane = [](const audio::Sound& s) { float m = 0; for (float v : s.l) m = std::max(m, fabsf(v)); return m > 0.05f && m < 1; };
+    int recorded = 0;
+    for (int k = 0; k < audio::COUNT; k++) {
+        if (k < audio::LOOPS && *audio::RECORDED[k]) { recorded += audio::streams[k].v != nullptr; if (!audio::streams[k].v) sound_ok = false; continue; }
+        if (!audio::takes[k].empty()) { recorded++; for (auto& s : audio::takes[k]) sound_ok &= sane(s); continue; }
+        sound_ok &= sane(audio::bank[k]);
+    }
+    fprintf(log, "      %d sounds are recordings or music\n", recorded);
     check(sound_ok, "every sound has a sane level");
     fclose(log);
     return ok ? 0 : 1;

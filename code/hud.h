@@ -118,6 +118,7 @@ static void draw_hud() {
     for (auto& q : waits) {
         float a = linger(std::string("w") + q.name, *q.name == 'F' || q.f > 0, 0.25f); // your power always shows
         if (a < 0.02f) continue;
+        if (*q.name == 'F') ui_image(x - 6, y - 14, 62, 62, PIC_STYLE + p.form, a * (q.f <= 0 ? 1.f : 0.45f));
         soft(SMALL, x, y + 44, 15, *q.name == 'F' && q.f <= 0 ? "F ready" : q.name, {1, 1, 1, 0.8f * a});
         ui_rect(x, y + 72, 52, 3, {0, 0, 0, 0.35f * a}); ui_rect(x, y + 72, 52 * (1 - clampf(q.f, 0, 1)), 3, fade(q.f <= 0 ? ACCENT : WHITE, a));
         x += 66 * a;

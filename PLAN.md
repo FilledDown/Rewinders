@@ -33,8 +33,12 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 | 7. Modes and online | Five modes. Online for up to eight: one player hosts and has the last word. |
 | 8. Polish | Ongoing |
 | 9. New direction | Done: competitive look instead of a toy one, skinned fighters, martial-arts animation, attacks that depend on movement, echoes, coins, rolls, sixteen styles, a shop, leagues |
+| 10. Block Party (0.8) | Done: block fighters; a motion layer on top of the clips (wind-up, drive and follow-through on every blow, hit-stop, knockback with a head whip, the head leading turns, hip sway, breathing, spring-driven first-person arms); kill slow motion offline; recorded CC0 sounds and four music tracks (art/sounds/CREDITS.md); a block logo; Home with Find Match, Practice and With Friends, each opening a mode and map picker; a Community page with news, a daily job, a featured mode worth +50% coins, and links; a daily shop deal, coin shower and SOLD stamp |
 
 ## Not built, and why
+
+- **A Discord server.** The Community page has the button; it stays greyed out until an invite link goes in `DISCORD` in code/home.h.
+- **The code on GitHub.** The Community page links to github.com/FilledDown/rewinders, which exists only once the repo is pushed.
 
 - **An always-on match server.** The matchmaker is written and tested, but somebody has to run it on a PC that everyone can reach.
 - **Accounts.** Coins and styles live in a file on each player's PC, so a cheat could edit it. Stopping that needs accounts on a server.

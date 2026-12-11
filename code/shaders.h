@@ -204,9 +204,10 @@ uniform vec4 uA; out vec2 uv; out vec4 vc; void main(){ uv=t; vc=c; gl_Position 
 inline const char* UI_FS = R"(
 in vec2 uv; in vec4 vc; out vec4 o; uniform sampler2D uT, uBloom;
 void main(){
+    if(uv.x>=4.0){ o = vec4(texture(uBloom, uv-vec2(4,0)).rgb*vc.rgb, vc.a); return; } // a photo
     if(uv.x>=2.0){ // a 3D picture, with a thick ink outline like a sticker
         vec2 q = uv-vec2(2,0); vec4 t = texture(uBloom,q); float n = t.a;
-        for(int i=0;i<12;i++){ float a = float(i)*0.5236; n = max(n, texture(uBloom,q+vec2(cos(a),sin(a)*2.0)*0.0028).a); }
+        for(int i=0;i<12;i++){ float a = float(i)*0.5236; n = max(n, texture(uBloom,q+vec2(cos(a),sin(a))*0.0016).a); }
         vec3 c = t.rgb*0.95; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0); c = pow(c,vec3(1.0/2.2));
         o = vec4(mix(vec3(0.07,0.06,0.055),c,clamp(t.a,0.0,1.0)), clamp(n,0.0,1.0)*vc.a); return;
     }
