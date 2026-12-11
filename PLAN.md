@@ -26,19 +26,23 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 |---|---|
 | 1. Audit and plan | Done |
 | 2. Movement foundation | Done |
-| 3. Advanced movement, effects, camera | Done. Needs a person to judge the feel. |
-| In-game HUD (from stage 6) | Done early, because clutter hid the movement |
-| 4. Combat: gloves that play differently, finishers, the clock-reset moment | **Next** |
-| 5. Maps: rebuild Terminus for speed, then a second map. Blender props. | |
-| 6. Menus designed in Figma, skins, progression | |
-| 7. Team and elimination modes, online play | |
-| 8. Polish | |
+| 3. Advanced movement, effects, camera | Done |
+| 4. Combat | Done: each glove's smash is its own move, four finishers, the clock-reset moment |
+| 5. Maps | Two: Terminus and Skyline. Both built in code, not Blender. |
+| 6. Menus, skins, progression | Done: clean menus, six fighters, twelve paints, ribbons, finishers, titles, levels, mastery. Designed straight in code, not in Figma. |
+| 7. Modes and online | Five modes. Online for up to eight: one player hosts and has the last word. |
+| 8. Polish | Ongoing |
 
-Online play is the biggest single piece: a server, lag handling, accounts and hosting that costs money every month.
+## Not built, and why
+
+- **Matchmaking, ranked, accounts, parties.** They need a server that is always on, which costs money every month, and an owner's account to run it.
+- **Emotes, victory poses, hats, seasons.** Worth making once people come back to play.
+- **Lag compensation.** The host judges hits by where people are on its screen. Fine on a home network, less fair across the world.
 
 ## Known weak spots
 
-- Nobody but bots has played the new movement.
-- Bots vault, climb and dash, but don't wall run or ride zip lines on purpose.
-- The clock ends about 5% of lives. The goal is 10 to 15%.
-- The menus still have the toy-block look and don't match the new HUD.
+- Nobody but bots has played it.
+- Online has been tested with both ends on one PC, not between two houses.
+- The clock ends about 4% of lives. The goal is 10 to 15%.
+- On Skyline, bots fall too often: about a third of deaths there.
+- Bots don't wall run or ride zip lines on purpose.

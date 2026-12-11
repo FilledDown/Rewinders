@@ -2,6 +2,7 @@
 // This file is the player's side: input, camera, pictures, sound and menus. The rules are in sim.h.
 #include "engine.h"
 #include "models.h"
+#include "net.h"
 #include <map>
 
 enum State { MENU, PLAY, PAUSE, OVER };
@@ -16,7 +17,7 @@ static Rng rng(GetTickCount());
 constexpr int PAINT_COUNT = 12;
 static const V3 PAINTS[PAINT_COUNT] = {hex(0x2F6FB0), hex(0x5E9E62), hex(0xE0AE3F), hex(0x8A5AA0), hex(0xE5853A), hex(0x3FA39C), hex(0x35323A), hex(0xD4608A), hex(0xB03A3A), hex(0x86D0A8), hex(0xEDE6D6), hex(0xD8A520)};
 static const char* HOW[HOWS] = {"punch", "hook", "smash", "kick", "tackle", "stomp", "wall slam", "train", "out of time"};
-static const float SKILL[3] = {0.15f, 0.5f, 0.9f};
+static const float SKILL[3] = {0.12f, 0.45f, 0.85f};
 static int ME = 0; // which of the eight is you
 static void animate(float dt);
 static void animate_hands(float dt);
@@ -45,7 +46,13 @@ static struct Game {
 static V3 tint(int i) { return g.w.rule().teams ? (i % 2 ? hex(0xD2453A) : hex(0x2F74C8)) : PAINTS[g.w.pl[i].colour % PAINT_COUNT]; }
 static bool playing() { return g.state == PLAY || g.state == PAUSE; }
 static bool me_alive() { return playing() && g.w.pl[ME].alive; }
-static V3 where(int i) { return mix(g.was[i], g.w.pl[i].p, clampf(g.acc / TICK, 0, 1)); }
+enum { OFFLINE, HOSTING, GUEST };
+static int online = OFFLINE;
+static net::Host host;
+static net::Client guest;
+static net::Finder finder;
+static std::string net_note, net_address;
+static V3 where(int i) { return (i == ME && online == GUEST ? guest.slip : V3{}) + mix(g.was[i], g.w.pl[i].p, clampf(g.acc / TICK, 0, 1)); }
 static void sound(audio::Id id, V3 at, float vol = 1, float rate = 1) {
     V3 d = at - g.cam; float l = len(d);
     audio::play(id, vol / (1 + l * 0.11f), rate * rng.in(0.96f, 1.04f), l > 0.5f ? dot(d, col(g.cam_b, 0)) / l * clampf(l / 4, 0, 1) : 0);
@@ -64,14 +71,35 @@ static void fresh_match() {
     g.w.begin(seed, SKILL[save.bots], save.mode);
     g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher;
     for (int i = 0; i < PLAYERS; i++) if (i != ME && g.w.pl[i].colour == save.paint) g.w.pl[i].colour = 8; // nobody else wears your colour
-    g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style;
+    g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style; g.w.pl[ME].person = true;
+    if (online != OFFLINE) strcpy_s(g.w.pl[ME].name, save.name.c_str());
+    if (online == HOSTING) host.dress(g.w);
     g.bits.clear(); g.chunks.clear(); g.beams.clear(); g.ghosts.clear(); g.feed.clear(); g.corpses.clear(); clear_effects();
     for (int i = 0; i < PLAYERS; i++) g.was[i] = g.w.pl[i].p;
     g.yaw = g.w.pl[ME].yaw; g.pitch = 0; g.dial = LIFE; g.acc = 0; g.kill_t = g.pop.t = g.hurt = 0; g.count = 4;
     g.w.events.clear();
 }
 static void begin() { fresh_match(); g.state = PLAY; g.state_t = 0; capture(true); }
-static void to_menu() { fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
+static void leave_online() {
+    if (online == HOSTING) host.close();
+    if (online == GUEST) guest.close();
+    online = OFFLINE; ME = 0;
+}
+static void host_match() {
+    if (!host.open(testing)) { net_note = "Port 27020 is busy. Is another match running?"; return; }
+    strcpy_s(host.name, save.name.c_str());
+    online = HOSTING;
+    set_fullscreen(save.full);
+    begin();
+}
+static void join_match(const std::string& ip) {
+    if (!guest.open(ip.c_str(), now(), testing)) { net_note = "That address doesn't look right."; return; }
+    strcpy_s(guest.look.name, save.name.empty() ? "Player" : save.name.c_str());
+    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove;
+    online = GUEST;
+    net_note = "Joining...";
+}
+static void to_menu() { leave_online(); fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
 
 // --- what happened in the rules, turned into sparks and noise ---------------------
 static void react(const Event& e) {
@@ -187,8 +215,9 @@ static void react(const Event& e) {
     case E_OVER:
         if (playing()) {
             g.state = OVER; g.state_t = 0; capture(false);
-            audio::play(e.a == ME ? audio::WIN : audio::LOSE, 0.9f);
-            save.games++; save.wins += e.a == ME; save.xp += e.a == ME ? 100 : 25; save.best = std::max(save.best, w.pl[ME].kills);
+            bool won = e.a >= 0 && (e.a == ME || (w.rule().teams && e.a % 2 == ME % 2));
+            audio::play(won ? audio::WIN : audio::LOSE, 0.9f);
+            save.games++; save.wins += won; save.xp += won ? 100 : 25; save.best = std::max(save.best, w.pl[ME].kills);
             write_save();
         }
         break;
@@ -205,37 +234,57 @@ static void finish(const Corpse& q) {
     else if (q.finisher == 3) { for (int i = 0; i < 14; i++) { V3 p = q.p + any(0.5f); p.y = q.p.y; g.beams.push_back({p, p + V3{0, rng.in(1.5f, 4), 0}, bright_of(q.paint) * 1.5f, 0.05f, 0.6f, 0.6f}); } ring(q.p + V3{0, 0.1f, 0}, {0, 1, 0}, 1.8f, bright_of(q.paint), 0.6f); for (int i = 0; i < 16; i++) shard(at + any(0.6f), V3{0, rng.in(2, 5), 0}, bright_of(q.paint), 0.14f, 0.7f); }
     else { for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.25f), q.v * 0.5f + any(3) + V3{0, 3, 0}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? q.paint : paint::BRASSY, i == 0}); spray(at, {1.6f, 1.2f, 0.5f}, 18, 5, 0.04f, 0.6f); }
 }
+static Input my_input() {
+    Input c;
+    c.yaw = g.yaw; c.pitch = g.pitch;
+    if (g.state != PLAY) return c;
+    c.x = float(keys['D'] || keys[VK_RIGHT]) - float(keys['A'] || keys[VK_LEFT]);
+    c.z = float(keys['W'] || keys[VK_UP]) - float(keys['S'] || keys[VK_DOWN]);
+    c.fire = keys[VK_LBUTTON] || g.latch.fire;
+    c.jump = keys[VK_SPACE] || g.latch.jump;
+    c.slide = keys[VK_SHIFT] || keys[VK_CONTROL] || keys['C'] || g.latch.slide;
+    c.rewind = keys['Q'] || g.latch.rewind;
+    c.kick = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.kick;
+    c.block = keys[VK_RBUTTON] || g.latch.block;
+    return c;
+}
 static void tick() {
     World& w = g.w;
     for (int i = 0; i < PLAYERS; i++) g.was[i] = w.pl[i].p;
-    for (int i = playing() && !testing ? 1 : 0; i < PLAYERS; i++) g.in[i] = w.think(i);
-    if (playing() && !testing) {
-        Input& c = g.in[ME];
-        c.yaw = g.yaw; c.pitch = g.pitch;
-        c.x = float(keys['D'] || keys[VK_RIGHT]) - float(keys['A'] || keys[VK_LEFT]);
-        c.z = float(keys['W'] || keys[VK_UP]) - float(keys['S'] || keys[VK_DOWN]);
-        c.fire = keys[VK_LBUTTON] || g.latch.fire;
-        c.jump = keys[VK_SPACE] || g.latch.jump;
-        c.slide = keys[VK_SHIFT] || keys[VK_CONTROL] || keys['C'] || g.latch.slide;
-        c.rewind = keys['Q'] || g.latch.rewind;
-        c.kick = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.kick;
-        c.block = keys[VK_RBUTTON] || g.latch.block;
-    } else if (playing()) { g.yaw = g.in[ME].yaw; g.pitch = g.in[ME].pitch; }
+    bool mine = playing() && !testing;
+    if (mine) g.in[ME] = my_input();
+    if (online == GUEST) {
+        guest.receive(w, now());
+        if (guest.ended) { to_menu(); net_note = "The match ended."; return; }
+        if (guest.map != map_now) load_map(guest.map);
+        guest.coast(w); guest.press(g.in[ME], save.glove); guest.predict(w, g.in[ME]);
+        if (g.state == OVER && !w.over) { g.state = PLAY; g.state_t = 0; capture(true); }
+    } else {
+        if (online == HOSTING) host.receive(w, ME, map_now, now());
+        for (int i = 0; i < PLAYERS; i++) if (!(i == ME && mine)) g.in[i] = w.think(i);
+        if (online == HOSTING) host.fill(g.in);
+        if (playing() && !mine) { g.yaw = g.in[ME].yaw; g.pitch = g.in[ME].pitch; }
+        if (playing() && (!w.pl[ME].alive || w.countdown > 0)) w.pl[ME].glove = save.glove;
+    }
     g.latch = {};
     Player& me = w.pl[ME];
-    if (playing() && (!me.alive || w.countdown > 0) && me.glove != save.glove) me.glove = save.glove;
-    float y = me.p.y; bool ground = me.ground && me.rewinding < 0;
-    w.step(g.in);
+    float y = g.was[ME].y; bool ground = me.ground && me.rewinding < 0;
+    if (online != GUEST) { w.step(g.in); if (online == HOSTING) host.send(w, map_now); }
     effects_tick();
     float rise = me.p.y - y;
     if (ground && me.ground && me.rewinding < 0 && fabsf(rise) > 0.05f && fabsf(rise) < 0.7f) g.step_off -= rise; // smooths the camera on stairs
-    for (size_t i = 0; i < w.events.size(); i++) react(w.events[i]);
+    for (size_t i = 0; i < w.events.size(); i++) { Event e = w.events[i]; react(e); }
     w.events.clear();
 }
 static void update(float real) {
     World& w = g.w;
     g.time += real; g.state_t += real;
-    if (g.state != PAUSE) {
+    if (online == GUEST && g.state == MENU) { // waiting to be let in
+        guest.knock(now()); guest.receive(w, now());
+        w.events.clear();
+        if (guest.full || guest.ended) { bool full = guest.full; leave_online(); net_note = full ? "That match is full." : "Nobody answered at that address."; fresh_match(); w.countdown = 0; }
+        else if (guest.state) { ME = guest.slot; if (guest.map != map_now) load_map(guest.map); set_fullscreen(save.full); clear_effects(); g.yaw = w.pl[ME].yaw; g.pitch = 0; g.state = PLAY; g.state_t = g.acc = 0; capture(true); }
+    } else if (g.state != PAUSE || online != OFFLINE) {
         g.acc = std::min(g.acc + real, 0.1f);
         while (g.acc >= TICK) { g.acc -= TICK; tick(); }
     }
@@ -253,8 +302,9 @@ static void update(float real) {
         g.count = c;
     }
     wheel = 0; mdx = mdy = 0;
-    if (g.state == MENU && w.over && w.over_t > 1) { fresh_match(); w.countdown = 0; }
-    float dt = g.state == PAUSE ? 0 : real;
+    if (g.state == MENU && online == OFFLINE && w.over && w.over_t > 1) { fresh_match(); w.countdown = 0; }
+    guest.slip = guest.slip * (1 - ease(12, real));
+    float dt = g.state == PAUSE && online == OFFLINE ? 0 : real;
     auto fade = [&](float& x, float rate) { x = toward(x, 0, dt * rate); };
     fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5); fade(g.rush, 4);
     g.step_off *= 1 - ease(14, dt);
@@ -309,7 +359,7 @@ static void update(float real) {
 
 // --- drawing ------------------------------------------------------------------------
 struct FrameData { M4 vp, lvp; float v[12][4]; };
-struct Model3 { Batch station, train, key, coil, cube, gloves[4]; FighterModel fighter[3]; };
+struct Model3 { Batch station, train, key, coil, cube, gloves[4]; FighterModel fighter[6]; };
 static Model3 models;
 static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
@@ -409,7 +459,7 @@ static void draw_icons() {
     glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
-    Look l{tint(ME)}; l.hands = 1;
+    Look l{PAINTS[save.paint]}; l.hands = 1;
     static Player still;
     still.ground = true; still.since = 0.2f;
     static Figure fig; fig.now = pose_for(still, 0);
@@ -529,7 +579,7 @@ static void setup_graphics() {
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
     models.train = make_batch(train); models.key = make_batch(key); models.coil = make_batch(coil); models.cube = make_batch(cube);
     for (int i = 0; i < 4; i++) { Mesh m = make_glove(i); models.gloves[i] = make_batch(m); }
-    for (int i = 0; i < 3; i++) models.fighter[i] = make_fighter(i);
+    for (int i = 0; i < 6; i++) models.fighter[i] = make_fighter(i);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW, SHADOW, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
@@ -583,8 +633,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         draw_ui(dt);
         memset(hit, 0, sizeof hit);
         mouse_hit = false;
+        typed.clear();
         SwapBuffers(dc);
     }
+    leave_online();
     capture(false);
     write_save();
     SystemParametersInfo(SPI_SETSTICKYKEYS, sizeof sticky, &sticky, 0);

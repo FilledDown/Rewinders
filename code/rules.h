@@ -14,7 +14,7 @@ constexpr float DASH_TIME = 0.15f, DASH_SPEED = 19, DASH_WAIT = 2.2f;
 struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; };
 inline const Mode MODES[] = {
     {"Rewinders", "A kill refills your clock. First to 25.", false, 0, true, 25, 300, 1},
-    {"Team Rewinders", "Four against four. Your kills give your team time. First to 50.", true, 0, true, 50, 300, 1},
+    {"Team Rewinders", "Four against four. Kills help your team. To 50.", true, 0, true, 50, 300, 1},
     {"Elimination", "Three lives each. Last one running wins.", false, 3, true, 0, 300, 1},
     {"Free for All", "No clock to worry about. First to 25.", false, 0, false, 25, 300, 1},
     {"Moon", "Rewinders with hardly any gravity.", false, 0, true, 25, 300, 0.45f},

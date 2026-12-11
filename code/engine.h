@@ -13,6 +13,7 @@ static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] and keys[VK_RBUT
      running = true, captured, lost_focus, testing;
 static float mdx, mdy, mx, my;
 static int wheel;
+static std::string typed; // letters typed since the last frame
 static std::string test_dir;
 static double test_clock;
 
@@ -52,6 +53,7 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_RBUTTONUP: keys[VK_RBUTTON] = false; return 0;
     case WM_XBUTTONDOWN: keys[VK_XBUTTON1] = hit[VK_XBUTTON1] = true; return TRUE;
     case WM_XBUTTONUP: keys[VK_XBUTTON1] = false; return TRUE;
+    case WM_CHAR: if (w > 0 && w < 128) typed += char(w); return 0;
     case WM_MOUSEWHEEL: wheel += GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1; return 0;
     case WM_MOUSEMOVE: mx = (float)GET_X_LPARAM(l); my = (float)GET_Y_LPARAM(l); return 0;
     case WM_KILLFOCUS: lost_focus = true; memset(keys, 0, sizeof keys); return 0;

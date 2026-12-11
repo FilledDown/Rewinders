@@ -1,7 +1,6 @@
 // The HUD. One rule: look at the game. The clock is always there. Everything else shows up when it matters, then leaves.
 #pragma once
 
-static const Col ACCENT{1, 0.76f, 0.33f}, DANGER{1, 0.36f, 0.29f};
 static void soft(int f, float x, float y, float px, const std::string& s, Col c, int align = 0) { // clean type with a faint shadow
     ink(f, x + 1, y + 2, px, s, {0, 0, 0, 0.7f * c.a}, align); ink(f, x - 1, y, px, s, {0, 0, 0, 0.35f * c.a}, align);
     ink(f, x, y, px, s, c, align);
@@ -33,22 +32,10 @@ static void draw_dial(float x, float y, float R) {
     ui_xform(from, x, y, 1 + g.kill_pop * 0.2f, ring_ + g.kill_pop * 0.25f * sinf(g.time * 40));
 }
 static void draw_scores() {
-    const World& w = g.w;
-    auto o = standings();
-    const float W_ = 440, x = VW / 2 - W_ / 2, y = 150;
-    ui_rect(x, y, W_, 8 * 42 + 62, {0.05f, 0.05f, 0.055f, 0.82f});
-    soft(SMALL, x + 26, y + 18, 19, w.rule().name, WHITE); soft(SMALL, x + W_ - 26, y + 18, 19, clock_text(w.left), WHITE, 2);
-    for (int k = 0; k < PLAYERS; k++) {
-        const Player& p = w.pl[o[k]];
-        float yy = y + 54 + k * 42.f, a = p.alive ? 1 : 0.45f;
-        ui_rect(x + 26, yy, W_ - 52, 1, {1, 1, 1, 0.12f});
-        Col c = o[k] == ME ? ACCENT : WHITE;
-        soft(SMALL, x + 26, yy + 11, 17, std::to_string(k + 1), {1, 1, 1, 0.45f});
-        ui_rect(x + 54, yy + 14, 4, 16, fade(swatch(o[k]), a));
-        soft(SMALL, x + 70, yy + 9, 19, p.name, fade(c, a));
-        soft(SMALL, x + W_ - 100, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2);
-        soft(SMALL, x + W_ - 26, yy + 9, 19, std::to_string(p.kills), fade(c, a), 2);
-    }
+    const float w = 440, x = VW / 2 - w / 2, y = 150;
+    ui_rect(x, y, w, 8 * 40 + 70, PANEL);
+    ink(SMALL, x + 26, y + 18, 19, g.w.rule().name, WHITE); ink(SMALL, x + w - 26, y + 18, 19, clock_text(g.w.left), WHITE, 2);
+    score_rows(x + 26, y + 56, w - 52);
 }
 static void draw_glove_choice(float y) {
     float x = VW / 2 - 270;

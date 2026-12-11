@@ -4,7 +4,7 @@ Your clock is your life. Kill to refill it. Spend it to rewind.
 
 Eight wind-up tin fighters share one railway station, and each has 20 seconds left. A kill winds you back to 20. At zero, you stop. You can pay 5 seconds to rewind yourself to where you stood 2.5 seconds ago.
 
-This is the first playable prototype: one arena, hand-to-hand fighting with four kinds of gloves, and seven bots. Online play is not built yet.
+Two maps, five ways to play, four kinds of gloves. Play against seven bots, or with up to seven friends online.
 
 ## Play
 
@@ -26,6 +26,10 @@ Build it (below), then run `Rewinders.exe`.
 | Tab | Scores |
 | Esc | Pause |
 
+## Play with friends
+
+One person opens **Online** and hosts. On the same network, everyone else sees the match there and clicks it. Over the internet, the host's router must forward UDP port 27020, and friends type in the host's address. Bots fill the empty seats. Windows may ask once whether to allow Rewinders through the firewall.
+
 ## Build
 
 You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is no engine and nothing else to install.
@@ -43,6 +47,8 @@ You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is
 | `code/anim.h` | Fighter poses, your hands, the camera |
 | `code/effects.h` | Ribbons, shards and clock faces |
 | `code/hud.h`, `screens.h` | The HUD, and the menus |
+| `code/maps.h` | The two maps |
+| `code/net.h` | Online play |
 | `code/models.h` | The station, train, fighters and gloves, built from triangles |
 | `code/shaders.h` | Lighting and effects |
 | `code/audio.h` | Every sound, made from scratch at startup |

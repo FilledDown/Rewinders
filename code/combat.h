@@ -4,6 +4,7 @@
 
 inline void World::harm(int to, int from, float n, int how) {
     if (from >= 0 && to != from && !foe(to, from)) return;
+    if (from >= 0 && pl[to].person && !pl[from].person) n *= lerpf(0.4f, 1, clampf(brain[from].skill * 1.4f, 0, 1)); // easy bots pull their punches
     if (n <= 0 || !pl[to].alive || (!pl[to].started && pl[to].age < 2)) return;
     harms.push_back({to, from, how, n});
 }

@@ -1,0 +1,273 @@
+// Online play. One player's PC runs the match. Everyone else sends it only the buttons they press, and it sends back what
+// happened, so no player can claim a kill, a clock or a score. Packets are UDP: some get lost, and nothing here minds.
+#pragma once
+#include "sim.h"
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <deque>
+#pragma comment(lib, "ws2_32.lib")
+
+namespace net {
+constexpr uint32_t MAGIC = 0x52574E01; // change the last digits whenever a packet changes shape
+constexpr int PORT = 27020, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
+constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
+enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE };
+
+struct Head { uint32_t magic = MAGIC, kind = 0; };
+struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0; char name[16] = ""; };
+struct Hello : Head { Look_ look; };
+struct Welcome : Head { int slot = 0; };
+struct Press { float x, z, yaw, pitch; uint32_t buttons; };
+struct Inputs : Head { uint32_t newest = 0; int glove = 0; Press in[KEEP]; };
+struct State : Head { uint32_t id = 0, acked = 0; int map = 0; Match match; Body body[PLAYERS]; };
+struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
+struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0; };
+
+inline float sane(float v, float lo, float hi) { return std::isfinite(v) ? clampf(v, lo, hi) : 0; }
+inline Press pack(const Input& c) { return {c.x, c.z, c.yaw, c.pitch, uint32_t(int(c.fire) | int(c.jump) << 1 | int(c.slide) << 2 | int(c.rewind) << 3 | int(c.kick) << 4 | int(c.block) << 5)}; }
+inline Input unpack(const Press& p) {
+    Input c;
+    c.x = sane(p.x, -1, 1); c.z = sane(p.z, -1, 1); c.yaw = sane(p.yaw, -100, 100); c.pitch = sane(p.pitch, -1.5f, 1.5f);
+    c.fire = p.buttons & 1; c.jump = p.buttons >> 1 & 1; c.slide = p.buttons >> 2 & 1; c.rewind = p.buttons >> 3 & 1; c.kick = p.buttons >> 4 & 1; c.block = p.buttons >> 5 & 1;
+    return c;
+}
+inline Look_ sane(Look_ l) {
+    l.style = std::clamp(l.style, 0, 5); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, 4); l.finisher = std::clamp(l.finisher, 0, 3); l.glove = std::clamp(l.glove, 0, 3);
+    l.name[15] = 0;
+    for (char* c = l.name; *c; c++) if (*c < 32 || *c > 126) *c = '?';
+    if (!l.name[0]) strcpy_s(l.name, "Player");
+    return l;
+}
+
+struct Socket {
+    SOCKET s = INVALID_SOCKET;
+    float lose = 0; // tests only: the share of packets to throw away
+    Rng dice{3};
+    bool open(int port, bool local) { // port 0: any
+        static bool started = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d) == 0; }();
+        if (!started) return false;
+        s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s == INVALID_SOCKET) return false;
+        u_long yes = 1; BOOL on = TRUE; int room = 1 << 20;
+        ioctlsocket(s, FIONBIO, &yes); // never wait
+        setsockopt(s, SOL_SOCKET, SO_BROADCAST, (char*)&on, sizeof on); setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&room, sizeof room);
+        sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(local ? INADDR_LOOPBACK : INADDR_ANY);
+        if (bind(s, (sockaddr*)&a, sizeof a)) { close(); return false; }
+        return true;
+    }
+    void close() { if (s != INVALID_SOCKET) closesocket(s); s = INVALID_SOCKET; }
+    template <class T> void send(T& t, uint32_t kind, const sockaddr_in& to) { t.kind = kind; if (dice.f() >= lose) sendto(s, (const char*)&t, sizeof t, 0, (const sockaddr*)&to, sizeof to); }
+    int get(char* buf, int room, sockaddr_in& from) { // 0 when there is nothing left
+        for (int tries = 0; tries < 64; tries++) {
+            int l = sizeof from, n = recvfrom(s, buf, room, 0, (sockaddr*)&from, &l);
+            if (n >= (int)sizeof(Head) && ((Head*)buf)->magic == MAGIC) return n;
+            if (n < 0 && WSAGetLastError() == WSAEWOULDBLOCK) return 0;
+        }
+        return 0;
+    }
+};
+inline bool same(const sockaddr_in& a, const sockaddr_in& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
+alignas(16) inline char buffer[8192];
+static_assert(sizeof(State) < 8192 && sizeof(Events) < 8192);
+template <class T> inline const T* as(int n) { return n == (int)sizeof(T) ? (const T*)buffer : nullptr; } // only if it is exactly the right size
+
+// --- the one running the match -----------------------------------------------------
+struct Host {
+    struct Peer { sockaddr_in at; int slot; Look_ look; uint32_t newest = 0, used = 0; Press ring[64] = {}; Input last; double heard = 0; };
+    Socket sock;
+    std::vector<Peer> peers;
+    std::deque<Event> recent;
+    uint32_t events = 0, states = 0;
+    char name[16] = "";
+    bool open(bool local = false) { return sock.open(PORT, local); }
+    void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
+    bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
+    void dress(World& w) { // after a match begins, puts everyone's name and looks back
+        for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.person = true; strcpy_s(q.name, p.look.name); }
+    }
+    void leave(World& w, size_t k) { w.pl[peers[k].slot].person = false; strcpy_s(w.pl[peers[k].slot].name, "Wind-up"); peers.erase(peers.begin() + k); } // a bot takes over
+    void receive(World& w, int me, int map, double now) {
+        sockaddr_in from;
+        while (int n = sock.get(buffer, sizeof buffer, from)) {
+            uint32_t kind = ((Head*)buffer)->kind;
+            Peer* who = nullptr;
+            for (auto& p : peers) if (same(p.at, from)) who = &p;
+            if (who) who->heard = now;
+            if (kind == LOOK) { Here h; strcpy_s(h.name, name); h.mode = w.mode; h.map = map; h.people = 1 + (int)peers.size(); sock.send(h, HERE, from); }
+            else if (auto* h = as<Hello>(n); h && kind == HELLO) {
+                if (!who) {
+                    int slot = -1;
+                    for (int i = PLAYERS - 1; i >= 0; i--) if (i != me && !taken(i)) slot = i;
+                    if (slot < 0) { Head full; sock.send(full, FULL, from); continue; }
+                    peers.push_back({from, slot, sane(h->look)});
+                    who = &peers.back(); who->heard = now;
+                    dress(w);
+                }
+                Welcome wel; wel.slot = who->slot; sock.send(wel, WELCOME, from);
+            } else if (auto* q = as<Inputs>(n); q && who && kind == INPUTS) {
+                if (q->newest > who->newest && q->newest < who->newest + 10000) {
+                    for (int i = 0; i < KEEP; i++) { uint32_t id = q->newest - KEEP + 1 + i; if (int32_t(id) > 0 && id > who->newest) who->ring[id % 64] = q->in[i]; }
+                    if (q->newest - who->used > 40) who->used = q->newest - 3;
+                    who->newest = q->newest;
+                }
+                who->look.glove = std::clamp(q->glove, 0, 3);
+                Player& p = w.pl[who->slot];
+                if (!p.alive || w.countdown > 0) p.glove = who->look.glove;
+            } else if (kind == BYE && who) leave(w, size_t(who - peers.data()));
+        }
+        for (size_t k = 0; k < peers.size();) if (now - peers[k].heard > GONE) leave(w, k); else k++;
+    }
+    void fill(Input* in) { // one press per tick each; if someone's are late, their last one carries on
+        for (auto& p : peers) {
+            if (p.used < p.newest) { if (p.newest - p.used > 8) p.used = p.newest - 4; p.used++; p.last = unpack(p.ring[p.used % 64]); }
+            in[p.slot] = p.last;
+        }
+    }
+    void send(const World& w, int map) { // call right after each step, before the events are cleared
+        for (auto& e : w.events) { recent.push_back(e); events++; if (recent.size() > EVENTS) recent.pop_front(); }
+        if (++states % TICKS_PER_STATE) return;
+        static State st;
+        st.id = states; st.map = map; st.match = w;
+        for (int i = 0; i < PLAYERS; i++) st.body[i] = w.pl[i];
+        Events ev; ev.count = (int)recent.size(); ev.first = events - (uint32_t)recent.size() + 1;
+        for (int i = 0; i < ev.count; i++) ev.e[i] = recent[i];
+        for (auto& p : peers) { st.acked = p.used; sock.send(st, STATE, p.at); sock.send(ev, EVENTS_, p.at); }
+    }
+};
+
+// --- everyone else --------------------------------------------------------------------
+struct Client {
+    Socket sock;
+    sockaddr_in host{};
+    Look_ look;
+    int slot = -1, map = 0;
+    bool full = false, ended = false;
+    uint32_t seq = 0, state = 0, event = 0;
+    Input sent[128];
+    double heard = 0, asked = 0;
+    V3 slip; // how far the last correction moved you, so the picture can glide there
+    bool open(const char* ip, double now, bool local = false) {
+        *this = Client{};
+        host.sin_family = AF_INET; host.sin_port = htons(PORT);
+        if (inet_pton(AF_INET, ip, &host.sin_addr) != 1) return false;
+        heard = now;
+        return sock.open(0, local);
+    }
+    void close() { Head bye; if (slot >= 0) sock.send(bye, BYE, host); sock.close(); slot = -1; }
+    void knock(double now) { if (slot < 0 && now - asked > 0.4) { asked = now; Hello h; h.look = look; sock.send(h, HELLO, host); } }
+    void press(const Input& c, int glove) {
+        sent[++seq % 128] = c;
+        Inputs q; q.newest = seq; q.glove = glove;
+        for (int i = 0; i < KEEP; i++) { uint32_t id = seq - KEEP + 1 + i; q.in[i] = pack(int32_t(id) > 0 ? sent[id % 128] : Input{}); }
+        sock.send(q, INPUTS, host);
+    }
+    // Your own moves come from here, at once. The host has the last word.
+    void predict(World& w, const Input& c) {
+        Player& p = w.pl[slot];
+        size_t n = w.events.size();
+        if (!p.alive || w.countdown > 0) { p.yaw = c.yaw; p.pitch = c.pitch; p.was = c; return; }
+        w.act(slot, c);
+        w.harms.clear();
+        std::erase_if(w.events, [&, k = size_t(0)](const Event& e) mutable { return k++ >= n && !own(e); });
+    }
+    bool own(const Event& e) const { // events you can show without asking, because they are only about how you move
+        if (e.a != slot) return false;
+        switch (e.type) { case E_JUMP: case E_LAND: case E_SLIDE: case E_STEP: case E_SWING: case E_CHARGE: case E_DRY: case E_VAULT: case E_MANTLE: case E_WALL: case E_KICK: case E_ROLL: case E_HARD: case E_BOUNCE: case E_ZIP: case E_DASH: case E_LAUNCH: return true; }
+        return false;
+    }
+    void receive(World& w, double now) {
+        sockaddr_in from;
+        while (int n = sock.get(buffer, sizeof buffer, from)) {
+            if (!same(from, host)) continue;
+            heard = now;
+            uint32_t kind = ((Head*)buffer)->kind;
+            if (auto* q = as<Welcome>(n); q && kind == WELCOME && q->slot >= 0 && q->slot < PLAYERS) slot = q->slot;
+            else if (kind == FULL) full = true;
+            else if (kind == BYE) ended = true;
+            else if (auto* q = as<State>(n); q && kind == STATE && slot >= 0 && q->id > state) apply(w, *q);
+            else if (auto* q = as<Events>(n); q && kind == EVENTS_ && slot >= 0 && state) {
+                for (int i = 0; i < std::clamp(q->count, 0, EVENTS); i++) {
+                    uint32_t id = q->first + i;
+                    if (id <= event) continue;
+                    event = id;
+                    Event e = q->e[i];
+                    e.a = std::clamp(e.a, -1, PLAYERS - 1); e.b = std::clamp(e.b, -1, PLAYERS - 1); e.n = std::clamp(e.n, 0, HOWS - 1);
+                    if (e.type >= 0 && e.type <= E_GRAB && !own(e)) w.events.push_back(e);
+                }
+            }
+        }
+        if (now - heard > GONE) ended = true;
+    }
+    void apply(World& w, const State& s) {
+        bool first = !state;
+        state = s.id; map = std::clamp(s.map, 0, MAP_COUNT - 1);
+        (Match&)w = s.match;
+        w.mode = std::clamp(w.mode, 0, MODE_COUNT - 1); w.winner = std::clamp(w.winner, -1, PLAYERS - 1);
+        V3 was = w.pl[slot].p;
+        for (int i = 0; i < PLAYERS; i++) {
+            Player& p = w.pl[i];
+            V3 shown = p.p;
+            (Body&)p = s.body[i];
+            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, 5); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, 4); p.finisher = std::clamp(p.finisher, 0, 3); p.act = std::clamp(p.act, 0, int(KICKING)); p.name[15] = 0;
+            p.k.zip = 0;
+            if (!std::isfinite(p.p.x + p.p.y + p.p.z + p.v.x + p.v.y + p.v.z)) { p.p = shown; p.v = {}; }
+            if (i != slot && !first && len(shown - p.p) < 2.5f) p.p = mix(shown, p.p, 0.4f); // others glide to where they are
+        }
+        // Replay what you have pressed since the host last heard from you
+        size_t n = w.events.size();
+        Player& me = w.pl[slot];
+        if (me.alive && w.countdown <= 0) for (uint32_t id = std::max(s.acked + 1, seq > 60 ? seq - 60 : 1); id <= seq; id++) { w.act(slot, sent[id % 128]); w.harms.clear(); }
+        w.events.resize(n);
+        V3 jump = was - me.p;
+        slip = first || len(jump) > 3 ? V3{} : slip + jump;
+        if (len(slip) > 3) slip = {};
+    }
+    void coast(World& w) { // between updates, everyone else keeps going the way they were
+        w.time += TICK; w.left -= TICK;
+        if (w.countdown > 0) w.countdown -= TICK;
+        for (int i = 0; i < PLAYERS; i++) {
+            Player& p = w.pl[i];
+            if (i == slot || !p.alive) continue;
+            V3 q = p.p + V3{p.v.x, p.ground ? 0 : p.v.y, p.v.z} * TICK;
+            if (!blocked(q, p.tall())) p.p = q;
+            p.act_t += TICK; p.since += TICK; p.hurt_t += TICK; p.k.roll_t += TICK; p.k.dash_t += TICK; p.k.kick_t += TICK; p.k.hard_t += TICK; p.k.t += TICK;
+            if (p.alive && p.started && w.rule().clock) p.clock = std::max(0.f, p.clock - TICK);
+            if (!p.alive) p.dead_t += TICK;
+        }
+        if (!w.pl[slot].alive) w.pl[slot].dead_t += TICK;
+    }
+};
+
+// --- finding games on your own network ---------------------------------------------------
+struct Finder {
+    struct Game { char ip[32]; Here what; double heard; };
+    Socket sock;
+    std::vector<Game> games;
+    double asked = -9;
+    void look(double now) {
+        if (sock.s == INVALID_SOCKET && !sock.open(0, false)) return;
+        if (now - asked > 1) { asked = now; Head h; sockaddr_in all{}; all.sin_family = AF_INET; all.sin_port = htons(PORT); all.sin_addr.s_addr = INADDR_BROADCAST; sock.send(h, LOOK, all); }
+        sockaddr_in from;
+        while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Here>(n); q && ((Head*)buffer)->kind == HERE) {
+            Game it{}; it.what = *q; it.what.name[15] = 0; it.what.mode = std::clamp(it.what.mode, 0, MODE_COUNT - 1); it.what.map = std::clamp(it.what.map, 0, MAP_COUNT - 1); it.heard = now;
+            inet_ntop(AF_INET, &from.sin_addr, it.ip, sizeof it.ip);
+            bool known = false;
+            for (auto& g_ : games) if (!strcmp(g_.ip, it.ip)) { g_ = it; known = true; }
+            if (!known) games.push_back(it);
+        }
+        std::erase_if(games, [&](const Game& g_) { return now - g_.heard > 4; });
+    }
+    void close() { sock.close(); games.clear(); }
+};
+// What friends on the same network type in. Asking which way the internet is sends nothing.
+inline std::string my_address() {
+    Socket probe;
+    if (!probe.open(0, false)) return "unknown";
+    sockaddr_in far_{}; far_.sin_family = AF_INET; far_.sin_port = htons(53); inet_pton(AF_INET, "8.8.8.8", &far_.sin_addr);
+    char ip[32] = "unknown";
+    sockaddr_in me{}; int l = sizeof me;
+    if (!connect(probe.s, (sockaddr*)&far_, sizeof far_) && !getsockname(probe.s, (sockaddr*)&me, &l)) inet_ntop(AF_INET, &me.sin_addr, ip, sizeof ip);
+    probe.close();
+    return ip;
+}
+} // namespace net

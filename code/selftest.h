@@ -199,6 +199,66 @@ static int self_test() {
             check(m.over && m.winner >= 0 && n > 8, (std::string(MODES[mode].name) + " finishes on " + MAP_NAMES[map]).c_str());
         }
         build_arena(0);
+        for (int lv = 0; lv < 3; lv++) { // a middling stand-in for you, against each level of bot
+            int k = 0, d = 0;
+            for (int n = 0; n < 4; n++) {
+                World m; m.begin(50 + n, SKILL[lv]); m.pl[0].person = true; m.brain[0].skill = 0.3f;
+                Input in[PLAYERS];
+                while (!m.over && m.time < 320) { for (int i = 0; i < PLAYERS; i++) in[i] = m.think(i); m.step(in); m.events.clear(); }
+                k += m.pl[0].kills; d += m.pl[0].deaths;
+            }
+            fprintf(log, "      against %s bots: %d kills, %d deaths\n", lv == 0 ? "easy" : lv == 1 ? "normal" : "hard", k, d);
+            if (!lv) check(k > d, "easy bots are easy");
+        }
+    }
+    { // online: a host and a guest in one process, with a tenth of the packets thrown away
+        auto guest = std::make_unique<net::Client>();
+        auto host = std::make_unique<net::Host>();
+        auto hw = std::make_unique<World>(), gw = std::make_unique<World>();
+        hw->begin(21, 0.5f); hw->countdown = 0.5f;
+        bool opened = host->open(true) && guest->open("127.0.0.1", 0, true);
+        check(opened, "online sockets open");
+        host->sock.lose = guest->sock.lose = 0.1f;
+        strcpy_s(guest->look.name, "Guest"); guest->look.colour = 99;
+        Input in[PLAYERS];
+        float worst = 0; int heard = 0, hits = 0;
+        double t = 0;
+        auto turn_ = [&](bool still) {
+            t += TICK;
+            guest->knock(t);
+            Input c;
+            if (!still) { c.z = 1; c.yaw = sinf(float(t) * 0.7f) * 2; c.jump = fmodf(float(t), 1.1f) < 0.3f; c.slide = fmodf(float(t), 2.3f) < 0.4f; c.fire = fmodf(float(t), 0.5f) < 0.1f; }
+            if (guest->slot >= 0) { guest->coast(*gw); guest->press(c, 2); guest->predict(*gw, c); }
+            host->receive(*hw, 0, 0, t);
+            for (int i = 0; i < PLAYERS; i++) if (!host->taken(i)) in[i] = hw->think(i);
+            host->fill(in);
+            hw->step(in);
+            host->send(*hw, 0);
+            hw->events.clear();
+            guest->slip = {};
+            guest->receive(*gw, t);
+            if (guest->slot >= 0 && hw->pl[guest->slot].alive && gw->pl[guest->slot].alive && t > 2) worst = std::max(worst, len(guest->slip));
+            for (auto& e : gw->events) { heard++; hits += e.type == E_HIT; }
+            gw->events.clear();
+        };
+        for (int i = 0; i < 1500; i++) turn_(false);
+        check(guest->slot > 0 && !strcmp(hw->pl[guest->slot].name, "Guest") && hw->pl[guest->slot].colour == 11, "a guest joins, and silly values are refused");
+        fprintf(log, "      online: worst correction %.2f m, %d events heard, %d hits\n", worst, heard, hits);
+        check(heard > 200 && hits > 5, "the guest hears what happens");
+        for (int i = 0; i < 400; i++) turn_(true);
+        int s = std::max(guest->slot, 0);
+        check(len(hw->pl[s].p - gw->pl[s].p) < 0.5f || !hw->pl[s].alive, "both agree where the guest is");
+        check(hw->pl[s].kills == gw->pl[s].kills && hw->pl[0].kills == gw->pl[0].kills, "both agree on the score");
+        gw->pl[s].hp = 9999; gw->pl[s].kills = 500; // a cheat
+        for (int i = 0; i < 20; i++) turn_(true);
+        check(hw->pl[s].hp <= 100 && hw->pl[s].kills < 100 && gw->pl[s].kills < 100, "a guest can't give itself kills");
+        char junk[64]; memset(junk, 0xAB, sizeof junk);
+        sendto(guest->sock.s, junk, sizeof junk, 0, (sockaddr*)&guest->host, sizeof guest->host);
+        turn_(true);
+        guest->sock.lose = 0; guest->close();
+        for (int i = 0; i < 5; i++) { t += TICK; host->receive(*hw, 0, 0, t); }
+        check(host->peers.empty(), "a guest who leaves is replaced by a bot");
+        host->close();
     }
     {
         bool reach = true;
@@ -229,10 +289,43 @@ static int self_test() {
         memset(hit, 0, sizeof hit); mouse_hit = false;
         if (wait) glFinish();
     };
+    { // the real game, joining someone else's match
+        to_menu();
+        auto far_ = std::make_unique<net::Host>();
+        auto fw = std::make_unique<World>();
+        fw->begin(31, 0.5f); fw->countdown = 1;
+        bool up = far_->open(true);
+        Input in[PLAYERS];
+        auto both = [&](int n) { for (int i = 0; i < n; i++) { far_->receive(*fw, 0, 1, test_clock); for (int k = 0; k < PLAYERS; k++) if (!far_->taken(k)) in[k] = fw->think(k); far_->fill(in); fw->step(in); far_->send(*fw, 1); fw->events.clear(); frame_(); } };
+        join_match("127.0.0.1");
+        both(240);
+        int s = ME;
+        check(up && online == GUEST && g.state == PLAY && s > 0 && map_now == 1, "joining takes you into the host's match, on their map");
+        check(len(fw->pl[s].p - g.w.pl[s].p) < 0.5f || !fw->pl[s].alive, "and puts you where the host says you are");
+        snap("15-guest");
+        far_->close();
+        for (int i = 0; i < 20; i++) frame_();
+        check(online == OFFLINE && g.state == MENU && ME == 0, "when the host leaves, you are back at the menu");
+        // and the other way round
+        save.map = 0;
+        host_match();
+        auto friend_ = std::make_unique<net::Client>();
+        auto gw = std::make_unique<World>();
+        bool went = friend_->open("127.0.0.1", test_clock, true);
+        strcpy_s(friend_->look.name, "Friend");
+        for (int i = 0; i < 200; i++) { friend_->knock(test_clock); Input c; c.z = 1; if (friend_->slot >= 0) { friend_->coast(*gw); friend_->press(c, 1); friend_->predict(*gw, c); } frame_(); friend_->receive(*gw, test_clock); gw->events.clear(); }
+        int f = std::max(0, friend_->slot);
+        check(went && online == HOSTING && g.state == PLAY && f > 0 && !strcmp(g.w.pl[f].name, "Friend"), "friends can join the match you host");
+        friend_->close();
+        to_menu();
+        check(online == OFFLINE, "leaving closes it");
+    }
     to_menu();
     for (int i = 0; i < 240; i++) frame_();
     snap("01-menu");
-    for (int t = 1; t < 5; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    save.kills = 130; save.xp = 900; save.with[0] = 90;
+    for (int t = 0; t < 7; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    finder.close();
     begin();
     for (int i = 0; i < 100; i++) frame_();
     snap("03-countdown");
@@ -327,7 +420,7 @@ static int self_test() {
         M4 view{{r.x, u.x, z.x, 0, r.y, u.y, z.y, 0, r.z, u.z, z.z, 0, -dot(r, c), -dot(u, c), -dot(z, c), 1}};
         const float ne = 0.05f, f = 300;
         view_proj = M4{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + ne) / (ne - f), -1, 0, 0, 2 * f * ne / (ne - f), 0}} * view;
-        if (n == 4) for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.v = {}; q.low = false; q.ground = true; q.hurt_t = 9; q.pitch = 0; q.act = IDLE; q.guard = -1; q.stun = 0; q.since = 0.2f; q.glove = k % 4; q.rewinding = -1; q.p = g.was[k] = c + V3{(k - 3.5f) * 0.85f, -1.8f, -3.6f}; q.yaw = k % 2 ? PI + 0.5f : 0.6f; }
+        if (n == 4) for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.v = {}; q.low = false; q.ground = true; q.hurt_t = 9; q.pitch = 0; q.style = k % 6; q.act = IDLE; q.guard = -1; q.stun = 0; q.since = 0.2f; q.glove = k % 4; q.rewinding = -1; q.p = g.was[k] = c + V3{(k - 3.5f) * 0.85f, -1.8f, -3.6f}; q.yaw = k % 2 ? PI + 0.5f : 0.6f; }
         draw_scene();
         g.state = was;
         snap("11-view-" + std::to_string(n++));

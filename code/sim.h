@@ -45,6 +45,7 @@ struct Body { // everything about a player that can be sent over a network as it
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
     int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0;
     bool slam = false; // diving hammers first
+    bool person = false; // someone real, not a bot
     char name[16] = "";
     // How long the current swing lasts, and when in it the hit lands
     float swing() const { float g = GLOVES[glove].gap; return act == JABBING ? g : act == HOOKING ? g * 1.5f : act == SMASHING ? 0.5f : act == KICKING ? 0.42f : 0; }
@@ -197,6 +198,7 @@ struct World : Match {
         p.age += TICK; p.hurt_t += TICK; p.rewind_cd -= TICK; p.since_rewind += TICK;
         if (!p.started && (p.age > 2 || c.x || c.z || c.fire || c.jump)) p.started = true;
         if (p.rewinding >= 0) {
+            if (p.past.empty()) p.past.push_back({p.p, p.hp}); // an online player who has only just heard about it
             p.rewinding += TICK;
             float f = std::min(1.f, p.rewinding / REWIND_TIME), at = (p.past.size() - 1) * (1 - f);
             size_t a = size_t(at), b = std::min(a + 1, p.past.size() - 1);
