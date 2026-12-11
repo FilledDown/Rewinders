@@ -62,16 +62,21 @@ Nothing covers the middle of the screen, and the camera never shakes on a kill. 
 
 ## 4. Movement
 
-| Move | Value |
-|---|---|
-| Run | 8 m/s. Always running, no sprint button or stamina. |
-| Jump | 1.3 m high, with 0.1 s forgiveness off ledges |
-| Slide | Starts at 11 m/s, fades over 0.8 s |
-| Slide-jump | Keeps your speed, capped at 13 m/s. This is the skill ceiling. |
-| Air control | 30% of ground |
-| Climb | Automatic, up to 1.6 m |
+Speed is something you build and keep. Running and every trick fill a **flow** bar, and flow raises your top speed. Stopping or landing badly drains it.
 
-I cut sprint on purpose: in a game about never stopping, it's a button you'd hold forever.
+| Move | How | Value |
+|---|---|---|
+| Run | W A S D | 9 m/s, up to 13.5 with full flow |
+| Jump | Space | 1.4 m high, with 0.1 s forgiveness off ledges |
+| Slide | Shift | Starts at 12.5 m/s or more. Jump out of it to keep the speed. |
+| Vault | Run at something up to 1.35 m | Keeps your speed |
+| Climb | Jump at a wall | Up a wall and over ledges, about 4 m in all |
+| Wall run | Jump beside a wall | Up to 1.3 s |
+| Wall kick | Space by a wall | Twice off the same wall |
+| Roll | Shift just before a big landing | Keeps your speed. Miss it and you stumble. |
+| Trampolines, zip lines | Step on one, or hold Space near a wire | 4 m up, or 15 m/s along |
+
+Nothing goes faster than 18 m/s. The style is inspired by Untitled Tag Game on Roblox.
 
 ## 5. Weapons
 
@@ -120,8 +125,8 @@ WORKSHOP|===ramp==|  open, mid  |==ramp===| MARKET
 - **Fighters:** tall Conductor, round Drummer, thin Acrobat. Different shapes, identical hitboxes.
 - **Materials:** chipped paint, brass, printed tin, warm window light.
 - **Colours:** cream `#F3E7CF`, ink `#22201D`, signal red `#D6402B`, station blue `#2B5C8A`, brass `#C69A45`. Red is reserved for danger.
-- **Screen:** an enamel dial bottom centre, ammo right, health left. Nothing else.
-- **Menus:** a railway departure board that flips between pages.
+- **Screen:** hand-written lowercase text with thick ink outlines. The dial sits bottom centre, with health, ammo and flow around it. Abilities are little files on the left; the keys you press show on the right.
+- **Menus:** windows on a toy computer, with 3D pictures of the weapons and fighters.
 - **Sound:** ticking is the music. Each player's ticking speeds up as they run low, so good players fight by ear.
 
 ## 8. Progression (nothing affects power)

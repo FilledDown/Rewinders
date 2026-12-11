@@ -67,6 +67,36 @@ static int self_test() {
         check(w.pl[0].kills == 1 && w.pl[1].kills == 1, "two players can kill each other");
     }
     {
+        World w = quiet(7);
+        Input in[PLAYERS];
+        auto seen = [&](int type) { bool yes = false; for (auto& e : w.events) yes |= e.type == type && e.a == 0; return yes; };
+        auto go = [&](V3 at, float yaw) { place(w, 0, at); w.pl[0].k = {}; w.pl[0].clock = LIFE; w.pl[0].hp = 100; w.pl[0].ground = false; w.events.clear(); in[0] = {}; in[0].yaw = yaw; in[0].z = 1; w.pl[0].was = {}; w.time = 1; };
+        go({-12, 0.01f, 7}, PI);
+        for (int i = 0; i < 60; i++) w.step(in);
+        check(seen(E_VAULT) && w.pl[0].p.y > 0.85f, "running at a low wall vaults it");
+        go({-14, 0.01f, -21.5f}, -PI / 2);
+        float most = 0;
+        for (int i = 0; i < 100; i++) { in[0].jump = i == 25; w.step(in); most = std::max(most, hypotf(w.pl[0].v.x, w.pl[0].v.z)); }
+        check(seen(E_WALL) && most > RUN + 1.5f, "jumping beside a wall runs along it, faster than running");
+        go({-29, 0.01f, 2.5f}, PI / 2);
+        for (int i = 0; i < 60; i++) { in[0].jump = i == 3 || i == 24; w.step(in); }
+        check(seen(E_KICK), "jumping again kicks off the wall");
+        go({-12, 0.01f, -12}, PI / 2);
+        for (int i = 0; i < 60; i++) { in[0].jump = i == 18; w.step(in); }
+        check(seen(E_MANTLE), "you can climb over a 3.4 metre wall");
+        go({24, 12, 9.5f}, 0);
+        in[0].z = 0;
+        for (int i = 0; i < 120 && !w.pl[0].ground; i++) { in[0].slide = w.pl[0].p.y < 3.2f; w.step(in); }
+        check(seen(E_ROLL) && !seen(E_HARD), "pressing slide before a big landing rolls");
+        go({24, 12, 9.5f}, 0);
+        in[0].z = 0;
+        for (int i = 0; i < 120 && !w.pl[0].ground; i++) w.step(in);
+        check(seen(E_HARD), "not pressing it lands hard");
+        go({18.5f, 4.02f, -18.5f}, PI);
+        for (int i = 0; i < 260; i++) { in[0].jump = i >= 8 && i < 40; w.step(in); }
+        check(seen(E_ZIP) && w.pl[0].p.z > 18, "zip lines carry you across");
+    }
+    {
         World w = quiet(5);
         place(w, 0, {5, 0.01f, 16}); w.time = 41.9f;
         for (int i = 0; i < 90 && w.pl[0].alive; i++) w.step(none);
@@ -105,9 +135,7 @@ static int self_test() {
     to_menu();
     for (int i = 0; i < 240; i++) frame_();
     snap("01-menu");
-    g.settings = true;
-    for (int i = 0; i < 60; i++) frame_();
-    snap("02-settings");
+    for (int t = 1; t < 5; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
     begin();
     for (int i = 0; i < 100; i++) frame_();
     snap("03-countdown");
@@ -136,6 +164,32 @@ static int self_test() {
     snap("09-pause");
     g.state = PLAY;
     // Beauty shots, from fixed spots around the station
+    // Each kind of move, seen from the side and through your eyes
+    {
+        g.w.countdown = 0;
+        struct { const char* name; std::function<void(Player&)> set; } moves[] = {
+            {"run", [](Player& p) { p.v = {0, 0, -11}; p.ground = true; p.stride = 0.6f; }}, {"slide", [](Player& p) { p.v = {0, 0, -12}; p.slide = 0.5f; p.low = true; p.ground = true; }},
+            {"wallrun", [](Player& p) { p.v = {0, 0, -11}; p.ground = false; p.k.wall = {1, 0, 0}; p.stride = 0.5f; }}, {"vault", [](Player& p) { p.v = {0, 0, -9}; p.ground = false; p.k.move = VAULT; p.k.t = 0.12f; p.k.secs = 0.24f; }},
+            {"climb", [](Player& p) { p.v = {0, 5, 0}; p.ground = false; p.k.climbing = true; }}, {"roll", [](Player& p) { p.v = {0, 0, -11}; p.ground = true; p.k.roll_t = 0.2f; p.low = true; }},
+            {"zip", [](Player& p) { p.v = {0, 0, -15}; p.ground = false; p.k.move = ZIPPING; }}, {"air", [](Player& p) { p.v = {0, -4, -9}; p.ground = false; }}};
+        g.sepia = 0; g.hurt = 0;
+        State was = g.state;
+        int at = 0;
+        for (auto& m : moves) {
+            for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.rewinding = -1; q.melee = q.reload = 0; q.hurt_t = q.shot_t = 9; q.pitch = 0; q.low = false; q.slide = 0; q.k = {}; q.yaw = 0; q.p = g.was[k] = V3{-2.f + k * 1.25f, m.name == std::string("run") || m.name == std::string("slide") || m.name == std::string("roll") ? 0.9f : 1.4f, 12}; m.set(q); q.stride += k * 0.35f; }
+            g.state = PLAY; g.yaw = 0; g.pitch = -0.1f; g.acc = 0;
+            for (int i = 0; i < 40; i++) { animate(dt); animate_hands(dt); set_camera(dt); }
+            test_clock += dt; draw_scene(); draw_ui(dt); snap("12-" + std::to_string(at) + m.name + "-you");
+            g.state = MENU;
+            set_camera(0);
+            g.sepia = 0; g.hurt = 0; g.cam = {2.4f, 2.3f, 18.5f}; g.cam_b = M4{}; g.tany = tanf(0.4f); g.tanx = g.tany * W / H;
+            V3 c = g.cam; const float ne = 0.05f, f = 300;
+            view_proj = M4{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + ne) / (ne - f), -1, 0, 0, 2 * f * ne / (ne - f), 0}} * move(-c);
+            for (int k = 0; k < PLAYERS; k++) g.w.pl[k].yaw = k * 0.8f;
+            draw_scene(); snap("12-" + std::to_string(at++) + m.name);
+        }
+        g.state = was;
+    }
     const struct { V3 p; float yaw, pitch; } views[] = {{{-27, 1.7f, 8}, -1.0f, 0.02f}, {{28, 4, 9}, 1.1f, -0.1f}, {{0, 6, -20}, PI, -0.15f}, {{-14.7f, 6, 18}, -0.7f, -0.1f}, {{0, 4.2f, 5.5f}, 0, -0.12f}, {{-20, 1.7f, -8}, -1.6f, 0}};
     int n = 0;
     for (auto& v : views) {

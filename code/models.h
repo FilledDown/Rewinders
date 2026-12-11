@@ -142,6 +142,18 @@ inline Mesh make_station() {
     // Hanging banners in each corner's colour
     const struct { float x, z; V3 c; } flags[] = {{-24, -14, GREEN}, {-24, 2, GREEN}, {24, -14, YELLOW}, {24, 2, YELLOW}, {-12, -18, RED}, {12, -18, RED}, {-12, 10, BLUE}, {12, 10, BLUE}};
     for (auto& f : flags) { slab(m, {f.x, 9.2f, f.z}, {0.03f, 1.5f, 0.75f}, f.c, WOOD); slab(m, {f.x, 9.2f, f.z}, {0.04f, 1.1f, 0.16f}, CREAM, WOOD); slab(m, {f.x, 10.75f, f.z}, {0.06f, 0.06f, 0.9f}, BRASSY, BRASS); }
+    // Trampolines and zip lines
+    for (auto& p : arena.pads) {
+        m.add(of(ring(1.0f, 0.09f, RED, 28, 10), ENAMEL), move(p + V3{0, 0.24f, 0}) * rotX(PI / 2));
+        m.add(of(lathe({{0, 0.2f}, {0.95f, 0.22f}, {0.95f, 0.18f}, {0, 0.18f}}, 28, true, plain(INK)), IRON), move(p));
+        m.add(of(lathe({{0, 0.24f}, {0.4f, 0.235f}}, 24, true, plain(YELLOW)), ENAMEL), move(p));
+        for (int i = 0; i < 6; i++) slab(m, move(p) * rotY(TAU * i / 6) * move({0.98f, 0.12f, 0}), {0.05f, 0.12f, 0.05f}, CREAM, ENAMEL);
+    }
+    for (auto& z : arena.zips) {
+        V3 d = z.b - z.a; float l = len(d); V3 f = d * (1 / l), x = norm(cross({0, 1, 0}, f));
+        slab(m, frame(x, cross(f, x), f, (z.a + z.b) * 0.5f), {0.03f, 0.03f, l / 2}, YELLOW, GLOW);
+        for (V3 e : {z.a, z.b}) { float y = floor_under(e.x, e.z, e.y); slab(m, {e.x, (y + e.y) / 2, e.z}, {0.07f, (e.y - y) / 2, 0.07f}, YELLOW, ENAMEL); m.add(of(ball(0.14f, 1, 8, 12, true, RED), ENAMEL), move(e)); }
+    }
     // Railings along the gallery and footbridge
     for (float x = -19.5f; x < 20; x += 1) slab(m, {x, 4.96f, -16.6f}, {0.06f, 0.06f, 0.06f}, BRASSY, BRASS);
     // Goods on the workshop shelves and market counters
@@ -179,7 +191,7 @@ inline Mesh make_train() {
 }
 
 // --- fighters -------------------------------------------------------------------
-struct FighterModel { Batch body, leg, arm; };
+struct FighterModel { Batch body, thigh, shin, upper, fore; };
 inline Mesh make_body(int style) {
     using namespace paint;
     Mesh m;
@@ -212,16 +224,22 @@ inline Mesh make_body(int style) {
 }
 inline FighterModel make_fighter(int style) {
     using namespace paint;
-    static Mesh body[3], leg[3], arm[3];
-    float thin = style == 2 ? 0.8f : 1;
+    static Mesh body[3], part[3][4];
+    float t = style == 2 ? 0.8f : 1;
+    V3 trousers = style == 2 ? CREAM : PAINT_DARK;
     body[style] = make_body(style);
-    Mesh& l = leg[style];
-    l.add(of(lathe({{0, 0.03f}, {0.1f * thin, 0}, {0.085f * thin, -0.35f}, {0.075f * thin, -0.64f}, {0, -0.64f}}, 12, true, plain(style == 2 ? CREAM : PAINT_DARK)), ENAMEL), M4{});
-    slab(l, {0, -0.68f, -0.05f}, {0.085f, 0.06f, 0.16f}, INK, ENAMEL);
-    Mesh& a = arm[style];
-    a.add(of(lathe({{0, 0.07f}, {0.09f * thin, 0.02f}, {0.07f * thin, -0.3f}, {0.06f * thin, -0.5f}, {0, -0.5f}}, 12, true, plain(PAINT)), ENAMEL), M4{});
-    a.add(ball(0.085f, 1, 8, 10, true, CREAM), move({0, -0.54f, 0}));
-    return {make_batch(body[style]), make_batch(l), make_batch(a)};
+    Mesh *thigh = &part[style][0], *shin = &part[style][1], *upper = &part[style][2], *fore = &part[style][3];
+    auto limb = [&](Mesh& m, float r0, float r1, float l, V3 k) {
+        m.add(of(ball(r0 * t, 1, 8, 12, true, k), ENAMEL), M4{});
+        m.add(of(lathe({{r0 * t, 0}, {r1 * t, -l}, {0, -l}}, 12, true, plain(k)), ENAMEL), M4{});
+    };
+    limb(*thigh, 0.105f, 0.085f, 0.35f, trousers);
+    limb(*shin, 0.085f, 0.07f, 0.3f, trousers);
+    slab(*shin, V3{0, -0.335f, -0.05f}, {0.085f, 0.055f, 0.16f}, INK, ENAMEL);
+    limb(*upper, 0.095f, 0.075f, 0.26f, PAINT);
+    limb(*fore, 0.075f, 0.06f, 0.22f, PAINT);
+    fore->add(of(ball(0.088f, 1, 8, 10, true, CREAM), ENAMEL), move({0, -0.27f, 0}));
+    return {make_batch(body[style]), make_batch(*thigh), make_batch(*shin), make_batch(*upper), make_batch(*fore)};
 }
 inline Mesh make_key() {
     using namespace paint;
@@ -267,7 +285,7 @@ inline Mesh make_gun(int w) {
     } else if (w == WINDER) {
         bar({0, 0.025f, -0.08f}, {0.022f, 0.032f, 0.13f}, CREAM, ENAMEL);
         pipe(0, 0.035f, 0.014f, -0.28f, -0.2f, steel, IRON);
-        m.add(of(make_key(), BRASS), move({0, 0.03f, 0.05f}) * scale({0.28f, 0.28f, 0.28f}));
+        m.add(of(make_key(), BRASS), move({0, 0.03f, 0.05f}) * scale({0.15f, 0.15f, 0.15f}));
     } else {
         bar({0, 0.02f, -0.22f}, {0.02f, 0.02f, 0.24f}, steel, IRON);
         m.add(of(tube(0.03f, 0.03f, 0.2f, 12, true, plain(RED)), ENAMEL), move({0, 0.12f, -0.45f}));

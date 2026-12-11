@@ -30,8 +30,8 @@ inline const char* SKY_FS = R"(
 in vec3 vd; out vec4 o;
 void main(){
     vec3 d = normalize(vd); vec3 e = normalize(vec3(d.x,max(d.y,0.0),d.z)); vec3 c = skyBase(e);
-    float cl = fbm(vec3(d.xz/(max(d.y,0.0)+0.25)*1.4+vec2(TIME*0.008,0.0), 2.0));
-    c = mix(c, vec3(1.0,0.95,0.86)*1.05, smoothstep(0.48,0.78,cl)*smoothstep(0.0,0.25,d.y)*0.8);
+    float cl = fbm(vec3(d.xz/(max(d.y,0.0)+0.22)*1.15+vec2(TIME*0.012,0.0), 2.0));
+    c = mix(c, vec3(1.0,0.97,0.92)*1.25, smoothstep(0.44,0.62,cl)*smoothstep(0.0,0.2,d.y)*0.92);
     float a = sunAngle(d);
     c += uSun.rgb*exp(-max(a-0.05,0.0)*9.0)*0.6;
     c = mix(c, uSun.rgb*5.0, 1.0-smoothstep(0.05,0.055,a));
@@ -171,7 +171,8 @@ void main(){
     c *= 1.0-r*(0.35+uA.z*0.5);
     c *= 1.0-clamp(uA.w*smoothstep(0.12,0.5,r),0.0,0.7);
     c = mix(c, vec3(0.75,0.05,0.02), clamp(uA.y*smoothstep(0.1,0.5,r),0.0,0.75));
-    c *= 0.68; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
+    float lum = dot(c,vec3(0.3,0.55,0.15)); c = max(mix(vec3(lum), c, 1.28-uA.z*0.28), 0.0);
+    c *= 0.66; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     c = pow(c,vec3(1.0/2.2));
     o = vec4(c+(h31(vec3(gl_FragCoord.xy,fract(TIME)))-0.5)/160.0,1);
 })";
@@ -180,5 +181,12 @@ inline const char* UI_VS = R"(
 layout(location=0) in vec2 p; layout(location=1) in vec2 t; layout(location=2) in vec4 c;
 uniform vec4 uA; out vec2 uv; out vec4 vc; void main(){ uv=t; vc=c; gl_Position = vec4(p.x/uA.x*2.0-1.0, 1.0-p.y/uA.y*2.0,0,1); })";
 inline const char* UI_FS = R"(
-in vec2 uv; in vec4 vc; out vec4 o; uniform sampler2D uT;
-void main(){ o = vec4(vc.rgb, vc.a*(uv.x<0.0?1.0:texture(uT,uv).r)); })";
+in vec2 uv; in vec4 vc; out vec4 o; uniform sampler2D uT, uBloom;
+void main(){
+    if(uv.x>=2.0){ // a 3D picture, with a thick ink outline like a sticker
+        vec2 q = uv-vec2(2,0); vec4 t = texture(uBloom,q); float n = t.a;
+        for(int i=0;i<12;i++){ float a = float(i)*0.5236; n = max(n, texture(uBloom,q+vec2(cos(a),sin(a)*2.0)*0.0028).a); }
+        vec3 c = t.rgb*0.95; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0); c = pow(c,vec3(1.0/2.2));
+        o = vec4(mix(vec3(0.07,0.06,0.055),c,clamp(t.a,0.0,1.0)), clamp(n,0.0,1.0)*vc.a); return;
+    }
+    o = vec4(vc.rgb, vc.a*(uv.x<0.0?1.0:texture(uT,uv).r)); })";

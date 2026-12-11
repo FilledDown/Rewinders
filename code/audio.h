@@ -3,9 +3,9 @@
 #include "core.h"
 
 namespace audio {
-constexpr int SR = 44100, LOOPS = 4;
+constexpr int SR = 44100, LOOPS = 5;
 struct Sound { std::vector<float> l, r; };
-enum Id { ROOM, MUSIC, RUSH, TRAIN, /* the rest play once */ TICK, RATCHET_, LONGHAND_, KNOCKER_, SPRING_, WINDER_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, RELOAD, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
+enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, RATCHET_, LONGHAND_, KNOCKER_, SPRING_, WINDER_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, RELOAD, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
 inline Sound bank[COUNT];
 inline std::atomic<bool> ready{false}, quit{false};
 inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
@@ -131,6 +131,9 @@ inline void make_all() {
     blank(bank[ROOM], 7);
     hiss(bank[ROOM], [](float t) { return 220 + 60 * sinf(t * TAU / 3); }, 0.6f, [](float) { return 1.f; });
     seam(bank[ROOM], 1); level(bank[ROOM], 0.4f);
+    blank(bank[AIR], 5);
+    hiss(bank[AIR], [](float t) { return 700 + 250 * sinf(t * TAU / 2); }, 0.7f, [](float) { return 1.f; });
+    seam(bank[AIR], 1); level(bank[AIR], 0.5f);
     blank(bank[TRAIN], 2);
     hiss(bank[TRAIN], [](float) { return 160.f; }, 0.3f, [](float) { return 1.2f; });
     for (int i = 0; i < 4; i++) for (float d : {0.f, 0.11f}) stamp(bank[TRAIN], i * 0.5f + d, 0.2f, 0, 1.6f, [](float t) { return (sine(95 * t) + rnd() * 0.5f) * expf(-t * 22); });

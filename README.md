@@ -12,9 +12,11 @@ Build it (below), then run `Rewinders.exe`.
 
 | Key | Does |
 |---|---|
-| W A S D | Run |
-| Space | Jump |
-| Shift | Slide. Jump out of a slide to keep the speed. |
+| W A S D | Run. Speed builds the longer you keep it. |
+| Space | Jump. By a wall, kick off it. Hold it near a wire to ride the wire. |
+| Shift | Slide. Press it just before a big landing to roll and keep your speed. |
+| Run at something | Vault it, or climb it if you jump first |
+| Jump beside a wall | Run along it |
 | Left mouse | Shoot |
 | Right mouse | Aim |
 | Q | Rewind |
@@ -35,7 +37,9 @@ You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is
 | File | What it holds |
 |---|---|
 | `code/sim.h` | All the rules: arena, movement, weapons, clocks, rewind, bots. It has no graphics, so a server could run it. |
-| `code/main.cpp` | Input, camera, drawing, menus |
+| `code/main.cpp` | Input, drawing the world, sound cues |
+| `code/anim.h` | Fighter poses, your hands, the camera |
+| `code/screens.h` | The HUD and menus |
 | `code/models.h` | The station, train, fighters and weapons, built from triangles |
 | `code/shaders.h` | Lighting and effects |
 | `code/audio.h` | Every sound, made from scratch at startup |
