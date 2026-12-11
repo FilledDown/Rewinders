@@ -2,6 +2,7 @@
 // This file is the player's side: input, camera, pictures, sound and menus. The rules are in sim.h.
 #include "engine.h"
 #include "models.h"
+#include "rig.h"
 #include "net.h"
 #include <map>
 
@@ -32,7 +33,7 @@ static struct Game {
     float yaw = 0, pitch = 0, acc = 0, time = 0, state_t = 0;
     int count = 4, look = 0; // look: whoever you last hit
     struct { bool fire, jump, slide, rewind, kick, block; } latch{};
-    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0, rush = 0;
+    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0, rush = 0, frame_dt = 0;
     float dial = LIFE, hitmark = 0, hurt = 0, shake = 0, kill_t = 0, blur = 0, sepia = 0, flash_t = 0;
     bool head_hit = false;
     std::string kill_a, kill_b;
@@ -278,7 +279,7 @@ static void tick() {
 }
 static void update(float real) {
     World& w = g.w;
-    g.time += real; g.state_t += real;
+    g.time += real; g.state_t += real; g.frame_dt = real;
     if (online == GUEST && g.state == MENU) { // waiting to be let in
         guest.knock(now()); guest.receive(w, now());
         w.events.clear();
@@ -359,7 +360,7 @@ static void update(float real) {
 
 // --- drawing ------------------------------------------------------------------------
 struct FrameData { M4 vp, lvp; float v[12][4]; };
-struct Model3 { Batch station, train, key, coil, cube, gloves[4]; FighterModel fighter[6]; };
+struct Model3 { Batch station, train, coil, cube; };
 static Model3 models;
 static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
@@ -386,10 +387,11 @@ template <class F> static void moving_things(bool include_me, F f) {
     for (auto& c : g.chunks) {
         float k = std::min(1.f, c.t * 2);
         M4 m = move(c.p) * rotY(c.a * 0.7f) * rotX(c.a);
-        c.key ? f(models.key, m * scale({k, k, k}), Look{}) : f(models.cube, m * scale(V3{1, 0.6f, 0.8f} * (c.size * k)), Look{c.c});
+        c.key ? f(toys_.key, m * scale({k, k, k}), Look{}) : f(models.cube, m * scale(V3{1, 0.6f, 0.8f} * (c.size * k)), Look{c.c});
     }
     for (auto& q : g.corpses) {
-        Figure fig; fig.now.v[LA] = 2.2f; fig.now.v[RA] = 2.6f; fig.now.v[LO] = fig.now.v[RO] = 1.1f; fig.now.v[LH] = 0.9f; fig.now.v[RH] = -0.7f; fig.now.v[LK] = fig.now.v[RK] = 0.8f;
+        static Figure fig;
+        fig.rig = sample(clip("fall"), g.time * 2.2f + q.yaw);
         Look l{q.paint, q.paint, 0.12f, clampf(q.t * 3 - 0.8f, 0, 0.5f)};
         draw_figure(q.style, move(q.p) * rotY(q.yaw) * move({0, 0.9f, 0}) * rotX(q.spin) * move({0, -0.9f, 0}), fig, q.glove, q.key, l, l, false, f);
     }
@@ -460,9 +462,7 @@ static void draw_icons() {
     M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
     Look l{PAINTS[save.paint]}; l.hands = 1;
-    static Player still;
-    still.ground = true; still.since = 0.2f;
-    static Figure fig; fig.now = pose_for(still, 0);
+    static Figure fig; fig.rig = sample(clip("idle"), g.time);
     for (int t = 0; t < 8; t++) {
         bool gun = t < 4;
         V3 cam = gun ? V3{0, 0.1f, 1.75f} : V3{0, 1.06f, 3.5f};
@@ -470,7 +470,7 @@ static void draw_icons() {
         M4 proj{{1 / T, 0, 0, 0, 0, 1 / T, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
         glViewport(t % 4 * 512, t / 4 * 512, 512, 512);
         upload_frame(proj * move(-cam), lit, cam, M4{}, T, T);
-        if (gun) show(models.gloves[t], rotX(0.35f) * rotY(g.time * 1.1f + t) * rotZ(PI - 0.25f) * scale({1.55f, 1.55f, 1.55f}) * move({0, 0.17f, 0}), l);
+        if (gun) show(toys_.glove[t], rotX(0.35f) * rotY(g.time * 1.1f + t) * rotZ(PI - 0.25f) * scale({1.55f, 1.55f, 1.55f}) * move({0, 0.17f, 0}), l);
         else draw_figure(t < 7 ? t - 4 : save.style, rotY(t < 7 ? PI + 0.45f + 0.25f * sinf(g.time * 1.3f + t) : g.time * 0.9f), fig, save.glove, g.time * 4, l, l, false, show);
     }
     glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST);
@@ -575,11 +575,10 @@ static void setup_graphics() {
     stream(vao_fx, vbo_fx, sizeof(FxVtx), {3, 4, 2});
     stream(vao_ui, vbo_ui, sizeof(UiVtx), {2, 2, 4});
     make_fonts();
-    Mesh train = make_train(), key = make_key(), coil = make_coil(), cube;
+    load_toys();
+    Mesh train = make_train(), coil = make_coil(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
-    models.train = make_batch(train); models.key = make_batch(key); models.coil = make_batch(coil); models.cube = make_batch(cube);
-    for (int i = 0; i < 4; i++) { Mesh m = make_glove(i); models.gloves[i] = make_batch(m); }
-    for (int i = 0; i < 6; i++) models.fighter[i] = make_fighter(i);
+    models.train = make_batch(train); models.coil = make_batch(coil); models.cube = make_batch(cube);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW, SHADOW, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);

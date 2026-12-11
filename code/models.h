@@ -3,7 +3,7 @@
 #include "mesh.h"
 #include "sim.h"
 
-inline const V3 PAINT{2, 1, 0}, PAINT_DARK{2, 0.55f, 0}; // red above 1.5 means "the player's own colour"
+inline const V3 PAINT{2, 1, 0}; // red above 1.5 means "the player's own colour"
 
 inline void quad(Mesh& m, V3 a, V3 b, V3 c, V3 d, V3 k) { m.tri(a, b, c, k); m.tri(a, c, d, k); }
 template <class T> requires std::is_same_v<T, M4> // so that {x, y, z} can only mean the other one
@@ -218,114 +218,7 @@ inline Mesh make_train() {
     return m;
 }
 
-// --- fighters -------------------------------------------------------------------
-struct FighterModel { Batch body, thigh, shin, upper, fore; };
-inline Mesh make_body(int style) {
-    using namespace paint;
-    Mesh m;
-    auto spin = [&](const std::vector<P2>& o, V3 k, int mat = ENAMEL) { m.add(of(lathe(o, 20, true, plain(k)), mat), M4{}); };
-    auto blob = [&](V3 p, float r, V3 k) { m.add(of(ball(r, 1, 10, 14, true, k), ENAMEL), move(p)); };
-    if (style == 0) { // Conductor: tall coat, peaked cap, moustache
-        spin({{0, 1.47f}, {0.14f, 1.46f}, {0.28f, 1.38f}, {0.26f, 1.05f}, {0.29f, 0.85f}, {0.36f, 0.66f}, {0, 0.68f}}, PAINT);
-        m.add(of(ring(0.27f, 0.03f, BRASSY), BRASS), move({0, 0.98f, 0}) * rotX(PI / 2));
-        for (float y : {1.1f, 1.2f, 1.3f}) blob({0, y, -0.27f}, 0.03f, BRASSY);
-        spin({{0, 1.9f}, {0.25f, 1.88f}, {0.21f, 1.74f}, {0, 1.74f}}, PAINT_DARK);
-        spin({{0.215f, 1.8f}, {0.22f, 1.74f}}, BRASSY, BRASS);
-        slab(m, move({0, 1.74f, -0.22f}) * rotX(-0.2f), {0.15f, 0.015f, 0.1f}, INK, ENAMEL);
-        for (float s : {-1.f, 1.f}) slab(m, move({s * 0.06f, 1.555f, -0.2f}) * rotZ(s * -0.35f), {0.065f, 0.02f, 0.02f}, INK, ENAMEL);
-    } else if (style == 1) { // Drummer: round as a drum, tall fur hat
-        m.add(of(ball(0.39f, 1.02f, 14, 20, true, PAINT), ENAMEL), move({0, 1.05f, 0}));
-        for (float y : {0.85f, 1.25f}) m.add(ring(0.35f, 0.03f, BRASSY), move({0, y, 0}) * rotX(PI / 2));
-        for (int i = 0; i < 8; i++) { float a = TAU * i / 8; slab(m, rotY(a) * move({0, 1.05f, -0.385f}) * rotZ(i % 2 ? 0.5f : -0.5f), {0.02f, 0.2f, 0.01f}, CREAM, ENAMEL); }
-        spin({{0, 2.0f}, {0.15f, 1.98f}, {0.22f, 1.88f}, {0.2f, 1.7f}, {0, 1.7f}}, INK, WOOD);
-    } else if (style == 3) { // Knight: breastplate, closed helmet, plume
-        spin({{0, 1.46f}, {0.16f, 1.45f}, {0.33f, 1.36f}, {0.31f, 1.15f}, {0.2f, 0.95f}, {0.3f, 0.7f}, {0, 0.7f}}, PAINT);
-        spin({{0.34f, 1.4f}, {0.36f, 1.34f}}, BRASSY, BRASS);
-        spin({{0, 1.9f}, {0.14f, 1.87f}, {0.23f, 1.74f}, {0.24f, 1.5f}, {0.2f, 1.44f}, {0, 1.44f}}, hex(0x9AA2AA), BRASS);
-        slab(m, V3{0, 1.66f, -0.22f}, {0.14f, 0.018f, 0.03f}, INK, ENAMEL);
-        for (int i = 0; i < 4; i++) slab(m, V3{-0.06f + i * 0.04f, 1.55f, -0.235f}, {0.008f, 0.05f, 0.01f}, INK, ENAMEL);
-        for (int i = 0; i < 5; i++) blob({0, 1.93f + 0.03f * sinf(i * 0.7f), -0.1f + i * 0.08f}, 0.07f, PAINT);
-    } else if (style == 4) { // Robot: all boxes and dials
-        slab(m, V3{0, 1.1f, 0}, {0.29f, 0.36f, 0.2f}, PAINT, ENAMEL);
-        slab(m, V3{0, 1.15f, -0.205f}, {0.2f, 0.2f, 0.012f}, hex(0x9AA2AA), BRASS);
-        m.add(of(rod(0.1f, 0, 0.03f, CREAM, ENAMEL), ENAMEL), move({0, 1.2f, -0.24f})); slab(m, V3{0.02f, 1.22f, -0.25f}, {0.008f, 0.05f, 0.005f}, RED, GLOW);
-        for (int i = 0; i < 3; i++) blob({-0.12f + i * 0.12f, 1.02f, -0.22f}, 0.028f, i == 1 ? YELLOW : RED);
-        slab(m, V3{0, 1.64f, 0}, {0.21f, 0.17f, 0.18f}, PAINT_DARK, ENAMEL);
-        for (float s : {-1.f, 1.f}) { m.add(of(rod(0.06f, 0, 0.05f, {1, 0.8f, 0.4f}, GLOW), GLOW), move({s * 0.09f, 1.68f, -0.22f})); blob({s * 0.23f, 1.64f, 0}, 0.06f, BRASSY); }
-        slab(m, V3{0, 1.55f, -0.185f}, {0.11f, 0.02f, 0.01f}, INK, IRON);
-        slab(m, V3{0, 1.88f, 0}, {0.012f, 0.1f, 0.012f}, BRASSY, BRASS); blob({0, 2.0f, 0}, 0.045f, RED);
-    } else if (style == 5) { // Diver: a big brass helmet with windows
-        m.add(of(ball(0.33f, 1.1f, 14, 20, true, PAINT), ENAMEL), move({0, 1.05f, 0}));
-        spin({{0.2f, 1.42f}, {0.32f, 1.38f}, {0.32f, 1.3f}}, BRASSY, BRASS);
-        m.add(of(ball(0.28f, 1, 14, 20, true, BRASSY), BRASS), move({0, 1.64f, 0}));
-        for (float a : {0.f, 1.4f, -1.4f}) { m.add(ring(0.14f, 0.03f, BRASSY), rotY(a) * move({0, 1.65f, -0.24f})); m.add(of(rod(0.13f, -0.02f, 0, hex(0x9AD8E8), ENAMEL), ENAMEL), rotY(a) * move({0, 1.65f, -0.255f})); }
-        slab(m, V3{0, 0.95f, -0.32f}, {0.14f, 0.03f, 0.03f}, OAK, WOOD);
-    } else { // Acrobat: thin, ruffed, pointed hat
-        spin({{0, 1.44f}, {0.12f, 1.43f}, {0.19f, 1.34f}, {0.12f, 1.08f}, {0.16f, 0.86f}, {0.2f, 0.72f}, {0, 0.72f}}, PAINT);
-        spin({{0, 1.5f}, {0.27f, 1.47f}, {0.27f, 1.43f}, {0, 1.42f}}, CREAM);
-        for (float y : {1.15f, 1.28f}) blob({0, y, -0.17f}, 0.04f, CREAM);
-        spin({{0, 2.06f}, {0.17f, 1.73f}, {0, 1.73f}}, PAINT_DARK);
-        blob({0, 2.06f, 0}, 0.05f, CREAM);
-    }
-    if (style < 3) blob({0, 1.61f, 0}, 0.2f, mix(CREAM, {1, 0.7f, 0.55f}, 0.35f));
-    if (style < 3) for (float s : {-1.f, 1.f}) { blob({s * 0.075f, 1.65f, -0.175f}, 0.035f, INK); blob({s * 0.12f, 1.585f, -0.135f}, 0.04f, mix(CREAM, RED, 0.6f)); }
-    slab(m, {0, 1.15f, 0.3f}, {0.09f, 0.09f, 0.04f}, BRASSY, BRASS);
-    return m;
-}
-inline FighterModel make_fighter(int style) {
-    using namespace paint;
-    static Mesh body[6], part[6][4];
-    float t = style == 2 ? 0.8f : 1;
-    V3 trousers = style == 2 ? CREAM : PAINT_DARK;
-    body[style] = make_body(style);
-    Mesh *thigh = &part[style][0], *shin = &part[style][1], *upper = &part[style][2], *fore = &part[style][3];
-    auto limb = [&](Mesh& m, float r0, float r1, float l, V3 k) {
-        m.add(of(ball(r0 * t, 1, 8, 12, true, k), ENAMEL), M4{});
-        m.add(of(lathe({{r0 * t, 0}, {r1 * t, -l}, {0, -l}}, 12, true, plain(k)), ENAMEL), M4{});
-    };
-    limb(*thigh, 0.105f, 0.085f, 0.35f, trousers);
-    limb(*shin, 0.085f, 0.07f, 0.3f, trousers);
-    slab(*shin, V3{0, -0.335f, -0.05f}, {0.085f, 0.055f, 0.16f}, INK, ENAMEL);
-    limb(*upper, 0.095f, 0.075f, 0.26f, PAINT);
-    limb(*fore, 0.075f, 0.06f, 0.22f, PAINT);
-    fore->add(of(ball(0.088f, 1, 8, 10, true, CREAM), ENAMEL), move({0, -0.27f, 0}));
-    return {make_batch(body[style]), make_batch(*thigh), make_batch(*shin), make_batch(*upper), make_batch(*fore)};
-}
-inline Mesh make_key() {
-    using namespace paint;
-    Mesh m = rod(0.045f, -0.04f, 0.24f, BRASSY, BRASS);
-    for (float s : {-1.f, 1.f}) m.add(ring(0.13f, 0.04f, BRASSY), move({s * 0.16f, 0, 0.3f}));
-    slab(m, {0, 0, 0.3f}, {0.06f, 0.05f, 0.04f}, BRASSY, BRASS);
-    return m;
-}
-
-// --- gloves: worn at the end of an arm, pointing down -Y --------------------------
-inline Mesh make_glove(int w) {
-    using namespace paint;
-    Mesh m;
-    auto blob = [&](V3 p, float r, V3 k, float squash = 1) { m.add(of(ball(r, squash, 12, 16, true, k), ENAMEL), move(p)); };
-    auto pipe = [&](V3 p, float r0, float r1, float l, V3 k, int mat) { m.add(of(tube(r0, r1, l, 18, true, plain(k)), mat), move(p)); };
-    if (w == 0) { // a boxing glove
-        pipe({0, -0.05f, 0}, 0.1f, 0.115f, 0.1f, CREAM, ENAMEL);
-        blob({0, -0.2f, 0}, 0.165f, RED, 1.05f);
-        blob({0, -0.16f, -0.13f}, 0.075f, RED, 1.3f);
-    } else if (w == 1) { // a cymbal
-        blob({0, -0.03f, 0}, 0.075f, RED);
-        m.add(of(lathe({{0, -0.04f}, {0.08f, -0.06f}, {0.27f, -0.13f}, {0.27f, -0.15f}, {0.1f, -0.1f}, {0, -0.12f}}, 28, true, plain(BRASSY)), BRASS), M4{});
-        m.add(ring(0.265f, 0.014f, BRASSY, 28, 6), move({0, -0.14f, 0}) * rotX(PI / 2));
-    } else if (w == 2) { // a mallet
-        pipe({0, -0.1f, 0}, 0.04f, 0.04f, 0.22f, OAK, WOOD);
-        m.add(rod(0.15f, -0.2f, 0.2f, OAK, WOOD), move({0, -0.28f, 0}));
-        for (float z : {-0.215f, 0.165f}) m.add(rod(0.162f, z, z + 0.05f, RED, ENAMEL), move({0, -0.28f, 0}));
-    } else { // pincers
-        blob({0, -0.05f, 0}, 0.1f, GREEN);
-        for (float s : {-1.f, 1.f}) {
-            slab(m, move({s * 0.095f, -0.15f, 0}) * rotZ(s * -0.45f), {0.03f, 0.1f, 0.05f}, BRASSY, BRASS);
-            slab(m, move({s * 0.085f, -0.31f, 0}) * rotZ(s * 0.4f), {0.026f, 0.1f, 0.045f}, BRASSY, BRASS);
-        }
-    }
-    return m;
-}
+// --- the spring between a glove and a hand ----------------------------------------
 inline Mesh make_coil() { // one unit long, so it can be stretched
     Mesh m;
     for (int i = 0; i < 9; i++) m.add(ring(0.065f, 0.016f, paint::BRASSY, 16, 6), move({0, -(i + 0.5f) / 9, 0}) * rotX(PI / 2));

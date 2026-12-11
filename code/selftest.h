@@ -355,6 +355,23 @@ static int self_test() {
     snap("09-pause");
     g.state = PLAY;
     // Beauty shots, from fixed spots around the station
+    { // how far any joint turns in one frame, over twenty seconds of bots fighting
+        std::vector<float> turns_;
+        Rig old[PLAYERS]; bool had[PLAYERS] = {};
+        for (int i = 0; i < 1200 && g.state == PLAY; i++) {
+            frame_();
+            for (int k = 0; k < PLAYERS; k++) {
+                const Player& p = g.w.pl[k];
+                if (!p.alive || p.age < 0.5f) { had[k] = false; continue; }
+                for (int b = 0; b < BONES && had[k]; b++) { Quat d = figures[k].rig.q[b] * conj(old[k].q[b]); turns_.push_back(2 * acosf(clampf(fabsf(d.w), 0, 1)) * 180 / PI); }
+                old[k] = figures[k].rig; had[k] = true;
+            }
+        }
+        std::sort(turns_.begin(), turns_.end());
+        float usual = turns_.empty() ? 0 : turns_[turns_.size() / 2], fast = turns_.empty() ? 0 : turns_[size_t(turns_.size() * 0.999)], worst = turns_.empty() ? 0 : turns_.back();
+        fprintf(log, "      joints turn %.1f degrees a frame, 999 in 1000 under %.0f, worst %.0f\n", usual, fast, worst);
+        check(turns_.size() > 10000 && fast < 45 && worst < 110, "animations never snap");
+    }
     // Trails: wait for someone to get going, then look at them from the side
     {
         State was = g.state;
@@ -443,6 +460,15 @@ static int self_test() {
         for (int i = 0; i < 500 && g.state == PLAY; i++) { frame_(); if (i % 160 == 150) snap("14-map" + std::to_string(map) + "-play" + std::to_string(i / 160)); }
         save.map = 0; load_map(0); begin(); g.w.countdown = 0;
         for (int i = 0; i < 60; i++) frame_();
+    }
+    if (g.state == PLAY) { // all six, close up
+        g.state = MENU; set_camera(0); g.state = PLAY;
+        for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q = Player{}; q.alive = q.ground = true; q.style = k % 6; q.colour = k; q.hurt_t = 9; q.glove = k % 4; q.yaw = PI + (k - 2.5f) * 0.12f; q.p = g.was[k] = k < 6 ? V3{(k - 2.5f) * 0.95f, 2.4f, 4} : V3{20, 0, -9}; }
+        for (int i = 0; i < 30; i++) animate(dt);
+        g.cam = {0, 3.7f, 8.4f}; g.cam_b = euler(-0.04f, 0, 0); g.tany = tanf(0.26f); g.tanx = g.tany * W / H;
+        V3 c = g.cam, r = col(g.cam_b, 0), u = col(g.cam_b, 1), z = col(g.cam_b, 2); const float ne = 0.05f, f = 300;
+        view_proj = M4{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + ne) / (ne - f), -1, 0, 0, 2 * f * ne / (ne - f), 0}} * M4{{r.x, u.x, z.x, 0, r.y, u.y, z.y, 0, r.z, u.z, z.z, 0, -dot(r, c), -dot(u, c), -dot(z, c), 1}};
+        g.state = MENU; g.sepia = 0; draw_scene(); snap("16-closeup"); g.state = PLAY;
     }
     if (g.state == PLAY) { g.w.over = true; g.w.winner = ME; g.w.say(E_OVER, ME); react(g.w.events.back()); g.w.events.clear(); }
     for (int i = 0; i < 150; i++) frame_();
