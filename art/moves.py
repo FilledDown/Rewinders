@@ -8,7 +8,7 @@ def mix(*ps):
     o = {}
     for p in ps: o.update(p)
     return o
-FISTS = dict(armL=(38, -14, -8), foreL=(88, 0, 0), armR=(34, 14, 8), foreR=(92, 0, 0))
+FISTS = dict(armL=(16, -16, -14), foreL=(84, 0, 0), armR=(12, 16, 14), foreR=(88, 0, 0))
 STAND = mix(FISTS, dict(loc=(0, -.045, 0), hips=(0, -14, 0), chest=(-5, 8, 0), head=(3, 6, 0), thighL=(16, 0, -7), shinL=(-22, 0, 0), footL=(8, 0, 5), thighR=(-8, 0, 8), shinR=(-16, 0, 0), footR=(22, 0, -6)))
 def stand(**k): return mix(STAND, k)
 
@@ -43,7 +43,7 @@ def jab(side):
         ks = [(0, back), (.09, out), (.15, out), (.36, STAND)]
     return ks
 CLIPS = {  # name: (seconds, does it loop, keys)
-    "idle": (2.4, True, [(0, STAND), (1.2, stand(loc=(0, -.075, 0), chest=(-8, 8, 0), head=(6, 6, 0), armL=(42, -14, -8), armR=(39, 14, 8))), (2.4, STAND)]),
+    "idle": (2.4, True, [(0, STAND), (1.2, stand(loc=(0, -.075, 0), chest=(-8, 8, 0), head=(6, 6, 0), armL=(20, -16, -14), armR=(17, 16, 14))), (2.4, STAND)]),
     "walk": (1, True, WALK), "run": (1, True, RUN),
     "jump": (.5, False, [(0, dict(loc=(0, -.16, 0), chest=(-24, 0, 0), thighL=(48, 0, -5), shinL=(-74, 0, 0), thighR=(44, 0, 5), shinR=(-70, 0, 0), armL=(-40, 0, -20), armR=(-40, 0, 20), foreL=(30, 0, 0), foreR=(30, 0, 0))),
         (.12, dict(loc=(0, .08, 0), chest=(4, 0, 0), head=(12, 0, 0), thighR=(72, 0, 4), shinR=(-92, 0, 0), thighL=(-14, 0, -4), shinL=(-12, 0, 0), footL=(-46, 0, 0), armL=(120, 0, -40), armR=(96, 0, 50), foreL=(30, 0, 0), foreR=(40, 0, 0))),

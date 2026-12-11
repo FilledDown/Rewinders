@@ -36,6 +36,10 @@ You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is
 
 `Rewinders.exe --test <folder>` checks the rules, lets bots play a match, and saves a log and pictures in that folder.
 
+## Change the toys and animations
+
+They are made in Blender. `art/toys.py` shapes the fighters and gloves, and `art/moves.py` holds the animations. Run `blender --background --python art/build.py`, then build the game. To only look, open `art/rewinders.blend` and pick an action.
+
 ## Where things are
 
 | File | What it holds |
@@ -49,7 +53,9 @@ You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is
 | `code/hud.h`, `screens.h` | The HUD, and the menus |
 | `code/maps.h` | The two maps |
 | `code/net.h` | Online play |
-| `code/models.h` | The station, train, fighters and gloves, built from triangles |
+| `art/` | The Blender toys and animations |
+| `code/rig.h`, `anim.h` | Playing and blending those animations |
+| `code/models.h` | The station and train, built from triangles |
 | `code/shaders.h` | Lighting and effects |
 | `code/audio.h` | Every sound, made from scratch at startup |
 | `PLAN.md` | What is done and what is next |

@@ -216,6 +216,26 @@ template <class F> static void hands(F f) {
     }
 }
 
+// --- your fighter on show in the menus --------------------------------------------------
+static struct Stage { V3 at; Figure fig; Melt melt; const Clip* clip = nullptr; float t = 0, turn = 0, side = 0, dist = 4.6f; } stage;
+static void animate_stage(float dt) {
+    Stage& s = stage;
+    if (g.state != MENU && g.state != OVER) { s.dist = 5.6f; return; }
+    s.at = arena.drop ? V3{-5, 5, 0.6f} : V3{0.6f, 0.9f, 12.4f}; // where the light is good
+    g.show_off += dt; s.t += dt;
+    const bool style = g.page == "Style", gloves = g.page == "Loadout", play = g.page == "Play" || g.page.empty();
+    static const char* SHOW[4] = {"jabR", "hook", "smash", "jabL"};
+    const Clip* want = g.state == OVER ? &clip("dance") : gloves && g.show_off < 0.55f ? &clip(SHOW[save.glove]) : style && g.show_off < 1 ? &clip("dance") : &clip("idle");
+    if (want != s.clip) { s.clip = want; s.t = 0; Rig first = sample(*want, 0); s.melt.start(first, 0.25f); }
+    Rig pose = sample(*s.clip, s.t);
+    s.melt.go(pose, dt);
+    s.fig.rig = pose;
+    float turn_ = g.state == OVER ? 0 : style ? 0.35f + 0.5f * sinf(g.time * 0.45f) : gloves ? 0.3f : 0.2f;
+    s.turn = lerpf(s.turn, turn_, ease(4, dt));
+    s.side = lerpf(s.side, g.state == OVER || play || style || gloves ? 0.f : -1.15f, ease(5, dt));
+    s.dist = lerpf(s.dist, g.state == OVER ? 4.4f : style || gloves ? 3.7f : 4.4f, ease(4.5f, dt));
+}
+
 // --- the camera ---------------------------------------------------------------------
 static void set_camera(float dt) {
     World& w = g.w;
@@ -254,10 +274,10 @@ static void set_camera(float dt) {
             pitch = lerpf(pitch, -0.35f, clampf(me.dead_t * 2, 0, 1));
             g.lean = g.lean_v = g.dip = g.dip_v = 0;
         }
-    } else { // the menu drifts round the station
-        float a = sinf(g.time * 0.12f);
-        c = {-14.4f + a, 6.5f, 17.6f};
-        yaw = -0.62f + a * 0.1f; pitch = -0.1f; roll = sinf(g.time * 0.2f) * 0.02f; want = 1.1f;
+    } else { // the menu: your fighter on show, with a camera that glides between pages
+        const float way = arena.drop ? -1.f : 1.f; // on the rooftops the sun is behind you, so look the other way
+        c = stage.at + V3{stage.side * way, 1.5f + 0.03f * sinf(g.time * 0.5f), stage.dist * way};
+        yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = -0.125f; want = 0.62f;
     }
     g.fov = playing() ? lerpf(g.fov, want, ease(9, dt)) : want;
     g.tany = tanf(g.fov / 2); g.tanx = g.tany * W / H;

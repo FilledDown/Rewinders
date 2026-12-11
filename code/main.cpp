@@ -22,6 +22,7 @@ static const float SKILL[3] = {0.12f, 0.45f, 0.85f};
 static int ME = 0; // which of the eight is you
 static void animate(float dt);
 static void animate_hands(float dt);
+static void animate_stage(float dt);
 static void squish(int i, float push);
 
 static struct Game {
@@ -33,7 +34,8 @@ static struct Game {
     float yaw = 0, pitch = 0, acc = 0, time = 0, state_t = 0;
     int count = 4, look = 0; // look: whoever you last hit
     struct { bool fire, jump, slide, rewind, kick, block; } latch{};
-    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0, rush = 0, frame_dt = 0;
+    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0, rush = 0, frame_dt = 0, show_off = 9; // show_off: since you last changed your look
+    std::string page; // which menu page is open
     float dial = LIFE, hitmark = 0, hurt = 0, shake = 0, kill_t = 0, blur = 0, sepia = 0, flash_t = 0;
     bool head_hit = false;
     std::string kill_a, kill_b;
@@ -310,6 +312,7 @@ static void update(float real) {
     fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5); fade(g.rush, 4);
     g.step_off *= 1 - ease(14, dt);
     if (dt > 0) { animate(dt); animate_hands(dt); }
+    animate_stage(real);
     const Player& me = w.pl[ME];
     float goal = me.alive ? me.clock : 0;
     g.dial = goal > g.dial + 0.5f ? lerpf(g.dial, goal, ease(11, dt)) : goal;
@@ -377,13 +380,13 @@ static void put(const Prog& p, const Batch& b, const M4& m, const Look& l) {
 #include "anim.h"
 template <class F> static void moving_things(bool include_me, F f) {
     World& w = g.w;
-    for (int i = 0; i < PLAYERS; i++) if (w.pl[i].alive && (i != ME || include_me)) {
+    for (int i = 0; i < PLAYERS; i++) if (w.pl[i].alive && (i != ME || include_me) && !((g.state == MENU || g.state == OVER) && len(w.pl[i].p - stage.at - V3{0, 0, arena.drop ? -1.5f : 1.5f}) < 3.4f)) {
         Look l{tint(i), tint(i), 0.12f}; // a little glow, so nobody hides in the shade
         l.flash = std::max(0.f, 0.35f - w.pl[i].hurt_t * 4);
         if (w.pl[i].rewinding >= 0) { l.glow = tint(i); l.power = 0.6f; }
         fighter(i, where(i), w.pl[i].yaw, l, f);
     }
-    if (fabsf(w.train_x) < 60) f(models.train, move({w.train_x, 0, 16}), Look{});
+    if (fabsf(w.train_x) < 60 && g.state != MENU && g.state != OVER) f(models.train, move({w.train_x, 0, 16}), Look{});
     for (auto& c : g.chunks) {
         float k = std::min(1.f, c.t * 2);
         M4 m = move(c.p) * rotY(c.a * 0.7f) * rotX(c.a);
@@ -394,6 +397,12 @@ template <class F> static void moving_things(bool include_me, F f) {
         fig.rig = sample(clip("fall"), g.time * 2.2f + q.yaw);
         Look l{q.paint, q.paint, 0.12f, clampf(q.t * 3 - 0.8f, 0, 0.5f)};
         draw_figure(q.style, move(q.p) * rotY(q.yaw) * move({0, 0.9f, 0}) * rotX(q.spin) * move({0, -0.9f, 0}), fig, q.glove, q.key, l, l, false, f);
+    }
+    if (g.state == MENU || g.state == OVER) { // your fighter, on show
+        const bool over = g.state == OVER;
+        int who = over ? std::max(0, w.winner) : -1;
+        Look l{over ? tint(who) : PAINTS[save.paint]};
+        draw_figure(over ? w.pl[who].style : save.style, move(stage.at) * rotY((arena.drop ? 0 : PI) + stage.turn), stage.fig, over ? w.pl[who].glove : save.glove, g.time * 3, l, l, false, f);
     }
     if (!arena.train) return;
     // The station clock shows how much of the match is left

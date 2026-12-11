@@ -28,8 +28,8 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 | 2. Movement foundation | Done |
 | 3. Advanced movement, effects, camera | Done |
 | 4. Combat | Done: each glove's smash is its own move, four finishers, the clock-reset moment |
-| 5. Maps | Two: Terminus and Skyline. Both built in code, not Blender. |
-| 6. Menus, skins, progression | Done: clean menus, six fighters, twelve paints, ribbons, finishers, titles, levels, mastery. Designed straight in code, not in Figma. |
+| 5. Maps | Two: Terminus and Skyline. Both built in code. |
+| 6. Menus, skins, progression | Done: clean menus, six fighters, twelve paints, ribbons, finishers, titles, levels, mastery. Menus designed in Figma (https://www.figma.com/design/AkGnlbmjKKDw6rbeAlpdwa). Fighters, gloves and 25 animations made in Blender. |
 | 7. Modes and online | Five modes. Online for up to eight: one player hosts and has the last word. |
 | 8. Polish | Ongoing |
 
