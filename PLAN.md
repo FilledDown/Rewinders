@@ -16,7 +16,7 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 |---|---|---|
 | Guns or fists? | Fists. "Ranged" means long reach, not guns. | Asked for directly, and it keeps fights close and moving. |
 | Grapple? | No. Smashing a wall or the floor throws you off it instead. | It does the same job, costs wind-up time, and uses the fists you already have. |
-| What does speed look like? | Twin ribbons from the key's loops, shards, and clock faces stamped on the world. | Only this game could have them. |
+| What does speed look like? | Twin ribbons behind a fighter, shards, and clock faces stamped on the world. | Only this game could have them. |
 | What's on screen? | The clock. The rest appears when needed. | You should be looking at the game. |
 | Dash button? | Shift: slide on the ground, dash in the air. | One button for "go". |
 
@@ -27,15 +27,17 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 | 1. Audit and plan | Done |
 | 2. Movement foundation | Done |
 | 3. Advanced movement, effects, camera | Done |
-| 4. Combat | Done: each glove's smash is its own move, four finishers, the clock-reset moment |
+| 4. Combat | Done: each weapon's smash is its own move, four finishers, the clock-reset moment |
 | 5. Maps | Two: Terminus and Skyline. Both built in code. |
-| 6. Menus, skins, progression | Done: clean menus, six fighters, twelve paints, ribbons, finishers, titles, levels, mastery. Menus designed in Figma (https://www.figma.com/design/AkGnlbmjKKDw6rbeAlpdwa). Fighters, gloves and 25 animations made in Blender. |
+| 6. Menus, skins, progression | Done: clean menus, six fighters, twelve colours, trails, finishers, titles, levels, mastery. The layout started in Figma (https://www.figma.com/design/AkGnlbmjKKDw6rbeAlpdwa), which still shows the old colours. Fighters, weapons and 45 animations made in Blender. |
 | 7. Modes and online | Five modes. Online for up to eight: one player hosts and has the last word. |
 | 8. Polish | Ongoing |
+| 9. New direction | Done: competitive look instead of a toy one, skinned fighters, martial-arts animation, attacks that depend on movement, echoes, coins, rolls, sixteen styles, a shop, leagues |
 
 ## Not built, and why
 
-- **Matchmaking, ranked, accounts, parties.** They need a server that is always on, which costs money every month, and an owner's account to run it.
+- **An always-on match server.** The matchmaker is written and tested, but somebody has to run it on a PC that everyone can reach.
+- **Accounts.** Coins and styles live in a file on each player's PC, so a cheat could edit it. Stopping that needs accounts on a server.
 - **Emotes, victory poses, hats, seasons.** Worth making once people come back to play.
 - **Lag compensation.** The host judges hits by where people are on its screen. Fine on a home network, less fair across the world.
 
@@ -43,6 +45,6 @@ Order of importance: movement, combat, the clock, maps, online play, a quiet scr
 
 - Nobody but bots has played it.
 - Online has been tested with both ends on one PC, not between two houses.
-- The clock ends about 4% of lives. The goal is 10 to 15%.
+- The clock ends about 3% of lives. The goal is 10 to 15%.
 - On Skyline, bots fall too often: about a third of deaths there.
 - Bots don't wall run or ride zip lines on purpose.

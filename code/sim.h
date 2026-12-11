@@ -55,6 +55,7 @@ struct Body { // everything about a player that can be sent over a network as it
     // How long the current swing lasts, and when in it the hit lands
     float swing() const { float g = GLOVES[glove].gap; return act == JABBING ? g : act == HOOKING ? g * 1.5f : act == SMASHING ? 0.5f : act == KICKING ? 0.42f : act == RUSHING ? 0.44f : act == DIVING ? 0.6f : act == RISING ? 0.46f : act == REBOUNDING ? 0.5f : act == PHASING ? 0.36f : 0; }
     float impact() const { return act == SMASHING ? 0.08f : act == KICKING ? 0.12f : act == RUSHING ? 0.13f : act == RISING ? 0.1f : act == REBOUNDING ? 0.13f : act == PHASING ? 0.08f : swing() * 0.33f; }
+    int form_tier() const { return STYLES_[form].tier; }
     const Style& gift() const { return STYLES_[form]; }
     float most_hp() const { return 100 + gift().hp; }
     bool cloaked() const { return power_t > 0 && gift().power == CLOAK; }
@@ -89,16 +90,19 @@ struct World : Match {
     struct Harm { int to, from, how; float n; };
     std::vector<Harm> harms;
     std::vector<Echo> echoes;
+    int league = -1;
 
     void begin(uint32_t seed, float skill, int mode_ = 0) {
         *this = World{};
         mode = mode_; left = rule().secs;
         rng = Rng(seed);
-        static const char* names[PLAYERS] = {"You", "Bobbin", "Sprocket", "Mabel", "Tock", "Pip", "Ludo", "Flint"};
+        static const char* names[PLAYERS] = {"You", "Vex", "Kilo", "Nyx", "Rook", "Jett", "Halo", "Sable"};
         for (int i = 0; i < PLAYERS; i++) {
             strcpy_s(pl[i].name, names[i]);
             pl[i].colour = i; pl[i].lives = rule().lives; pl[i].finisher = rng.below(4);
-            if (i) pl[i].form = roll_style(rng.f(), rng.f(), clampf(skill + 0.1f, 0.2f, 1));
+            if (i) { // bots in a league fight with its styles
+                do pl[i].form = roll_style(rng.f(), rng.f(), clampf(skill + 0.1f, 0.2f, 1)); while (league >= 0 && pl[i].form_tier() != league && rng.f() < 0.97f);
+            }
             pl[i].glove = i ? rng.below(4) : 0;
             pl[i].style = i % 3;
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);

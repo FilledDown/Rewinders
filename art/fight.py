@@ -69,7 +69,7 @@ ricochet = (.5, False, [(0, mix(TUCK, dict(loc=(0, -.08, 0), chest=(-30, 0, 0), 
 phase_a = S(SQUAT, loc=(0, -.36, -.1), hips=(-20, 16, 0), chest=(-30, 40, 6), head=(36, -44, 0), armR=(62, 74, 0), foreR=(74, 0, 0), armL=(-40, 0, -30), foreL=(40, 0, 0))
 phase_b = S(LUNGE, loc=(0, -.42, -.24), hips=(-22, -48, 0), chest=(-30, -48, -8), head=(40, 84, 0), armR=(70, -62, 40), foreR=(4, 0, 0), armL=(-50, 0, -36), foreL=(30, 0, 0), thighL=(86, 8, -8), shinL=(-80, 0, 0), thighR=(-40, -8, 12), shinR=(-40, 0, 0))
 phase = (.36, False, [(0, phase_a), (.03, phase_a), (.09, phase_b), (.18, ease(phase_a, phase_b, 1.08)), (.36, STAND)])
-WINNER = dict(loc=(0, -.01, 0), hips=(0, -14, 1), chest=(5, 4, 0), head=(6, 10, -4), armL=(46, -42, -6), foreL=(98, 0, 0), armR=(40, 40, 8), foreR=(104, 0, 0), thighL=(4, 0, -9), shinL=(-6, 0, 0), thighR=(-4, -14, 9), shinR=(-5, 0, 0))
+WINNER = dict(loc=(0, -.01, 0), hips=(0, -14, 1), chest=(5, 4, 0), head=(6, 10, -4), armL=(8, 0, -20), foreL=(34, 0, 0), armR=(44, 22, 6), foreR=(112, 0, 0), thighL=(4, 0, -9), shinL=(-6, 0, 0), thighR=(-4, -14, 9), shinR=(-5, 0, 0))
 
 for g, js in enumerate(((jab0, cross0, hook0, smash0), (jabL1, jabR1, hook1, smash1), (jabL2, jabR2, hook2, smash2), (jabL3, jabR3, hook3, smash3))):
     for n, c in zip(("jabL", "jabR", "hook", "smash"), js): CLIPS[f"{n}{g}"] = c

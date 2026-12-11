@@ -19,15 +19,16 @@ static void draw_dial(float x, float y, float R) {
     float turn_ = TAU / LIFE, t = clampf(g.dial, 0, LIFE);
     bool low = t < WARN, ready = p.clock > REWIND_COST + 1 && p.rewind_cd <= 0;
     size_t from = ui.size();
-    disc(x + 3, y + 5, R + 8, {0, 0, 0, 0.3f});
-    for (float s : {-1.f, 1.f}) { disc(x + s * R * 0.62f, y - R * 0.95f, 15, LINE); disc(x + s * R * 0.62f, y - R * 0.95f, 12, YELLOW); } // alarm bells
-    disc(x, y, R + 8, LINE); disc(x, y, R + 5, RED); disc(x, y, R + 1.5f, LINE); disc(x, y, R - 1, PAPER);
-    ui_slice(x, y, 0, R - 3, 0, t * turn_, low ? RED : BLUE);
-    if (ready) ui_slice(x, y, R - 14, R - 3, std::max(0.f, t - REWIND_COST) * turn_, t * turn_, YELLOW);
-    for (int i = 0; i < 20; i++) { float a = i * turn_, r = i % 5 ? R - 8 : R - 12; ui_line(x + sinf(a) * r, y - cosf(a) * r, x + sinf(a) * (R - 2), y - cosf(a) * (R - 2), i % 5 ? 1.5f : 3.5f, LINE); }
-    ui_line(x, y, x + sinf(t * turn_) * (R - 8), y - cosf(t * turn_) * (R - 8), 5, LINE);
-    disc(x, y, 25, LINE);
-    ink(BIG, x, y - 23, 32, std::to_string(int(ceilf(p.alive ? p.clock : 0))), low ? Col{1, 0.62f, 0.55f} : PAPER, 1);
+    const Col CASE{0.09f, 0.095f, 0.11f}, STEEL{0.60f, 0.63f, 0.68f}, HAND = low ? DANGER : ACCENT;
+    disc(x + 2, y + 5, R + 8, {0, 0, 0, 0.4f});
+    ui_rect(x - 6, y - R - 18, 12, 14, STEEL); ui_rect(x - 10, y - R - 22, 20, 7, STEEL); // the crown
+    for (float s : {-1.f, 1.f}) { float a = s * 0.72f; ui_line(x + sinf(a) * (R + 4), y - cosf(a) * (R + 4), x + sinf(a) * (R + 14), y - cosf(a) * (R + 14), 9, STEEL); }
+    disc(x, y, R + 8, STEEL); disc(x, y, R + 5.5f, LINE); disc(x, y, R + 2, CASE);
+    ui_slice(x, y, R - 17, R - 4, 0, TAU, {1, 1, 1, 0.07f}); ui_slice(x, y, R - 17, R - 4, 0, t * turn_, HAND);
+    if (ready) ui_slice(x, y, R - 17, R - 4, std::max(0.f, t - REWIND_COST) * turn_, t * turn_, WHITE); // what a rewind would cost
+    for (int i = 0; i < 20; i++) { float a = i * turn_, r = R + 1; ui_line(x + sinf(a) * (r - (i % 5 ? 3 : 6)), y - cosf(a) * (r - (i % 5 ? 3 : 6)), x + sinf(a) * r, y - cosf(a) * r, i % 5 ? 1.5f : 2.5f, STEEL); }
+    ui_line(x + sinf(t * turn_) * (R - 22), y - cosf(t * turn_) * (R - 22), x + sinf(t * turn_) * (R + 1), y - cosf(t * turn_) * (R + 1), 4, WHITE);
+    ink(BIG, x, y - 29, 48, std::to_string(int(ceilf(p.alive ? p.clock : 0))), low ? DANGER : WHITE, 1);
     float ring_ = low ? sinf(g.time * (t < 4 ? 60.f : 30.f)) * (t < 4 ? 0.07f : 0.03f) : 0;
     ui_xform(from, x, y, 1 + g.kill_pop * 0.2f, ring_ + g.kill_pop * 0.25f * sinf(g.time * 40));
 }
@@ -98,26 +99,26 @@ static void draw_hud() {
         for (int i = 0; i < PLAYERS; i++) if (w.foe(ME, i) && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
-    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / 100, 0, 1), 3, fade(DANGER, a)); }
+    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, std::string(w.pl[g.look].name) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
     if (g.kill_t > 0) {
         float a = clampf(g.kill_t * 4, 0, 1);
-        soft(SMALL, cx, cy + 46, 20, g.kill_a, fade(WHITE, a), 1);
-        soft(SMALL, cx, cy + 72, 16, g.kill_b, fade(ACCENT, a), 1);
+        soft(SMALL, cx, cy + 52, 20, g.kill_a, fade(WHITE, a), 1);
+        soft(SMALL, cx, cy + 78, 16, g.kill_b, fade(ACCENT, a), 1);
     }
     const float y = VH - 124;
     if (w.rule().clock) draw_dial(cx, VH - 88, 58);
-    float hp = linger("hp", p.hp < 100, 1.5f);
+    float hp = linger("hp", p.hp < p.most_hp(), 1.5f);
     if (hp > 0.02f) {
         Col c = p.hp < 35 ? DANGER : WHITE;
         soft(SMALL, cx - 124, y + 36, 24, std::to_string(int(ceilf(p.hp))), fade(c, hp), 2);
-        ui_rect(cx - 204, y + 72, 80, 3, {0, 0, 0, 0.35f * hp}); ui_rect(cx - 124 - 80 * clampf(p.hp / 100, 0, 1), y + 72, 80 * clampf(p.hp / 100, 0, 1), 3, fade(c, hp));
+        ui_rect(cx - 204, y + 72, 80, 3, {0, 0, 0, 0.35f * hp}); ui_rect(cx - 124 - 80 * clampf(p.hp / p.most_hp(), 0, 1), y + 72, 80 * clampf(p.hp / p.most_hp(), 0, 1), 3, fade(c, hp));
     }
-    const struct { const char* name; float f; } waits[3] = {{"Dash", p.k.dash_cd / DASH_WAIT}, {"Rewind", p.rewind_cd / REWIND_WAIT}, {"Kick", p.kick_cd / KICK_WAIT}};
+    const struct { const char* name; float f; } waits[4] = {{p.gift().power ? "F" : "", p.gift().power ? std::max(0.f, p.power_cd / p.gift().wait) : 0.f}, {"Dash", p.k.dash_cd / (DASH_WAIT * p.gift().dash)}, {"Rewind", p.rewind_cd / REWIND_WAIT}, {"Kick", p.kick_cd / KICK_WAIT}};
     float x = cx + 124;
     for (auto& q : waits) {
-        float a = linger(q.name, q.f > 0, 0.25f);
+        float a = linger(std::string("w") + q.name, *q.name == 'F' || q.f > 0, 0.25f); // your power always shows
         if (a < 0.02f) continue;
-        soft(SMALL, x, y + 44, 15, q.name, {1, 1, 1, 0.8f * a});
+        soft(SMALL, x, y + 44, 15, *q.name == 'F' && q.f <= 0 ? "F ready" : q.name, {1, 1, 1, 0.8f * a});
         ui_rect(x, y + 72, 52, 3, {0, 0, 0, 0.35f * a}); ui_rect(x, y + 72, 52 * (1 - clampf(q.f, 0, 1)), 3, fade(q.f <= 0 ? ACCENT : WHITE, a));
         x += 66 * a;
     }

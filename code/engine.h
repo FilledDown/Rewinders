@@ -153,7 +153,9 @@ struct Save {
     int full = 1, high = 1, keys = 0, bots = 1, mode = 0, map = 0;
     int glove = 0, style = 0, paint = 0, trail = 0, finisher = 0, title = 0;
     int xp = 0, games = 0, wins = 0, best = 0, kills = 0, deaths = 0, rewinds = 0, stomps = 0, smashes = 0, parries = 0, steals = 0, hazards = 0, streak = 0, with[4] = {};
-    std::string name = "Player";
+    int coins = 0, rolls = 3, to_roll = 0, form = 0; // to_roll: kills since the last roll
+    int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // what you own, one bit each
+    std::string name = "Player", server;
 } save;
 static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, where it lives, smallest, largest
     Save& s = save;
@@ -162,6 +164,8 @@ static void each_number(const std::function<void(const char*, int*, float*, floa
     f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 5); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 4); f("finisher", &s.finisher, 0, 0, 3); f("title", &s.title, 0, 0, 20);
     f("xp", &s.xp, 0, 0, 1e8f); f("games", &s.games, 0, 0, 1e8f); f("wins", &s.wins, 0, 0, 1e8f); f("best", &s.best, 0, 0, 1e4f); f("kills", &s.kills, 0, 0, 1e8f); f("deaths", &s.deaths, 0, 0, 1e8f);
     f("rewinds", &s.rewinds, 0, 0, 1e8f); f("stomps", &s.stomps, 0, 0, 1e8f); f("smashes", &s.smashes, 0, 0, 1e8f); f("parries", &s.parries, 0, 0, 1e8f); f("steals", &s.steals, 0, 0, 1e8f); f("hazards", &s.hazards, 0, 0, 1e8f); f("streak", &s.streak, 0, 0, 1e4f);
+    f("coins", &s.coins, 0, 0, 1e7f); f("rolls", &s.rolls, 0, 0, 1e5f); f("to_roll", &s.to_roll, 0, 0, 9); f("form", &s.form, 0, 0, 15);
+    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 63); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 31); f("finishers", &s.finishers, 0, 1, 15);
     f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
 }
 static std::string save_path() {
@@ -189,12 +193,20 @@ static void load_save() {
         v = clampf(v, lo, hi);
         if (n) *n = int(v); else *x = v;
     });
+    if (got.count("server")) save.server = got["server"].substr(0, 15);
+    if (!got.count("coins")) { save.fighters |= 1 << save.style; save.paints |= 1 << save.paint; save.ribbons |= 1 << save.trail; save.finishers |= 1 << save.finisher; } // from before the shop: keep what you wear
+    if (!(save.styles >> save.form & 1)) save.form = 0;
+    if (!(save.fighters >> save.style & 1)) save.style = 0;
+    if (!(save.paints >> save.paint & 1)) save.paint = 0;
+    if (!(save.ribbons >> save.trail & 1)) save.trail = 0;
+    if (!(save.finishers >> save.finisher & 1)) save.finisher = 0;
     if (got.count("name")) save.name = got["name"].substr(0, 12);
 }
 static void write_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
     each_number([&](const char* k, int* n, float* x, float, float) { n ? fprintf(f, "%s %d\n", k, *n) : fprintf(f, "%s %g\n", k, *x); });
     fprintf(f, "name %s\n", save.name.c_str());
+    if (!save.server.empty()) fprintf(f, "server %s\n", save.server.c_str());
     fclose(f);
 }
 
@@ -245,7 +257,7 @@ static void make_fonts() {
     SetTextColor(m, 0xFFFFFF); SetBkColor(m, 0);
     int x = 4, y = 4;
     for (int f = 0; f < 2; f++) {
-        HFONT font = CreateFontW(-(int)FONT_H[f], 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FF_SWISS, L"Bahnschrift");
+        HFONT font = CreateFontW(-(int)FONT_H[f], 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FF_SWISS, f ? L"Bahnschrift" : L"Bahnschrift Condensed");
         HGDIOBJ was = SelectObject(m, font);
         TEXTMETRIC tm; GetTextMetrics(m, &tm);
         font_line[f] = (float)tm.tmHeight;

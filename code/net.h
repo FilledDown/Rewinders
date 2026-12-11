@@ -8,10 +8,10 @@
 #pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E02; // change the last digits whenever a packet changes shape
-constexpr int PORT = 27020, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
+constexpr uint32_t MAGIC = 0x52574E03; // change the last digits whenever a packet changes shape
+constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
-enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE };
+enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND };
 
 struct Head { uint32_t magic = MAGIC, kind = 0; };
 struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0; char name[16] = ""; };
@@ -21,7 +21,9 @@ struct Press { float x, z, yaw, pitch; uint32_t buttons; };
 struct Inputs : Head { uint32_t newest = 0; int glove = 0; Press in[KEEP]; };
 struct State : Head { uint32_t id = 0, acked = 0; int map = 0; Match match; Body body[PLAYERS]; };
 struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
-struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0; };
+struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0, tier = -1; }; // tier: which league, or -1 for a match between friends
+struct Find : Head { int tier = 0; };
+struct Found : Head { uint32_t ip = 0, port = 0; };
 
 inline float sane(float v, float lo, float hi) { return std::isfinite(v) ? clampf(v, lo, hi) : 0; }
 inline Press pack(const Input& c) { return {c.x, c.z, c.yaw, c.pitch, uint32_t(int(c.fire) | int(c.jump) << 1 | int(c.slide) << 2 | int(c.rewind) << 3 | int(c.kick) << 4 | int(c.block) << 5 | int(c.power) << 6)}; }
@@ -79,21 +81,27 @@ struct Host {
     std::deque<Event> recent;
     uint32_t events = 0, states = 0;
     char name[16] = "";
-    bool open(bool local = false) { return sock.open(PORT, local); }
+    int tier = -1;
+    sockaddr_in lobby{}; double told = -9;
+    bool open(bool local = false) { tier = -1; lobby = {}; return sock.open(PORT, local); }
+    void list(const char* server, int tier_) { tier = tier_; lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {}; } // asks the matchmaker to send players here
+    Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); h.mode = mode; h.map = map; h.people = 1 + (int)peers.size(); h.tier = tier; return h; }
     void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) { // after a match begins, puts everyone's name and looks back
         for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.form = p.look.form; q.person = true; strcpy_s(q.name, p.look.name); }
     }
-    void leave(World& w, size_t k) { w.pl[peers[k].slot].person = false; strcpy_s(w.pl[peers[k].slot].name, "Wind-up"); peers.erase(peers.begin() + k); } // a bot takes over
+    void leave(World& w, size_t k) { w.pl[peers[k].slot].person = false; strcpy_s(w.pl[peers[k].slot].name, "Bot"); peers.erase(peers.begin() + k); } // a bot takes over
     void receive(World& w, int me, int map, double now) {
         sockaddr_in from;
+        if (lobby.sin_port && now - told > 2) { told = now; Here h = about(w.mode, map); sock.send(h, OPEN, lobby); }
         while (int n = sock.get(buffer, sizeof buffer, from)) {
             uint32_t kind = ((Head*)buffer)->kind;
+            if (auto* f = as<Found>(n); f && kind == FOUND && lobby.sin_port && same(from, lobby)) { sockaddr_in to{}; to.sin_family = AF_INET; to.sin_addr.s_addr = f->ip; to.sin_port = (u_short)f->port; Head hi; for (int i = 0; i < 3; i++) sock.send(hi, HERE, to); continue; } // opens our router to someone on their way
             Peer* who = nullptr;
             for (auto& p : peers) if (same(p.at, from)) who = &p;
             if (who) who->heard = now;
-            if (kind == LOOK) { Here h; strcpy_s(h.name, name); h.mode = w.mode; h.map = map; h.people = 1 + (int)peers.size(); sock.send(h, HERE, from); }
+            if (kind == LOOK) { Here h = about(w.mode, map); sock.send(h, HERE, from); }
             else if (auto* h = as<Hello>(n); h && kind == HELLO) {
                 if (!who) {
                     int slot = -1;
@@ -153,7 +161,17 @@ struct Client {
         heard = now;
         return sock.open(0, local);
     }
-    void close() { Head bye; if (slot >= 0) sock.send(bye, BYE, host); sock.close(); slot = -1; }
+    // Asking the matchmaker for a match. The same socket then joins it, so routers let the answer through.
+    bool seeking = false;
+    int tier = 0;
+    void seek(const char* server, int tier_, double now, bool local = false) { close(); if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); seeking = true; tier = tier_; }
+    bool found(double now) { // true once the matchmaker has sent us somewhere
+        if (now - asked > 1) { asked = now; Find f; f.tier = tier; sock.send(f, FIND, host); }
+        sockaddr_in from;
+        while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Found>(n); q && ((Head*)buffer)->kind == FOUND && same(from, host)) { host.sin_addr.s_addr = q->ip; host.sin_port = (u_short)q->port; seeking = false; heard = now; asked = 0; return true; }
+        return false;
+    }
+    void close() { seeking = false; Head bye; if (slot >= 0) sock.send(bye, BYE, host); sock.close(); slot = -1; }
     void knock(double now) { if (slot < 0 && now - asked > 0.4) { asked = now; Hello h; h.look = look; sock.send(h, HELLO, host); } }
     void press(const Input& c, int glove) {
         sent[++seq % 128] = c;
@@ -258,6 +276,33 @@ struct Finder {
         std::erase_if(games, [&](const Game& g_) { return now - g_.heard > 4; });
     }
     void close() { sock.close(); games.clear(); }
+};
+// --- the matchmaker --------------------------------------------------------------------
+// Runs on one PC that everyone can reach ("Rewinders.exe --lobby"). Matches list themselves here by league, and players
+// are sent to one in their own league. It never sees a fight, only who is open for one.
+struct Lobby {
+    struct Row { sockaddr_in at; Here what; double heard; };
+    Socket sock;
+    std::vector<Row> rows;
+    void step(double now) {
+        sockaddr_in from;
+        while (int n = sock.get(buffer, sizeof buffer, from)) {
+            uint32_t kind = ((Head*)buffer)->kind;
+            if (auto* h = as<Here>(n); h && kind == OPEN) {
+                Row* row = nullptr;
+                for (auto& r : rows) if (same(r.at, from)) row = &r;
+                if (!row && rows.size() < 2000) { rows.push_back({from}); row = &rows.back(); }
+                if (row) { row->what = *h; row->heard = now; }
+            } else if (auto* f = as<Find>(n); f && kind == FIND) {
+                Row* best = nullptr; // the fullest match in your league, and never any other league
+                for (auto& r : rows) if (r.what.tier == f->tier && r.what.people < PLAYERS && (!best || r.what.people > best->what.people)) best = &r;
+                if (!best) continue;
+                Found to; to.ip = best->at.sin_addr.s_addr; to.port = best->at.sin_port; sock.send(to, FOUND, from);
+                Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, best->at);
+            }
+        }
+        std::erase_if(rows, [&](const Row& r) { return now - r.heard > 7; });
+    }
 };
 // What friends on the same network type in. Asking which way the internet is sends nothing.
 inline std::string my_address() {

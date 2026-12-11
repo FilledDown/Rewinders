@@ -236,7 +236,7 @@ template <class F> static void hands(F f) {
     Hands& h = hand_state;
     Look l{tint(ME)}; l.hands = 1;
     float run = p.ground && p.slide <= 0 ? std::min(1.2f, hypotf(p.v.x, p.v.z) / RUN) : 0, ph = figures[ME].phase * TAU;
-    V3 off = V3{sinf(ph) * 0.012f, -fabsf(cosf(ph)) * 0.018f, 0} * run + V3{h.sway_x, -h.sway_y + h.air * 0.03f + g.dip * 0.15f, 0};
+    V3 off = V3{sinf(ph) * 0.012f, -fabsf(cosf(ph)) * 0.018f, 0} * run + V3{h.sway_x, -h.sway_y + h.air * 0.03f + g.dip * 0.15f, 0} + (p.glove == 2 ? V3{0, -0.07f, -0.13f} : V3{0, -0.02f, -0.07f}); // anvils are huge, so hold them further away
     if (p.act == CHARGING) off += V3{sinf(g.time * 60), cosf(g.time * 53), 0} * (0.005f * p.charge);
     static M4 bone[BONES];
     for (auto& b : bone) b = scale({0, 0, 0});

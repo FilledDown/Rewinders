@@ -160,6 +160,7 @@ inline Mesh make_station() {
     for (int i = 3; i <= 15; i += 3) { float a = PI * i / 18; slab(m, {0, 10.5f + sinf(a) * 7, -cosf(a) * 22}, {30, 0.12f, 0.12f}, rib, IRON); }
     // Lamps: a brass hood over a warm globe, on a rod
     for (auto& l : arena.lamps) {
+        if (l.y < 2) { slab(m, l + V3{0, 0.2f, 0}, {0.5f, 0.02f, 0.06f}, hex(0xFFB868), GLOW); continue; } // a striplight in the tunnel
         float up = l.z < -15 ? 0.4f : l.z > 15 ? 0.4f : 7.5f;
         slab(m, l + V3{0, up / 2 + 0.15f, 0}, {0.025f, up / 2, 0.025f}, INK, IRON);
         m.add(of(lathe({{0.06f, 0.35f}, {0.34f, 0.05f}, {0.36f, 0}, {0.05f, 0.02f}}, 16, true, plain(BRASSY)), BRASS), move(l));

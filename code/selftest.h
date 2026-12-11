@@ -19,7 +19,7 @@ static int self_test() {
     auto check = [&](bool good, const char* what) { fprintf(log, "%s  %s\n", good ? "ok  " : "FAIL", what); fflush(log); ok &= good; };
 
     // --- rules
-    auto quiet = [](uint32_t seed) { World w; w.begin(seed, 0.5f); w.countdown = 0; for (int i = 2; i < PLAYERS; i++) { w.pl[i].alive = false; w.pl[i].out = true; } return w; };
+    auto quiet = [](uint32_t seed) { World w; w.begin(seed, 0.5f); w.countdown = 0; for (auto& p : w.pl) { p.form = 0; p.hp = 100; } for (int i = 2; i < PLAYERS; i++) { w.pl[i].alive = false; w.pl[i].out = true; } return w; };
     auto place = [](World& w, int i, V3 p) { w.pl[i].p = p; w.pl[i].started = true; w.pl[i].age = 3; w.pl[i].v = {}; };
     Input none[PLAYERS];
     {
@@ -65,6 +65,48 @@ static int self_test() {
         w.step(none);
         check(w.pl[0].kills == 1 && w.pl[1].kills == 1, "two players can kill each other");
     }
+    { // styles: what they give you, their powers, and the odds
+        int got[TIERS] = {}; Rng dice(11);
+        for (int i = 0; i < 200000; i++) { float a = dice.f(); got[STYLES_[World::roll_style(a, dice.f())].tier]++; }
+        bool fair = true;
+        for (int t = 0; t < TIERS; t++) fair &= fabsf(got[t] / 200000.f - TIER_ODDS[t]) < 0.005f;
+        check(fair, "rolls come out at the odds shown");
+        auto hit_with = [&](int form) { World w = quiet(9); place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 6}); w.pl[1].yaw = PI; w.pl[0].form = form; Input in[PLAYERS]; in[0].fire = true; in[1].yaw = PI; for (int i = 0; i < 14; i++) w.step(in); return 100 - w.pl[1].hp; };
+        float plain = hit_with(0), boxer = hit_with(4);
+        check(plain > 3 && fabsf(boxer / plain - 1.1f) < 0.02f, "a Boxer hits ten percent harder");
+        auto power = [&](int form, int ticks) { World w = quiet(9); place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 5.5f}); w.pl[1].yaw = PI; w.pl[0].form = form; Input in[PLAYERS]; in[1].yaw = PI; for (int i = 0; i < 60; i++) w.step(in); w.pl[0].p.x = w.pl[1].p.x = -12; in[0].power = true; for (int i = 0; i < ticks; i++) w.step(in); return w; };
+        check(len(power(8, 1).pl[0].p - V3{-12, 0, 8}) > 1.2f, "Blink moves you");
+        check(power(9, 4).pl[1].hp < 80, "Quake hurts everyone near");
+        check(power(11, 4).pl[0].cloaked(), "Cloak hides you");
+        check(power(13, 4).pl[1].slow > 2, "Stasis slows them");
+        check(power(14, 2).echoes.size() == 1, "Double sends out an echo");
+        check(power(15, 4).pl[1].stun > 0.8f, "Zero Hour freezes them");
+        World t = power(12, 4); t.shove(1, 1, {0, 0, 1}, 1, 0); t.shove(0, 1, {0, 0, 1}, 20, 1); check(t.pl[0].stun <= 0, "nothing moves you while Unstoppable");
+        // Attacks that come out of moving
+        auto moving = [&](std::function<void(Player&)> set) { World w = quiet(9); place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 5}); w.pl[1].yaw = PI; Input in[PLAYERS]; in[1].yaw = PI; in[0].z = 1; w.pl[0].ground = true; set(w.pl[0]); in[0].slide = w.pl[0].slide > 0; w.pl[0].was.slide = in[0].slide; in[0].fire = true; w.step(in); return w.pl[0].act; };
+        check(moving([](Player& p) { p.v = {0, 0, -13}; }) == RUSHING, "hitting at a sprint is a rush");
+        check(moving([](Player& p) { p.p.y = 3; p.ground = false; p.v = {0, -3, -8}; p.k.air = 0.5f; }) == DIVING, "hitting on the way down is a dive kick");
+        check(moving([](Player& p) { p.v = {0, 0, -12}; p.slide = 0.5f; p.low = true; }) == RISING, "hitting out of a slide is a riser");
+        check(moving([](Player& p) { p.k.dash_t = 0.1f; p.v = {0, 0, -14}; }) == PHASING, "hitting after a dash phases through");
+        // An echo hits where you hit
+        World w = quiet(9); Input in[PLAYERS];
+        place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 6}); in[1].yaw = PI;
+        for (int i = 0; i < 70; i++) { in[0].fire = i % 6 < 3; w.pl[1].hp = 100; w.pl[1].v = {}; w.pl[1].p = {-12, 0.01f, 6}; w.step(in); }
+        in[0].fire = false; in[0].rewind = true;
+        for (int i = 0; i < 30; i++) w.step(in);
+        bool sent = w.echoes.size() == 1; float worst = 100;
+        for (int i = 0; i < 160; i++) { w.pl[0].p = {8, 0.01f, 8}; w.pl[1].hp = 100; w.pl[1].p = {-12, 0.01f, 6}; w.step(in); worst = std::min(worst, w.pl[1].hp); }
+        check(sent && worst < 100 && w.echoes.empty(), "rewinding leaves an echo that repeats your hits");
+    }
+    { // the matchmaker keeps leagues apart
+        net::Lobby lobby; net::Host h; net::Client same_, other; World w = quiet(1); double t = 1;
+        bool up_ = lobby.sock.open(net::LOBBY_PORT, true) && h.open(true);
+        h.list("127.0.0.1", EPIC); same_.seek("127.0.0.1", EPIC, t, true); other.seek("127.0.0.1", MYTHIC, t, true);
+        bool yes = false, no = false;
+        for (int i = 0; i < 60 && up_; i++) { t += 0.1; h.receive(w, 0, 0, t); lobby.step(t); yes |= same_.seeking && same_.found(t); no |= other.seeking && other.found(t); Sleep(1); }
+        check(up_ && yes && !no && ntohs(same_.host.sin_port) == net::PORT, "the matchmaker only sends you to your own league");
+        h.close(); lobby.sock.close(); same_.close(); other.close();
+    }
     { // hand to hand
         World w = quiet(9);
         Input in[PLAYERS];
@@ -95,7 +137,7 @@ static int self_test() {
         check(seen(E_BREAK) && w.pl[1].stun > 0, "a kick breaks a block");
         face(2, 0);
         w.pl[0].clock = 10; w.pl[1].clock = 10; in[0].fire = true; run(15);
-        check(seen(E_STEAL) && w.pl[0].clock > 11.5f && w.pl[1].clock < 8, "hitting the key on someone's back steals their time");
+        check(seen(E_STEAL) && w.pl[0].clock > 11.5f && w.pl[1].clock < 8, "hitting someone's back steals their time");
         face(2, PI);
         w.pl[0].p = {-27, 0.01f, 8}; w.pl[1].p = {-28.4f, 0.01f, 8}; w.pl[0].yaw = in[0].yaw = PI / 2; w.pl[1].yaw = in[1].yaw = -PI / 2;
         in[0].kick = true; run(40);
@@ -324,7 +366,11 @@ static int self_test() {
     for (int i = 0; i < 240; i++) frame_();
     snap("01-menu");
     save.kills = 130; save.xp = 900; save.with[0] = 90;
-    for (int t = 0; t < 7; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    save.coins = 1240; save.styles = 0x1595; save.form = 8;
+    for (int t = 0; t < 8; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    g.tab = 2; roll(); for (int i = 0; i < 100; i++) frame_(); snap("17-roll-a"); for (int i = 0; i < 280; i++) frame_(); snap("17-roll-b");
+    check(reel.t > REEL_TIME && save.rolls == 2 && (save.styles >> reel.won & 1), "a roll gives you a style");
+    reel.t = -1; save.styles = 0x1595; save.form = 8; save.coins = 1240; g.tab = 0;
     finder.close();
     begin();
     for (int i = 0; i < 100; i++) frame_();

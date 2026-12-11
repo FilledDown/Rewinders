@@ -30,7 +30,7 @@ def hands(t, mat, k=1.12):
         st = [[(x, .90, 0, .028 * k, .032 * k), (x, .85, 0, .023 * k, .043 * k), (x, .805, 0, .020 * k, .046 * k)]]
         for f, long in ((-.037, .97), (-.012, 1.03), (.012, 1), (.035, .9)): st.append([(x, .805, z(f), .0135 * k), (x, .757, z(f), .013 * k), (x, .757 - .046 * long, z(f), .0115 * k)])
         st.append([(x, .868, z(-.036), .018 * k), (x - s * .014, .826, z(-.058), .016 * k), (x - s * .032, .79, z(-.056), .0135 * k)])
-        t.soft(f"fore{L},hand{L},knuc{L},tip{L}", mat, st, voxel=.0052, smooth=3, keep=.16)
+        t.soft(f"fore{L},hand{L},knuc{L},tip{L}", mat, st, voxel=.0045, smooth=4, keep=.3)
 def trousers(t, mat, k=1, baggy=1, cuff=1, end=.16):
     st = [[(0, 1.0, 0, .125 * k, .098 * k), (0, .95, .004, .132 * k, .108 * k), (0, .91, .006, .11 * k, .10 * k)]]
     for s in (-1, 1):

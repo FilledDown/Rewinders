@@ -17,7 +17,7 @@ inline const Mode MODES[] = {
     {"Team Rewinders", "Four against four. Kills help your team. To 50.", true, 0, true, 50, 300, 1},
     {"Elimination", "Three lives each. Last one running wins.", false, 3, true, 0, 300, 1},
     {"Free for All", "No clock to worry about. First to 25.", false, 0, false, 25, 300, 1},
-    {"Moon", "Rewinders with hardly any gravity.", false, 0, true, 25, 300, 0.45f},
+    {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 25, 300, 0.45f},
 };
 constexpr int MODE_COUNT = 5;
 
@@ -47,3 +47,6 @@ inline const Style STYLES_[] = {
     {"Zero Hour", "8% faster, clock runs 15% slower", MYTHIC, 1.05f, 1.08f, 10, 1, 0.85f, 1, 0, ZERO_HOUR, 15, "Zero Hour: freeze everyone near you"},
 };
 constexpr int STYLE_COUNT = 16;
+// Leagues: you are matched by the best style you own. These are how good the bots are when they fill in.
+constexpr float LEAGUE_SKILL[TIERS] = {0.2f, 0.4f, 0.6f, 0.8f, 0.95f};
+constexpr int COINS_KILL = 10, COINS_REWIND = 5, COINS_WIN = 100, COINS_LOSS = 25, KILLS_PER_ROLL = 10, DUPLICATE[TIERS] = {25, 60, 150, 400, 1000};

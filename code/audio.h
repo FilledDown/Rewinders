@@ -104,30 +104,26 @@ inline float bell(float m, float t, float secs) {
 inline float clack(float t, float f) { return t < 0 ? 0 : (sine(f * t) * 0.6f + rnd() * 0.5f) * expf(-t * 120); }
 
 inline void make_all() {
-    // Menu: a music box playing a slow waltz in F
-    const float BEAT = 60 / 112.f, BAR = BEAT * 3;
-    const int CHORD[8][3] = {{53, 69, 72}, {52, 67, 72}, {50, 69, 74}, {46, 65, 74}, {53, 69, 72}, {48, 67, 70}, {46, 65, 70}, {48, 64, 70}};
-    const int TUNE[8][3] = {{84, 0, 81}, {79, 0, 0}, {81, 0, 77}, {74, 0, 77}, {81, 82, 84}, {86, 0, 84}, {82, 0, 81}, {79, 76, 79}};
-    blank(bank[MUSIC], BAR * 16);
-    for (int bar = 0; bar < 16; bar++) {
-        int c = bar % 8; float at = bar * BAR;
-        stamp(bank[MUSIC], at, 3, -0.2f, 0.7f, [=](float t) { return bell(float(CHORD[c][0] + 12), t, 2.2f); });
-        for (int b = 1; b < 3; b++) for (int k = 1; k < 3; k++) stamp(bank[MUSIC], at + b * BEAT, 1.5f, 0.4f, 0.28f, [=](float t) { return bell(float(CHORD[c][k]), t, 1.2f); });
-        for (int b = 0; b < 3; b++) if (TUNE[c][b]) stamp(bank[MUSIC], at + b * BEAT + (bar > 7 ? 0.012f : 0), 3, 0.1f, 0.6f, [=](float t) { return bell(float(TUNE[c][b] + (bar > 7 && b == 2 ? 12 : 0)), t, 1.8f); });
-        if (quit) return;
+    // The music: a slow heavy beat, sliding bass and a cowbell riff in F minor. The last 45 seconds doubles the drums.
+    const float S = 60 / 140.f / 4; // a sixteenth
+    const int ROOT[8] = {29, 29, 25, 27, 29, 29, 32, 24}, RIFF[16] = {65, 0, 0, 65, 0, 0, 68, 0, 65, 0, 0, 63, 0, 60, 0, 63};
+    for (Id id : {MUSIC, RUSH}) {
+        const bool hard = id == RUSH;
+        Sound& b = bank[id];
+        blank(b, S * 16 * 8);
+        for (int bar = 0; bar < 8; bar++) for (int k = 0; k < 16; k++) {
+            float at = (bar * 16 + k) * S, root = float(ROOT[bar]);
+            if (k == 0 || k == 10 || (bar % 2 && k == 7) || (hard && k % 4 == 0)) stamp(b, at, 0.4f, 0, 1.5f, [](float t) { return sine(46 * t + 3.2f * (1 - expf(-t * 34))) * expf(-t * 9) + rnd() * expf(-t * 400) * 0.4f; });
+            if (k == 8 || (hard && k == 4) || (hard && k == 12)) stamp(b, at, 0.3f, 0, 0.75f, [](float t) { return (rnd() * expf(-t * 17) + sine(190 * t) * expf(-t * 30)) * clampf(t / 0.002f, 0, 1); });
+            if (k % 2 == 0 || hard || (bar % 4 == 3 && k > 11)) stamp(b, at, 0.06f, k % 4 ? 0.35f : -0.35f, k % 4 ? 0.13f : 0.2f, [](float t) { return rnd() * expf(-t * 130); });
+            if (k == 0 || k == 6 || k == 10) stamp(b, at, S * 5, 0, 0.75f, [=](float t) { float f = hz(root) * (k == 10 ? 1 + 0.5f * expf(-t * 14) : 1.f); return tanhf(2.4f * sine(f * t)) * expf(-t * 2.2f) * clampf(t / 0.004f, 0, 1) * clampf((S * 5 - t) / 0.02f, 0, 1); });
+            int n = RIFF[k];
+            if (n && (hard || bar > 1)) stamp(b, at, 0.35f, 0.15f, hard ? 0.3f : 0.24f, [=](float t) { float f = hz(float(n + (bar == 2 ? 3 : bar == 3 || bar == 7 ? -2 : 0))); return tanhf(3 * (sine(f * t) + 0.8f * sine(f * 1.504f * t))) * expf(-t * 13); });
+            if (k == 0 && !hard) stamp(b, at, S * 16, -0.2f, 0.10f, [=](float t) { float s_ = 0; for (float m : {36.f, 39.f, 43.f}) for (float d : {0.997f, 1.004f}) s_ += sine(hz(root + m - 12) * d * t) + 0.4f * sine(hz(root + m) * d * t); return s_ * smooth(0, 0.6f, t) * clampf((S * 16 - t) / 0.4f, 0, 1); });
+            if (quit) return;
+        }
+        reverb(b, hard ? 0.12f : 0.22f, 0.7f, true); level(b, 0.62f);
     }
-    reverb(bank[MUSIC], 0.5f, 0.8f, true); level(bank[MUSIC], 0.5f);
-    // The last 45 seconds: clockwork sixteenths over a low pulse
-    const float B2 = 60 / 140.f;
-    blank(bank[RUSH], B2 * 16);
-    const int low[4] = {38, 38, 41, 36};
-    for (int s = 0; s < 64; s++) {
-        float at = s * B2 / 4;
-        stamp(bank[RUSH], at, 0.05f, s % 2 ? 0.4f : -0.4f, s % 4 ? 0.3f : 0.6f, [=](float t) { return clack(t, s % 2 ? 2600.f : 2100.f); });
-        if (s % 2 == 0) stamp(bank[RUSH], at, B2 / 2, 0, 0.7f, [=](float t) { return tanhf(2 * sine(hz(float(low[s / 16])) * t) + sine(hz(float(low[s / 16])) * 2 * t)) * expf(-t * 9); });
-        if (s % 4 == 2) stamp(bank[RUSH], at, 0.6f, 0.2f, 0.16f, [=](float t) { return bell(float(low[s / 16] + 36 + (s % 8 == 2 ? 7 : 3)), t, 0.8f); });
-    }
-    reverb(bank[RUSH], 0.15f, 0.6f, true); level(bank[RUSH], 0.6f);
     blank(bank[ROOM], 7);
     hiss(bank[ROOM], [](float t) { return 220 + 60 * sinf(t * TAU / 3); }, 0.6f, [](float) { return 1.f; });
     seam(bank[ROOM], 1); level(bank[ROOM], 0.4f);
@@ -164,8 +160,8 @@ inline void make_all() {
     one(DING, 0.4f, 0.45f, 0, [](float t) { return bell(98, t, 0.5f); });
     one(OUCH, 0.3f, 0.6f, 0, [=](float t) { return thump(t, 110, 2, 16) + (sine(640 * t) + sine(1010 * t)) * expf(-t * 30) * 0.4f; });
     // A kill: a crisp bell, the key winding back up, and a snap
-    one(KILL, 1.1f, 0.75f, 0.25f, [=](float t) {
-        float s = bell(88, t, 0.9f) * 0.9f + bell(95, t, 0.7f) * 0.4f;
+    one(KILL, 1.1f, 0.8f, 0.25f, [=](float t) {
+        float s = tanhf(2 * (sine(hz(77) * t) + sine(hz(84) * t))) * expf(-t * 9) * 0.8f + thump(t, 44, 3, 9) * 1.4f;
         for (int i = 0; i < 12; i++) s += clack(t - (0.03f + 0.25f * powf(i / 12.f, 0.8f)), 1200.f + i * 130) * 0.8f;
         return s + (t > 0.29f ? clack(t - 0.29f, 600) * 1.6f : 0);
     });
@@ -191,14 +187,14 @@ inline void make_all() {
     one(HORN, 2.2f, 0.8f, 0.7f, [](float t) { float e = clampf(t / 0.06f, 0, 1) * ((t > 0.45f && t < 0.6f) ? 0.f : 1.f) * clampf((1.7f - t) / 0.4f, 0, 1), s = 0; for (float m : {65.f, 69.f, 72.f, 74.f}) for (int k = 1; k < 4; k++) s += sine(hz(m) * k * t) / k; return s * e + rnd() * 0.25f * e; });
     one(CLICK, 0.15f, 0.4f, 0.1f, [](float t) { return clack(t, 900) + sine(420 * t) * expf(-t * 50) * 0.4f; });
     one(FLAP, 0.06f, 0.22f, 0, [](float t) { return rnd() * expf(-t * 160) + sine(700 * t) * expf(-t * 120) * 0.5f; });
-    one(GO, 0.9f, 0.6f, 0.4f, [](float t) { return bell(84, t, 0.9f) + bell(91, t, 0.7f) * 0.5f; });
+    one(GO, 0.9f, 0.6f, 0.4f, [](float t) { return tanhf(3 * (sine(hz(53) * t) + sine(hz(60) * t) + 0.6f * sine(hz(65) * t))) * expf(-t * 5) + rnd() * expf(-t * 30) * 0.4f; });
     blank(bank[WIN], 4);
-    const int up[7] = {65, 69, 72, 77, 81, 84, 89};
-    for (int i = 0; i < 7; i++) stamp(bank[WIN], i * 0.11f, 2.5f, (i - 3) * 0.2f, 1, [m = up[i]](float t) { return bell(float(m + 12), t, 1.8f); });
+    const int up[7] = {53, 56, 60, 65, 68, 72, 77};
+    for (int i = 0; i < 7; i++) stamp(bank[WIN], i * 0.11f, 2.5f, (i - 3) * 0.2f, 1, [m = up[i]](float t) { return tanhf(2.5f * (sine(hz(float(m)) * t) + 0.7f * sine(hz(float(m)) * 1.504f * t))) * expf(-t * 4.5f); });
     reverb(bank[WIN], 0.6f, 0.84f, false); level(bank[WIN], 0.7f);
     blank(bank[LOSE], 4);
-    const int down[5] = {77, 74, 70, 67, 65};
-    for (int i = 0; i < 5; i++) stamp(bank[LOSE], i * (0.16f + i * 0.05f), 2, 0, 1, [m = down[i]](float t) { return bell(float(m), t, 1.4f); });
+    const int down[5] = {65, 63, 60, 56, 53};
+    for (int i = 0; i < 5; i++) stamp(bank[LOSE], i * (0.16f + i * 0.05f), 2, 0, 1, [m = down[i]](float t) { return tanhf(2 * sine(hz(float(m - 12)) * t)) * expf(-t * 4); });
     reverb(bank[LOSE], 0.6f, 0.84f, false); level(bank[LOSE], 0.6f);
     ready = true;
 }

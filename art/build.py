@@ -26,7 +26,7 @@ def away(p, b):  # how far a point is from a bone
     return (p - (a + d * max(0, min(1, (p - a).dot(d) / max(d.dot(d), 1e-9))))).length
 def weigh(p, names):  # skin follows its nearest bone, shading into the next nearest
     if len(names) == 1: return [(BONES.index(names[0]), 255)]
-    blend = .03 if "knucL" in names or "knucR" in names else .09 if "thighL" in names and "thighR" in names else .13 if "belly" in names else .065
+    blend = .02 if "knucL" in names or "knucR" in names else .09 if "thighL" in names and "thighR" in names else .13 if "belly" in names else .065
     d = sorted((away(p, BONES.index(n)), BONES.index(n)) for n in names)
     w = [(b, max(0, 1 - (l - d[0][0]) / blend) ** 2) for l, b in d[:4]]
     total = sum(x for _, x in w); w = [(b, int(round(x / total * 255))) for b, x in w if x / total > .01]

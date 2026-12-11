@@ -106,7 +106,7 @@ inline void build_terminus() {
     add(12, 0.9f, 11.3f, 14, 2.1f, 12.5f, OAK, WOOD);
     add(22, 0.9f, 11, 23.2f, 2.3f, 12.2f, OAK, WOOD);
 
-    for (float x : {-8.f, 0.f, 8.f}) arena.lamps.push_back({x, 4.9f, -5}); // floodlights
+    for (float x : {-8.f, 8.f}) arena.lamps.push_back({x, 4.9f, -5}); // floodlights
     for (float z : {-3.f, 3.f}) arena.lamps.push_back({0, 1.8f, z});
     arena.pads = {{-12.6f, 0, -9.5f}, {12.5f, 0, 7.8f}, {23, 0, -15.6f}};
     arena.zips = {{{18.5f, 6.5f, -17}, {17, 6.0f, 19.6f}}, {{-18.5f, 6.5f, -17}, {-14.75f, 6.6f, 11.4f}}};
