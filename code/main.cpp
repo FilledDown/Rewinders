@@ -14,7 +14,7 @@ struct Feed { std::string by, who, how; bool mine; float t; };
 static Rng rng(GetTickCount());
 static const V3 SUN = norm(V3{0.45f, 0.74f, 0.50f});
 static const V3 COLOURS[PLAYERS] = {hex(0x2F6FB0), hex(0x5E9E62), hex(0xE0AE3F), hex(0x8A5AA0), hex(0xE5853A), hex(0x3FA39C), hex(0x35323A), hex(0xD4608A)};
-static const char* HOW[8] = {"ratchet", "longhand", "knocker", "mainspring", "winder", "crank", "train", "out of time"};
+static const char* HOW[HOWS] = {"punch", "hook", "smash", "kick", "tackle", "stomp", "wall slam", "train", "out of time"};
 static const float SKILL[3] = {0.15f, 0.5f, 0.9f};
 constexpr int ME = 0;
 static void animate(float dt);
@@ -28,9 +28,9 @@ static struct Game {
     Input in[PLAYERS];
     V3 was[PLAYERS];
     float yaw = 0, pitch = 0, acc = 0, time = 0, state_t = 0;
-    int slot = 0, count = 4;
-    struct { bool fire, jump, slide, rewind, reload, melee; } latch{};
-    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, zoom = 0;
+    int count = 4, look = 0; // look: whoever you last hit
+    struct { bool fire, jump, slide, rewind, kick, block; } latch{};
+    V3 cam; M4 cam_b; float fov = 1.15f, tanx = 1, tany = 1, step_off = 0, eye = 1.62f, look_t = 0, hit_kick = 0;
     float dial = LIFE, hitmark = 0, hurt = 0, shake = 0, kill_t = 0, blur = 0, sepia = 0, flash_t = 0;
     bool head_hit = false;
     std::string kill_a, kill_b;
@@ -52,49 +52,58 @@ static void spray(V3 p, V3 c, int n, float speed, float size, float life, float 
     for (int i = 0; i < n && g.bits.size() < 600; i++) { float t = life * rng.in(0.5f, 1); g.bits.push_back({p, V3{rng.in(-1, 1), rng.in(-0.4f, 1), rng.in(-1, 1)} * speed, c, t, t, size * rng.in(0.6f, 1.3f), grav}); }
 }
 static void popup(const std::string& small_, const std::string& big, const std::string& after, Col c, float t = 2.2f) { g.pop = {small_, big, after, c, t, 0}; }
-static const Col GOLD{1, 0.80f, 0.22f}, HOT{0.94f, 0.31f, 0.29f};
+static const Col CALM{0.22f, 0.50f, 0.80f}, HOT{0.90f, 0.29f, 0.22f};
 
 static void fresh_match() {
     uint32_t seed = testing ? 7 : GetTickCount();
     g.w.begin(seed, SKILL[save.bots]);
-    g.w.pl[ME].main = save.gun; g.w.pl[ME].style = save.style; g.w.pl[ME].ammo[0] = WEAPONS[save.gun].mag;
+    g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style;
     g.bits.clear(); g.chunks.clear(); g.beams.clear(); g.ghosts.clear(); g.feed.clear();
     for (int i = 0; i < PLAYERS; i++) g.was[i] = g.w.pl[i].p;
-    g.yaw = g.w.pl[ME].yaw; g.pitch = 0; g.slot = 0; g.dial = LIFE; g.acc = 0; g.kill_t = g.pop.t = g.hurt = 0; g.count = 4;
+    g.yaw = g.w.pl[ME].yaw; g.pitch = 0; g.dial = LIFE; g.acc = 0; g.kill_t = g.pop.t = g.hurt = 0; g.count = 4;
     g.w.events.clear();
 }
 static void begin() { fresh_match(); g.state = PLAY; g.state_t = 0; capture(true); }
 static void to_menu() { fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
 
 // --- what happened in the rules, turned into sparks and noise ---------------------
-static V3 muzzle(int i) {
-    const Player& p = g.w.pl[i];
-    M4 m = i == ME && me_alive() ? g.cam_b : euler(p.pitch, p.yaw, 0);
-    V3 o = i == ME && me_alive() ? g.cam : where(i) + V3{0, p.low ? 0.8f : 1.35f, 0};
-    float side = i == ME ? lerpf(0.17f, 0, g.zoom) : 0.3f;
-    return o + col(m, 0) * side - col(m, 1) * (i == ME ? 0.13f : 0.0f) - col(m, 2) * 0.85f;
-}
 static void react(const Event& e) {
     World& w = g.w;
     bool mine = playing() && e.a == ME;
     switch (e.type) {
-    case E_SHOT: {
-        const audio::Id ids[5] = {audio::RATCHET_, audio::LONGHAND_, audio::KNOCKER_, audio::SPRING_, audio::WINDER_};
-        V3 m = muzzle(e.a);
-        if (mine) audio::play(ids[e.n], 0.75f, rng.in(0.97f, 1.03f)); else sound(ids[e.n], e.p, 0.9f);
-        if (e.n != MAINSPRING) {
-            V3 d = e.q - m; m += d * std::min(0.4f, 1.2f / std::max(len(d), 0.01f));
-            g.beams.push_back({m, e.q, {1.6f, 1.2f, 0.7f}, e.n == LONGHAND ? 0.022f : 0.012f, 0.07f, 0.07f});
-            if (e.b < 0) { spray(e.q - norm(e.q - e.p) * 0.05f, {1.5f, 1.0f, 0.5f}, 3, 2.5f, 0.02f, 0.25f); spray(e.q - norm(e.q - e.p) * 0.1f, {0.2f, 0.17f, 0.13f}, 1, 0.5f, 0.12f, 0.5f, -0.4f); }
-        }
-        g.bits.push_back({m, {}, {2.2f, 1.4f, 0.6f}, 0.05f, 0.05f, e.n == KNOCKER ? 0.16f : 0.08f, 0});
+    case E_HIT: {
+        V3 at = e.p + V3{0, 1.15f, 0};
+        bool big = e.n == SMASH || e.n == STOMP || e.n == SLAM || e.n == KICK, by_me = playing() && e.b == ME && e.a != ME;
+        float power = e.n == PUNCH ? 0.5f : e.n == HOOK ? 0.75f : 1.f;
+        if (e.b >= 0 && e.n != SLAM) at += norm(w.pl[e.b].p - e.p) * 0.35f;
+        for (int i = 0; i < 2; i++) g.bits.push_back({at, {}, i ? V3{3, 2.2f, 0.7f} : V3{2.5f, 0.8f, 0.2f}, 0.09f, 0.09f, (i ? 0.25f : 0.55f) * (big ? 1.5f : 1), 0});
+        spray(at, {2.2f, 1.6f, 0.5f}, big ? 22 : 11, big ? 7.f : 4.5f, 0.045f, 0.4f);
+        spray(at, {0.5f, 0.45f, 0.4f}, big ? 8 : 4, 2, 0.16f, 0.35f, -0.2f);
+        squish(e.a, big ? -8.f : -4.f);
+        audio::Id id = e.n == SLAM ? audio::BOOM : big ? audio::SMASH_ : audio::PUNCH_;
+        float rate = e.n == PUNCH ? 1.15f : e.n == HOOK ? 0.9f : 1.f;
+        if (by_me || mine) audio::play(id, by_me ? 0.95f : 0.8f, rate * rng.in(0.95f, 1.05f)); else sound(id, at, 1, rate);
+        if (by_me) { g.hitmark = 1; g.look = e.a; g.look_t = 2; g.hit_kick = power; g.shake = std::max(g.shake, 0.22f + 0.25f * power); g.lean_v += (e.n == PUNCH && w.pl[ME].combo % 2 == 0 ? -0.5f : 0.5f) * power; }
+        if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.014f); g.lean_v += rng.in(-1, 1) * (1 + power); g.dip_v -= 0.8f * power; g.shake = std::max(g.shake, 0.3f + 0.25f * power); audio::play(audio::OUCH, 0.4f); }
         break;
     }
-    case E_HIT:
-        spray(e.p + V3{0, 1.1f, 0}, {1.6f, 1.1f, 0.4f}, 5, 3.5f, 0.03f, 0.4f);
-        if (playing() && e.b == ME && e.a != ME) { g.hitmark = 1; audio::play(audio::TINK, 0.6f, 0.9f + e.x * 0.004f); }
-        if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.012f); audio::play(audio::OUCH, 0.6f); }
+    case E_BLOCK: spray(e.p + V3{0, 1.2f, 0}, {1.6f, 1.6f, 1.8f}, 8, 4, 0.03f, 0.3f); mine || (playing() && e.b == ME) ? audio::play(audio::BLOCK_, 0.8f) : sound(audio::BLOCK_, e.p, 0.8f); break;
+    case E_PARRY:
+        spray(e.p + V3{0, 1.3f, 0}, {2.5f, 2.2f, 1}, 20, 6, 0.05f, 0.4f);
+        mine || (playing() && e.b == ME) ? audio::play(audio::PARRY_, 0.9f) : sound(audio::PARRY_, e.p, 0.9f);
+        if (mine) { g.kill_t = 1.2f; g.kill_a = "Perfect block!"; g.kill_b = "Stunned. Hit back!"; g.hit_kick = 0.8f; }
         break;
+    case E_BREAK: sound(audio::BLOCK_, e.p, 1, 0.6f); if (mine) { g.kill_t = 1.2f; g.kill_a = "Block broken"; g.kill_b = ""; } break;
+    case E_STEAL:
+        spray(e.p + V3{0, 1.2f, 0}, {2, 1.5f, 0.4f}, 8, 3, 0.04f, 0.5f, 2);
+        if (mine || (playing() && e.b == ME)) {
+            char b[32]; snprintf(b, sizeof b, "%c%.1f seconds", mine ? '+' : '-', e.x);
+            g.kill_t = 1.1f; g.kill_a = mine ? "Stole time!" : "They hit your key!"; g.kill_b = b;
+            mine ? audio::play(audio::DING, 0.7f, 1.2f) : audio::play(audio::REWIND, 0.5f, 0.8f);
+        }
+        break;
+    case E_SLAM: g.shake = std::max(g.shake, mine ? 0.8f : 0.3f - 0.02f * len(e.p - g.cam)); spray(e.p + V3{0, 1, 0}, {0.5f, 0.45f, 0.4f}, 14, 3, 0.25f, 0.6f, -0.3f); break;
+    case E_CHARGE: if (mine) audio::play(audio::CHARGE_, 0.7f); break;
     case E_KILL: {
         V3 c = COLOURS[e.a], at = e.p + V3{0, 1, 0};
         for (int i = 0; i < 11; i++) g.chunks.push_back({at + V3{rng.in(-0.2f, 0.2f), rng.in(-0.5f, 0.5f), rng.in(-0.2f, 0.2f)}, e.q * 0.35f + V3{rng.in(-3, 3), rng.in(1, 5), rng.in(-3, 3)}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? c : paint::BRASSY, i == 0});
@@ -104,33 +113,37 @@ static void react(const Event& e) {
         if (playing() && e.b == ME) {
             audio::play(audio::KILL, 0.9f);
             if (e.x > 0) audio::play(audio::DING, 0.8f);
-            g.kill_t = 1.3f; g.kill_a = w.pl[e.a].name; g.kill_pop = 1; g.kill_b = e.x > 0 ? "rewind kill!" : e.n == BY_TRAIN ? "mind the gap!" : "";
+            g.kill_t = 1.3f; g.kill_a = w.pl[e.a].name; g.kill_pop = 1; g.kill_b = e.x > 0 ? "Rewind kill!" : e.n == BY_TRAIN ? "Mind the gap!" : e.n == SMASH ? "Smashed!" : e.n == STOMP ? "Stomped!" : e.n == SLAM ? "Into the wall!" : e.n == TACKLE ? "Swept!" : e.n == KICK ? "Booted!" : "";
             save.xp += e.x > 0 ? 20 : 10;
         }
-        if (mine) { audio::play(audio::STOPPED, 0.8f); g.shake = 0.6f; popup("you got", "STOPPED", e.n == BY_CLOCK ? "your clock ran out!" : e.n == BY_TRAIN ? "by a train!" : e.b >= 0 ? "by " + w.pl[e.b].name : "by yourself!", HOT, 1.9f); } else sound(audio::STOPPED, e.p, e.n == BY_CLOCK ? 1.f : 0.5f, 1.2f);
+        if (mine) { audio::play(audio::STOPPED, 0.8f); g.shake = 0.6f; popup("", "STOPPED", e.n == BY_CLOCK ? "Your clock ran out" : e.n == BY_TRAIN ? "Hit by a train" : e.b >= 0 ? w.pl[e.b].name + " got you" : "", HOT, 1.9f); } else sound(audio::STOPPED, e.p, e.n == BY_CLOCK ? 1.f : 0.5f, 1.2f);
         break;
     }
     case E_REWIND: {
         Player& p = w.pl[e.a];
         g.ghosts.push_back({e.q, p.yaw, REWIND_TIME + 0.25f, e.a});
-        for (size_t i = 6; i < p.past.size(); i += 6) g.beams.push_back({p.past[i - 6].p + V3{0, 1, 0}, p.past[i].p + V3{0, 1, 0}, COLOURS[e.a] * 1.6f + V3{0.5f, 0.35f, 0.1f}, 0.07f, 0.8f, 0.8f});
+        if (!mine) for (size_t i = 6; i < p.past.size(); i += 6) g.beams.push_back({p.past[i - 6].p + V3{0, 1, 0}, p.past[i].p + V3{0, 1, 0}, COLOURS[e.a] * 1.6f + V3{0.5f, 0.35f, 0.1f}, 0.07f, 0.8f, 0.8f});
         if (mine) audio::play(audio::REWIND, 0.9f); else sound(audio::REWIND, e.p, 1.1f);
         break;
     }
     case E_REWOUND: spray(e.p + V3{0, 1, 0}, {1.4f, 1.0f, 0.4f}, 14, 3, 0.035f, 0.5f, 4); break;
-    case E_BOOM: spray(e.p, {2.2f, 1.3f, 0.5f}, 26, 7, 0.07f, 0.5f); spray(e.p, {0.25f, 0.2f, 0.15f}, 10, 2, 0.5f, 0.9f, -0.5f); sound(audio::BOOM, e.p, 1.3f); g.shake = std::max(g.shake, 0.6f - 0.04f * len(e.p - g.cam)); break;
     case E_JUMP: squish(e.a, 4); mine ? audio::play(audio::JUMP_, 0.5f) : sound(audio::JUMP_, e.p, 0.4f); break;
     case E_LAND: squish(e.a, -0.7f * e.x); if (mine) g.dip_v -= e.x * 0.2f; mine ? audio::play(audio::LAND, 0.5f) : sound(audio::LAND, e.p, 0.5f); break;
     case E_SLIDE: mine ? audio::play(audio::SLIDE_, 0.7f) : sound(audio::SLIDE_, e.p, 0.7f); break;
     case E_STEP: mine ? audio::play(audio::STEP_, e.n ? 0.4f : 0.28f, rng.in(0.9f, 1.1f) * (e.n ? 1.35f : 1.f)) : sound(audio::STEP_, e.p, 0.6f); break;
-    case E_RELOAD: mine ? audio::play(audio::RELOAD, 0.6f, 1.4f / WEAPONS[e.n].reload) : sound(audio::RELOAD, e.p, 0.4f); break;
-    case E_SWING: mine ? audio::play(audio::SWING, 0.7f) : sound(audio::SWING, e.p, 0.6f); break;
+    case E_SWING: {
+        float rate = e.n == JABBING ? 1.2f : e.n == HOOKING ? 0.95f : e.n == KICKING ? 1.f : 0.7f;
+        mine ? audio::play(audio::SWING, e.n == SMASHING ? 0.9f : 0.55f, rate) : sound(audio::SWING, e.p, 0.5f, rate);
+        if (e.n == SMASHING) { mine ? audio::play(audio::SPRING_, 0.7f, 1.2f) : sound(audio::SPRING_, e.p, 0.7f, 1.2f); squish(e.a, 4); }
+        if (mine) g.lean_v += e.n == HOOKING ? 0.6f : e.n == SMASHING ? 0.9f : 0;
+        break;
+    }
     case E_DRY: if (mine) audio::play(audio::DRY, 0.7f); break;
-    case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "assist"; g.kill_b = "6 more seconds"; save.xp += 5; } break;
-    case E_STREAK: if (mine) popup(std::to_string(e.n) + " kills in one life", e.n == 3 ? "WOUND UP" : e.n == 5 ? "OVERWOUND" : "UNSTOPPABLE", "keep going!!", GOLD); break;
+    case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "Assist"; g.kill_b = "+6 seconds"; save.xp += 5; } break;
+    case E_STREAK: if (mine) popup(std::to_string(e.n) + " kills in one life", e.n == 3 ? "WOUND UP" : e.n == 5 ? "OVERWOUND" : "UNSTOPPABLE", "", CALM); break;
     case E_HORN: if (playing()) sound(audio::HORN, e.p, 2.2f); break;
-    case E_FINAL: if (playing()) { w.overtime ? popup("it's a tie", "LAST ONE RUNNING", "wins it!!", GOLD, 3) : popup("last 45 seconds", "FINAL WIND", "ten second clocks!!", HOT, 3); audio::play(audio::GO, 0.8f); } break;
-    case E_GO: audio::play(audio::GO, 0.8f, 1.2f); if (playing()) popup("you are a", "REWINDER", "kill before your clock stops!!", GOLD, 2.4f); break;
+    case E_FINAL: if (playing()) { w.overtime ? popup("It's a tie", "LAST ONE RUNNING WINS", "", CALM, 3) : popup("Last 45 seconds", "FINAL WIND", "Ten second clocks", HOT, 3); audio::play(audio::GO, 0.8f); } break;
+    case E_GO: audio::play(audio::GO, 0.8f, 1.2f); if (playing()) popup("", "FIGHT", "Win before your clock runs out", CALM, 1.8f); break;
     case E_VAULT: squish(e.a, 3); mine ? audio::play(audio::SWING, 0.45f, 1.25f) : sound(audio::SWING, e.p, 0.4f, 1.25f); if (mine) { audio::play(audio::STEP_, 0.5f, 0.8f); g.dip_v -= 0.7f; } break;
     case E_MANTLE: mine ? audio::play(audio::STEP_, 0.5f, 0.75f) : sound(audio::STEP_, e.p, 0.6f, 0.75f); break;
     case E_WALL: mine ? audio::play(audio::SLIDE_, 0.35f, 1.5f) : sound(audio::SLIDE_, e.p, 0.4f, 1.5f); break;
@@ -139,7 +152,7 @@ static void react(const Event& e) {
     case E_HARD: squish(e.a, -7); if (mine) { g.dip_v -= 5; g.shake = std::max(g.shake, 0.35f); } mine ? audio::play(audio::LAND, 1.f, 0.7f) : sound(audio::LAND, e.p, 0.9f, 0.7f); spray(e.p, {0.4f, 0.36f, 0.3f}, 10, 3, 0.2f, 0.5f, -0.3f); break;
     case E_BOUNCE: squish(e.a, 8); mine ? audio::play(audio::SPRING_, 0.8f, 1.4f) : sound(audio::SPRING_, e.p, 0.7f, 1.4f); break;
     case E_ZIP: mine ? audio::play(audio::REWIND, 0.5f, 1.4f) : sound(audio::REWIND, e.p, 0.5f, 1.4f); break;
-    case E_SPAWN: g.was[e.a] = w.pl[e.a].p; if (mine) { g.yaw = w.pl[ME].yaw; g.pitch = 0; g.step_off = 0; g.pop.t = std::min(g.pop.t, 0.25f); g.slot = 0; } break;
+    case E_SPAWN: g.was[e.a] = w.pl[e.a].p; if (mine) { g.yaw = w.pl[ME].yaw; g.pitch = 0; g.step_off = 0; g.pop.t = std::min(g.pop.t, 0.25f); g.look_t = 0; } break;
     case E_OVER:
         if (playing()) {
             g.state = OVER; g.state_t = 0; capture(false);
@@ -163,13 +176,12 @@ static void tick() {
         c.jump = keys[VK_SPACE] || g.latch.jump;
         c.slide = keys[VK_SHIFT] || keys[VK_CONTROL] || keys['C'] || g.latch.slide;
         c.rewind = keys['Q'] || g.latch.rewind;
-        c.reload = keys['R'] || g.latch.reload;
-        c.melee = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.melee;
-        c.slot = g.slot;
-    } else if (playing()) { g.yaw = g.in[ME].yaw; g.pitch = g.in[ME].pitch; g.slot = g.in[ME].slot; }
+        c.kick = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.kick;
+        c.block = keys[VK_RBUTTON] || g.latch.block;
+    } else if (playing()) { g.yaw = g.in[ME].yaw; g.pitch = g.in[ME].pitch; }
     g.latch = {};
     Player& me = w.pl[ME];
-    if (playing() && (!me.alive || w.countdown > 0) && me.main != save.gun) { me.main = save.gun; me.ammo[0] = WEAPONS[save.gun].mag; }
+    if (playing() && (!me.alive || w.countdown > 0) && me.glove != save.glove) me.glove = save.glove;
     float y = me.p.y; bool ground = me.ground && me.rewinding < 0;
     w.step(g.in);
     float rise = me.p.y - y;
@@ -187,13 +199,12 @@ static void update(float real) {
     if (g.state == PLAY) {
         g.turn_x = lerpf(g.turn_x, clampf(mdx * 0.0021f * save.sens / std::max(real, 0.001f), -9, 9), ease(14, real));
         g.turn_y = lerpf(g.turn_y, clampf(mdy * 0.0021f * save.sens / std::max(real, 0.001f), -9, 9), ease(14, real));
-        float sens = 0.0021f * save.sens * lerpf(1, 0.5f, g.zoom);
+        float sens = 0.0021f * save.sens;
         if (me_alive() || w.countdown > 0) { g.yaw = wrap(g.yaw - mdx * sens); g.pitch = clampf(g.pitch - mdy * sens, -1.5f, 1.5f); }
         g.latch.fire |= hit[VK_LBUTTON]; g.latch.jump |= hit[VK_SPACE]; g.latch.slide |= hit[VK_SHIFT] || hit[VK_CONTROL] || hit['C'];
-        g.latch.rewind |= hit['Q']; g.latch.reload |= hit['R']; g.latch.melee |= hit['E'] || hit['V'] || hit[VK_XBUTTON1];
+        g.latch.rewind |= hit['Q']; g.latch.kick |= hit['E'] || hit['V'] || hit[VK_XBUTTON1]; g.latch.block |= hit[VK_RBUTTON];
         bool choosing = !me_alive() || w.countdown > 0;
-        for (int k = 0; k < 4; k++) if (hit['1' + k]) { if (choosing) { save.gun = k; write_save(); audio::play(audio::CLICK); } else if (k < 2) g.slot = k; }
-        if (wheel) g.slot = !g.slot;
+        for (int k = 0; k < 4; k++) if (choosing && hit['1' + k]) { save.glove = k; write_save(); audio::play(audio::CLICK); }
         int c = int(ceilf(w.countdown));
         if (c < g.count && c > 0) audio::play(audio::TICK, 0.9f, 0.7f);
         g.count = c;
@@ -202,14 +213,13 @@ static void update(float real) {
     if (g.state == MENU && w.over && w.over_t > 1) { fresh_match(); w.countdown = 0; }
     float dt = g.state == PAUSE ? 0 : real;
     auto fade = [&](float& x, float rate) { x = toward(x, 0, dt * rate); };
-    fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4);
+    fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5);
     g.step_off *= 1 - ease(14, dt);
     if (dt > 0) { animate(dt); animate_hands(dt); }
     const Player& me = w.pl[ME];
     float goal = me.alive ? me.clock : 0;
     g.dial = goal > g.dial + 0.5f ? lerpf(g.dial, goal, ease(11, dt)) : goal;
     g.sepia = lerpf(g.sepia, playing() && me.rewinding >= 0 ? 1.f : 0.f, ease(18, dt));
-    g.zoom = toward(g.zoom, g.state == PLAY && me_alive() && keys[VK_RBUTTON] && me.reload <= 0 ? 1.f : 0.f, dt * 8);
     for (int i = 0; i < PLAYERS; i++) {
         const Player& p = w.pl[i];
         if (!p.alive || w.over) continue;
@@ -246,7 +256,7 @@ static void update(float real) {
 
 // --- drawing ------------------------------------------------------------------------
 struct FrameData { M4 vp, lvp; float v[12][4]; };
-struct Model3 { Batch station, train, key, spring, cube, key_bit, guns[6]; FighterModel fighter[3]; };
+struct Model3 { Batch station, train, key, coil, cube, gloves[4]; FighterModel fighter[3]; };
 static Model3 models;
 static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
@@ -270,7 +280,6 @@ template <class F> static void moving_things(bool include_me, F f) {
         fighter(i, where(i), w.pl[i].yaw, l, f);
     }
     if (fabsf(w.train_x) < 60) f(models.train, move({w.train_x, 0, 16}), Look{});
-    for (auto& s : w.springs) f(models.spring, frame(col(euler(atan2f(s.v.y, hypotf(s.v.x, s.v.z)), atan2f(-s.v.x, -s.v.z), 0), 0), col(euler(atan2f(s.v.y, hypotf(s.v.x, s.v.z)), atan2f(-s.v.x, -s.v.z), 0), 1), norm(-s.v), s.p) * rotZ(s.t * 20), Look{{}, {1, 0.6f, 0.2f}, 0.4f});
     for (auto& c : g.chunks) {
         float k = std::min(1.f, c.t * 2);
         M4 m = move(c.p) * rotY(c.a * 0.7f) * rotX(c.a);
@@ -341,7 +350,7 @@ static void draw_icons() {
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
     Look l{COLOURS[ME]}; l.hands = 1;
     static Player still;
-    still.ground = true; still.shot_t = 0.4f; still.pitch = -0.55f;
+    still.ground = true; still.since = 0.2f;
     static Figure fig; fig.now = pose_for(still);
     for (int t = 0; t < 8; t++) {
         bool gun = t < 4;
@@ -350,10 +359,8 @@ static void draw_icons() {
         M4 proj{{1 / T, 0, 0, 0, 0, 1 / T, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
         glViewport(t % 4 * 512, t / 4 * 512, 512, 512);
         upload_frame(proj * move(-cam), lit, cam, M4{}, T, T);
-        static const float ZOOM[4] = {1.5f, 0.98f, 1.6f, 1.6f};
-        float k = gun ? ZOOM[t] : 1;
-        if (gun) show(models.guns[t], scale({k, k, k}) * rotX(0.25f) * rotZ(-0.12f) * rotY(PI / 2 + 0.35f * sinf(g.time * 1.4f + t)) * move({0, 0.02f, t == LONGHAND ? 0.36f : 0.22f}), l);
-        else draw_figure(t < 7 ? t - 4 : save.style, rotY(t < 7 ? PI + 0.45f + 0.25f * sinf(g.time * 1.3f + t) : g.time * 0.9f), fig, t < 7 ? -1 : save.gun, g.time * 4, l, l, false, show);
+        if (gun) show(models.gloves[t], rotX(0.35f) * rotY(g.time * 1.1f + t) * rotZ(PI - 0.25f) * scale({1.55f, 1.55f, 1.55f}) * move({0, 0.17f, 0}), l);
+        else draw_figure(t < 7 ? t - 4 : save.style, rotY(t < 7 ? PI + 0.45f + 0.25f * sinf(g.time * 1.3f + t) : g.time * 0.9f), fig, save.glove, g.time * 4, l, l, false, show);
     }
     glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST);
 }
@@ -388,7 +395,7 @@ static void draw_scene() {
     moving_things(!me_alive(), show);
     if (me_alive()) { // your own legs, when you look down or slide
         V3 ahead{-sinf(g.yaw), 0, -cosf(g.yaw)};
-        fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : 0, 0}, g.yaw, Look{COLOURS[ME]}, show, true);
+        fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : me.act == KICKING ? 0.35f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : me.act == KICKING ? 0.35f : 0, 0}, g.yaw, Look{COLOURS[ME]}, show, true);
     }
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glDepthMask(0);
     for (auto& q : g.ghosts) if (q.who != ME || !me_alive()) { Look l{COLOURS[q.who], COLOURS[q.who] * 0.8f + V3{0.3f, 0.2f, 0.05f}}; l.ghost = clampf(q.t * 4, 0, 1); fighter(q.who, q.p, q.yaw, l, show); }
@@ -450,10 +457,10 @@ static void setup_graphics() {
     stream(vao_fx, vbo_fx, sizeof(FxVtx), {3, 4, 2});
     stream(vao_ui, vbo_ui, sizeof(UiVtx), {2, 2, 4});
     make_fonts();
-    Mesh station = make_station(), train = make_train(), key = make_key(), spring = make_spring(), cube;
+    Mesh station = make_station(), train = make_train(), key = make_key(), coil = make_coil(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
-    models.station = make_batch(station); models.train = make_batch(train); models.key = make_batch(key); models.spring = make_batch(spring); models.cube = make_batch(cube);
-    for (int i = 0; i < 6; i++) { Mesh m = make_gun(i); models.guns[i] = make_batch(m); }
+    models.station = make_batch(station); models.train = make_batch(train); models.key = make_batch(key); models.coil = make_batch(coil); models.cube = make_batch(cube);
+    for (int i = 0; i < 4; i++) { Mesh m = make_glove(i); models.gloves[i] = make_batch(m); }
     for (int i = 0; i < 3; i++) models.fighter[i] = make_fighter(i);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);

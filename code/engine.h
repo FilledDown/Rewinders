@@ -145,7 +145,7 @@ static void make_target(Target& t, int w, int h) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
 }
 
-struct Save { float volume = 0.7f, sens = 1; int full = 1, high = 1, bots = 1, gun = 0, style = 0, wins = 0, games = 0, best = 0, xp = 0, keys = 1; float fov = 103, tilt = 1; } save;
+struct Save { float volume = 0.7f, sens = 1; int full = 1, high = 1, bots = 1, glove = 0, style = 0, wins = 0, games = 0, best = 0, xp = 0, keys = 1; float fov = 103, tilt = 1; } save;
 static std::string save_path() {
     char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
     std::string d = std::string(a ? a : ".") + "\\Rewinders";
@@ -156,16 +156,16 @@ static std::string save_path() {
 static void load_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "r")) return;
     Save s;
-    if (fscanf_s(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f", &s.volume, &s.sens, &s.full, &s.high, &s.bots, &s.gun, &s.style, &s.wins, &s.games, &s.best, &s.xp, &s.keys, &s.fov, &s.tilt) >= 10) { // older saves stop after ten
+    if (fscanf_s(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f", &s.volume, &s.sens, &s.full, &s.high, &s.bots, &s.glove, &s.style, &s.wins, &s.games, &s.best, &s.xp, &s.keys, &s.fov, &s.tilt) >= 10) { // older saves stop after ten
         s.volume = clampf(s.volume, 0, 1); s.sens = clampf(s.sens, 0.2f, 3);
-        s.bots = std::clamp(s.bots, 0, 2); s.gun = std::clamp(s.gun, 0, 3); s.style = std::clamp(s.style, 0, 2); s.xp = std::max(0, s.xp); s.fov = clampf(s.fov, 80, 125); s.tilt = clampf(s.tilt, 0, 1.5f);
+        s.bots = std::clamp(s.bots, 0, 2); s.glove = std::clamp(s.glove, 0, 3); s.style = std::clamp(s.style, 0, 2); s.xp = std::max(0, s.xp); s.fov = clampf(s.fov, 80, 125); s.tilt = clampf(s.tilt, 0, 1.5f);
         save = s;
     }
     fclose(f);
 }
 static void write_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
-    fprintf(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f\n", save.volume, save.sens, save.full, save.high, save.bots, save.gun, save.style, save.wins, save.games, save.best, save.xp, save.keys, save.fov, save.tilt);
+    fprintf(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f\n", save.volume, save.sens, save.full, save.high, save.bots, save.glove, save.style, save.wins, save.games, save.best, save.xp, save.keys, save.fov, save.tilt);
     fclose(f);
 }
 
@@ -216,7 +216,7 @@ static void make_fonts() {
     SetTextColor(m, 0xFFFFFF); SetBkColor(m, 0);
     int x = 4, y = 4;
     for (int f = 0; f < 2; f++) {
-        HFONT font = CreateFontW(-(int)FONT_H[f], 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FF_SWISS, L"Comic Sans MS");
+        HFONT font = CreateFontW(-(int)FONT_H[f], 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FF_SWISS, f == BIG ? L"Segoe UI Black" : L"Trebuchet MS");
         HGDIOBJ was = SelectObject(m, font);
         TEXTMETRIC tm; GetTextMetrics(m, &tm);
         font_line[f] = (float)tm.tmHeight;

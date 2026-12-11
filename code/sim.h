@@ -1,4 +1,4 @@
-// The whole game without pictures or sound: arena, movement, weapons, clocks, rewind and bots.
+// The whole game without pictures or sound: arena, movement, fighting, clocks, rewind and bots.
 // World::step takes one Input per player and nothing else, so a game server could run this file alone.
 #pragma once
 #include "core.h"
@@ -11,17 +11,17 @@ constexpr float REWIND_COST = 5, REWIND_TIME = 0.35f, REWIND_BACK = 2.5f, REWIND
 constexpr float EARSHOT = 14, WARN = 8; // how far ticking carries; below WARN seconds you sense the nearest enemy
 constexpr float HX = 30, HZ = 22; // half the arena's size
 
-// --- weapons ---------------------------------------------------------------
-enum { RATCHET, LONGHAND, KNOCKER, MAINSPRING, WINDER, CRANK, BY_TRAIN, BY_CLOCK };
-struct Weapon { const char *name, *feel; float dmg, head, gap; int mag; float reload, spread, near_, far_, low; int pellets; bool automatic; float kick; };
-inline const Weapon WEAPONS[6] = {
-    {"Ratchet", "Chatters fast. Forgiving up close.", 14, 1.25f, 60 / 780.f, 32, 1.4f, 0.028f, 10, 24, 0.4f, 1, true, 0.006f},
-    {"Longhand", "Slow and exact. Two headshots kill.", 34, 1.5f, 0.25f, 10, 1.7f, 0.001f, 60, 61, 1, 1, false, 0.018f},
-    {"Knocker", "One huge blast. Get close.", 11, 1, 0.8f, 4, 2.2f, 0.06f, 5, 16, 0.12f, 10, false, 0.045f},
-    {"Mainspring", "Fires springs. Launches you too.", 85, 1, 1.1f, 4, 2, 0, 0, 0, 1, 1, false, 0.04f},
-    {"Winder", "The pistol you swap to.", 25, 1.25f, 0.165f, 8, 1, 0.006f, 20, 40, 0.6f, 1, false, 0.012f},
-    {"Crank", "Lunge. Deadly from behind.", 55, 1, 0.8f, 1, 0, 0, 0, 0, 1, 1, false, 0},
+// --- fighting: what can stop you ---------------------------------------------
+enum { PUNCH, HOOK, SMASH, KICK, TACKLE, STOMP, SLAM, BY_TRAIN, BY_CLOCK, HOWS };
+// back: damage times this when you hit the key on their back. steal: seconds you take off their clock doing it.
+struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; };
+inline const Glove GLOVES[4] = {
+    {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f},
+    {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f},
+    {"hammers", "slow and huge. send people flying into walls.", 23, 39, 60, 0.45f, 2.8f, 1.7f, 1.3f, 2.5f, 0.65f},
+    {"pinchers", "quick claws. made for stealing time from behind.", 12, 21, 36, 0.25f, 2.6f, 0.5f, 1.8f, 5.0f, 0.70f},
 };
+constexpr float PARRY = 0.2f, CHARGE = 0.6f, KICK_WAIT = 1.4f;
 
 // --- arena -----------------------------------------------------------------
 enum { ENAMEL, TILE, WALL, WOOD, BRASS, IRON, GLOW, STONE }; // how the graphics card should paint a surface
@@ -250,7 +250,8 @@ inline void build_arena() { // Terminus: x is west to east, z is north to south
 }
 
 // --- players ---------------------------------------------------------------
-struct Input { float x = 0, z = 0, yaw = 0, pitch = 0; bool fire = false, jump = false, slide = false, rewind = false, reload = false, melee = false; int slot = 0; };
+struct Input { float x = 0, z = 0, yaw = 0, pitch = 0; bool fire = false, jump = false, slide = false, rewind = false, kick = false, block = false; };
+enum { IDLE, JABBING, HOOKING, CHARGING, SMASHING, KICKING };
 struct Past { V3 p; float hp; };
 enum { ON_FEET, VAULT, MANTLE, ZIPPING };
 struct Parkour {
@@ -261,11 +262,12 @@ struct Parkour {
 };
 struct Player {
     V3 p, v;
-    float yaw = 0, pitch = 0, punch = 0, hp = 100, clock = LIFE, age = 0, dead_t = 0;
+    float yaw = 0, pitch = 0, hp = 100, clock = LIFE, age = 0, dead_t = 0;
     bool alive = false, ground = false, started = false, low = false, out = false;
     float slide = 0, slide_cd = 0, coyote = 0, jump_buf = 0, stride = 0;
-    int main = RATCHET, slot = 0, ammo[2] = {1, 1};
-    float cool = 0, reload = 0, swap = 0, melee = 0, melee_cd = 0, shot_t = 9;
+    int glove = 0, act = IDLE, combo = 0, knock_by = -1;
+    bool struck = false, queued = false; // struck: this swing has already done its damage
+    float act_t = 0, since = 9, charge = 0, guard = -1, guard_cd = 0, stun = 0, kick_cd = 0, knock_t = 9, hit_t = 9, tackle_cd = 0;
     float rewind_cd = 0, rewinding = -1, since_rewind = 9;
     std::vector<Past> past;
     Parkour k;
@@ -274,19 +276,20 @@ struct Player {
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
     int hurt_by = -1, style = 0;
     std::string name;
-    int weapon() const { return slot ? WINDER : main; }
+    // How long the current swing lasts, and when in it the hit lands
+    float swing() const { float g = GLOVES[glove].gap; return act == JABBING ? g : act == HOOKING ? g * 1.5f : act == SMASHING ? 0.5f : act == KICKING ? 0.42f : 0; }
+    float impact() const { return act == SMASHING ? 0.08f : act == KICKING ? 0.12f : swing() * 0.33f; }
     float tall() const { return low ? LOW : TALL; }
     V3 eye() const { return p + V3{0, low ? 1.0f : 1.62f, 0}; }
 };
 inline V3 facing(float yaw, float pitch) { return {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)}; }
 inline float wrap(float a) { while (a > PI) a -= TAU; while (a < -PI) a += TAU; return a; }
 
-enum { E_SHOT, E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BOOM, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_RELOAD, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP };
+enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP };
 struct Event { int type, a = -1, b = -1, n = 0; V3 p, q; float x = 0; };
-struct Spring { V3 p, v; int from; float t; };
 struct Brain { // what a bot is thinking
     int target = -1, prey = -1;
-    float skill = 0.5f, scan = 0, react = 0, strafe = 1, strafe_t = 0, repath = 0, prey_t = 0, stuck_t = 0;
+    float skill = 0.5f, scan = 0, react = 0, strafe = 1, strafe_t = 0, repath = 0, prey_t = 0, stuck_t = 0, hit_t = 0, hold = 0, guard = 0;
     V3 seen, stuck_p, roam;
     std::vector<int> path;
     size_t at = 0;
@@ -295,11 +298,10 @@ struct Brain { // what a bot is thinking
 struct World {
     Player pl[PLAYERS];
     Brain brain[PLAYERS];
-    std::vector<Spring> springs;
     std::vector<Event> events;
     float time = 0, left = MATCH, countdown = 3, train_x = 1e6f, over_t = 0;
     bool over = false, overtime = false, final_wind = false;
-    int winner = -1, kills_by[8] = {}, last_out = -1;
+    int winner = -1, kills_by[HOWS] = {}, last_out = -1;
     Rng rng{1};
     struct Harm { int to, from, how; float n; };
     std::vector<Harm> harms;
@@ -310,7 +312,7 @@ struct World {
         static const char* names[PLAYERS] = {"You", "Bobbin", "Sprocket", "Mabel", "Tock", "Pip", "Ludo", "Flint"};
         for (int i = 0; i < PLAYERS; i++) {
             pl[i].name = names[i];
-            pl[i].main = i ? rng.below(4) : RATCHET;
+            pl[i].glove = i ? rng.below(4) : 0;
             pl[i].style = i % 3;
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
         }
@@ -356,9 +358,8 @@ struct World {
         p.p = at; p.v = {};
         p.yaw = atan2f(at.x, at.z); p.pitch = 0;
         p.hp = 100; p.clock = cap(); p.age = 0; p.alive = true; p.started = false; p.ground = true; p.low = false;
-        p.slide = p.slide_cd = p.cool = p.reload = p.swap = p.melee = p.melee_cd = p.rewind_cd = 0;
-        p.rewinding = -1; p.since_rewind = p.hurt_t = p.shot_t = 9; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
-        p.ammo[0] = WEAPONS[p.main].mag; p.ammo[1] = WEAPONS[WINDER].mag;
+        p.slide = p.slide_cd = p.stun = p.kick_cd = p.guard_cd = p.tackle_cd = p.charge = p.rewind_cd = 0; p.act = IDLE; p.guard = -1; p.queued = false;
+        p.rewinding = -1; p.since_rewind = p.hurt_t = p.hit_t = p.knock_t = p.since = 9; p.knock_by = -1; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
         p.past.clear(); p.k = {};
         memset(p.dealt, 0, sizeof p.dealt);
         brain[i].path.clear(); brain[i].target = brain[i].prey = -1; brain[i].prey_t = 0; brain[i].roam = at; brain[i].stuck_p = at;
@@ -452,9 +453,10 @@ struct World {
             if (!c.slide || want < 6) p.slide = 0;
         } else if (p.ground) {
             float most = (RUN + FLOW * k.flow) * (k.hard_t < 0.35f ? 0.55f : 1.f);
+            if (p.guard >= 0) most = 5.5f;
             float goal = sp > most && dot(h, wish) > 0 ? std::max(most, sp - 8 * TICK) : most;
             V3 d = wish * goal - h;
-            float l = len(d), step_ = 75 * TICK;
+            float l = len(d), step_ = (p.knock_t < 0.4f || p.stun > 0 ? 14 : 75) * TICK; // you skid when you have been hit
             h += l > step_ ? d * (step_ / l) : d;
         } else if (wl > 0.1f) { // in the air you keep your speed and bend where it points
             V3 d = norm(wish);
@@ -534,7 +536,14 @@ struct World {
                 feed(p, vault ? 0.12f : 0.04f);
                 say(vault ? E_VAULT : E_MANTLE, i, -1, p.p);
                 return;
-            } else v = 0;
+            } else {
+                if (p.knock_t < 0.8f && fabsf(v) > 7 && rise > CLIMB) { // knocked into a wall
+                    p.knock_t = 9; p.stun = std::max(p.stun, 0.35f);
+                    harm(i, p.knock_by, 18, SLAM);
+                    say(E_SLAM, i, p.knock_by, p.p);
+                }
+                v = 0;
+            }
         }
         p.v.y -= GRAVITY * TICK * (running ? 0.f : 1.f);
         V3 q = p.p;
@@ -581,74 +590,138 @@ struct World {
         if (n <= 0 || !pl[to].alive || (!pl[to].started && pl[to].age < 2)) return;
         harms.push_back({to, from, how, n});
     }
-    void shoot(int i) {
-        Player& p = pl[i];
-        int w = p.weapon();
-        const Weapon& k = WEAPONS[w];
-        p.cool = k.gap; p.ammo[p.slot]--; p.shot_t = 0;
-        V3 eye = p.eye(), aim = facing(p.yaw, p.pitch + p.punch);
-        V3 x = norm(cross(aim, {0, 1, 0})), y = cross(x, aim);
-        if (w == MAINSPRING) {
-            springs.push_back({eye + aim * 0.5f, aim * 34.f, i, 0});
-            say(E_SHOT, i, -1, eye, eye + aim, w);
-        } else {
-            float spread = k.spread + (w == LONGHAND && (p.slide > 0 || !p.ground) ? 0.05f : 0);
-            float total[PLAYERS] = {};
-            for (int n = 0; n < k.pellets; n++) {
-                float a = rng.f() * TAU, r = sqrtf(rng.f()) * spread;
-                V3 d = norm(aim + x * (cosf(a) * r) + y * (sinf(a) * r));
-                Hit h = trace(i, eye, d, 120);
-                if (h.who >= 0) total[h.who] += k.dmg * lerpf(1, k.low, clampf((h.t - k.near_) / (k.far_ - k.near_), 0, 1)) * (h.head ? k.head : 1);
-                say(E_SHOT, i, h.who, eye, eye + d * h.t, w, h.head ? 1.f : 0.f);
-            }
-            for (int j = 0; j < PLAYERS; j++) harm(j, i, total[j], w);
-        }
-        p.punch = std::min(p.punch + k.kick, 0.09f);
-    }
-    void arm(int i, const Input& c) {
-        Player& p = pl[i];
-        p.cool -= TICK; p.swap -= TICK; p.melee_cd -= TICK; p.shot_t += TICK;
-        p.punch *= 1 - 9 * TICK;
-        int slot = c.slot ? 1 : 0;
-        if (slot != p.slot) { p.slot = slot; p.swap = slot ? 0.18f : 0.35f; p.reload = 0; p.cool = 0; }
-        const Weapon& k = WEAPONS[p.weapon()];
-        int& ammo = p.ammo[p.slot];
-        if (p.reload > 0 && (p.reload -= TICK) <= 0) ammo = k.mag;
-        bool idle = p.swap <= 0 && p.reload <= 0 && p.melee <= 0;
-        if (idle && ((c.reload && !p.was.reload && ammo < k.mag) || (ammo <= 0 && p.cool <= 0.05f))) { p.reload = k.reload; say(E_RELOAD, i, -1, p.p, {}, p.weapon()); }
-        else if (idle && c.melee && !p.was.melee && p.melee_cd <= 0) {
-            p.melee = 0.25f; p.melee_cd = WEAPONS[CRANK].gap;
-            p.v += V3{-sinf(p.yaw), 0, -cosf(p.yaw)} * 5.f;
-            say(E_SWING, i, -1, p.p);
-        } else if (idle && p.cool <= 0 && ammo > 0 && c.fire && (k.automatic || !p.was.fire || p.weapon() == KNOCKER || p.weapon() == MAINSPRING)) shoot(i);
-        if (p.melee > 0) {
-            float before = p.melee;
-            p.melee -= TICK;
-            if (before > 0.15f && p.melee <= 0.15f) {
-                V3 f = facing(p.yaw, p.pitch);
-                int best = -1; float bd = 2.7f;
-                for (int j = 0; j < PLAYERS; j++) {
-                    if (j == i || !pl[j].alive) continue;
-                    V3 d = pl[j].p + V3{0, 1, 0} - p.eye() + V3{0, 0.4f, 0};
-                    float l = len(d);
-                    if (l < bd && dot(norm(d), f) > 0.6f && sees(p.eye(), pl[j].eye())) { bd = l; best = j; }
-                }
-                if (best >= 0) harm(best, i, dot(facing(pl[best].yaw, 0), facing(p.yaw, 0)) > 0.5f ? 100.f : WEAPONS[CRANK].dmg, CRANK);
-            }
-        }
-    }
-    void boom(const Spring& s, int direct) {
-        say(E_BOOM, s.from, -1, s.p);
-        if (direct >= 0) harm(direct, s.from, WEAPONS[MAINSPRING].dmg, MAINSPRING);
+    // The enemy you'd hit swinging now, or -1
+    int in_reach(int i, float reach, float arc) const {
+        const Player& p = pl[i];
+        V3 f = facing(p.yaw, p.pitch), eye = p.eye();
+        int best = -1; float bs = 1e9f;
         for (int j = 0; j < PLAYERS; j++) {
-            Player& q = pl[j];
-            if (!q.alive) continue;
-            V3 d = q.p + V3{0, q.tall() * 0.5f, 0} - s.p;
-            float l = len(d), f = 1 - l / 3.6f;
-            if (f <= 0 || !sees(s.p - norm(s.v) * 0.2f, q.p + V3{0, q.tall() * 0.5f, 0})) continue;
-            q.v += norm(d + V3{0, 0.5f, 0}) * (11 * std::min(1.f, f + 0.35f));
-            if (q.v.y > 0) q.ground = false;
-            if (j != direct) harm(j, s.from, j == s.from ? 24 * f : 65 * std::min(1.f, f + 0.15f), MAINSPRING);
+            if (j == i || !pl[j].alive) continue;
+            V3 d = pl[j].p + V3{0, pl[j].tall() * 0.65f, 0} - eye;
+            float l = len(d), a = dot(norm(d), f);
+            if (l > reach || (a < arc && l > 0.9f) || a < 0 || !sees(eye, pl[j].eye())) continue;
+            if (l - a * 2 < bs) { bs = l - a * 2; best = j; }
+        }
+        return best;
+    }
+    void swing(int i, int act_) {
+        Player& p = pl[i];
+        const Glove& g = GLOVES[p.glove];
+        p.act = act_; p.act_t = 0; p.struck = false; p.charge = act_ == SMASHING ? p.charge : 0;
+        // Swings carry you at whoever you are swinging at
+        int j = in_reach(i, g.reach + (act_ == SMASHING ? 3.5f : 1.8f), 0.8f);
+        if (j >= 0) {
+            V3 d = pl[j].p - p.p; d.y = 0;
+            float l = len(d), want = act_ == SMASHING ? 13.f : 8.5f;
+            d = norm(d);
+            if (l > 1.3f && dot(p.v, d) < want) p.v += d * (want - dot(p.v, d));
+        } else if (act_ == SMASHING) p.v += V3{-sinf(p.yaw), 0, -cosf(p.yaw)} * 4.f;
+        say(E_SWING, i, -1, p.p, {}, act_);
+    }
+    void land(int i, int j, int how) {
+        Player &p = pl[i], &q = pl[j];
+        if (!q.started && q.age < 2) return;
+        const Glove& g = GLOVES[p.glove];
+        V3 d = q.p - p.p; d.y = 0; d = norm(d);
+        float dmg = how == PUNCH ? g.jab : how == HOOK ? g.hook : how == SMASH ? g.smash * lerpf(0.7f, 1, p.charge) : 14;
+        dmg *= 1 + 0.6f * clampf((hypotf(p.v.x, p.v.z) - RUN) / 9, 0, 1); // speed is damage
+        bool front = dot(facing(q.yaw, 0), d) < -0.25f, behind = dot(facing(q.yaw, 0), d) > 0.45f;
+        float knock = how == PUNCH ? 3.f : how == HOOK ? 8.f : 13.f, stun = how == PUNCH ? 0 : how == HOOK ? 0.2f : how == SMASH ? 0.45f : 0.35f;
+        if (how != KICK) knock *= g.knock;
+        if (q.guard >= 0 && front) {
+            if (how != KICK && q.guard < PARRY) { // caught it: they reel, you gain time
+                p.stun = 0.8f; p.act = IDLE; p.v = d * -7.f; p.hit_t = 9;
+                q.clock = std::min(cap(), q.clock + 1); q.guard_cd = 0;
+                say(E_PARRY, j, i, q.p);
+                return;
+            }
+            if (how == PUNCH || how == HOOK) {
+                harm(j, i, dmg * 0.2f, how);
+                q.v += d * (knock * 0.4f);
+                say(E_BLOCK, j, i, q.p);
+                return;
+            }
+            q.guard_cd = 1.5f; stun = 0.7f; // kicks and smashes go straight through
+            say(E_BREAK, j, i, q.p);
+        }
+        if (behind && how != KICK) { // the key
+            dmg *= g.back;
+            float s = std::min(g.steal, std::max(0.f, q.clock - 0.2f));
+            q.clock -= s; p.clock = std::min(cap(), p.clock + s);
+            say(E_STEAL, i, j, q.p, {}, 0, s);
+        }
+        p.hit_t = 0;
+        harm(j, i, dmg, how);
+        shove(j, i, d, knock, stun);
+    }
+    void shove(int j, int by, V3 d, float knock, float stun) {
+        Player& q = pl[j];
+        q.v = V3{q.v.x * 0.3f, q.v.y, q.v.z * 0.3f} + d * knock;
+        if (knock > 5) { q.v.y = std::max(q.v.y, knock * 0.36f); q.ground = false; q.knock_t = 0; q.knock_by = by; }
+        q.k.move = ON_FEET; q.k.wall = {}; q.slide = 0; q.guard = -1;
+        q.stun = std::max(q.stun, stun);
+    }
+    void fight(int i, const Input& c) {
+        Player& p = pl[i];
+        const Glove& g = GLOVES[p.glove];
+        p.act_t += TICK; p.since += TICK; p.hit_t += TICK; p.kick_cd -= TICK; p.guard_cd -= TICK; p.knock_t += TICK; p.tackle_cd -= TICK;
+        if (p.stun > 0) { p.stun -= TICK; p.act = IDLE; p.guard = -1; p.charge = 0; p.queued = false; return; }
+        bool press = c.fire && !p.was.fire, free_ = p.act == IDLE || p.act == CHARGING;
+        if (c.block && free_ && p.guard_cd <= 0) { p.act = IDLE; p.charge = 0; p.queued = false; p.guard = p.guard < 0 ? 0 : p.guard + TICK; return; }
+        if (p.guard >= 0) p.guard_cd = 0.25f; // so tapping block can't parry everything
+        p.guard = -1;
+        if (c.kick && !p.was.kick && p.kick_cd <= 0 && free_) { p.kick_cd = KICK_WAIT; swing(i, KICKING); return; }
+        if (p.act == IDLE) {
+            if (press || p.queued) {
+                p.queued = false;
+                p.combo = p.since < 0.55f ? (p.combo + 1) % 3 : 0;
+                swing(i, p.combo == 2 ? HOOKING : JABBING);
+            }
+        } else if (p.act == CHARGING) {
+            float before = p.charge;
+            p.charge = std::min(1.f, p.act_t / CHARGE);
+            if (before < 1 && p.charge >= 1) say(E_CHARGE, i, -1, p.p);
+            if (!c.fire) { if (p.charge > 0.4f) swing(i, SMASHING); else p.act = IDLE; }
+        } else {
+            if (press) p.queued = true;
+            if (!p.struck && p.act_t >= p.impact()) {
+                p.struck = true;
+                int how = p.act == JABBING ? PUNCH : p.act == HOOKING ? HOOK : p.act == SMASHING ? SMASH : KICK;
+                float reach = how == KICK ? 2.7f : g.reach + (how == SMASH ? 0.6f : 0), arc = how == KICK ? 0.6f : g.arc;
+                if (arc < 0.5f) { // wide gloves hit everyone in front
+                    for (int j = 0; j < PLAYERS; j++) {
+                        if (j == i || !pl[j].alive) continue;
+                        V3 d = pl[j].p + V3{0, pl[j].tall() * 0.65f, 0} - p.eye();
+                        if (len(d) < reach && dot(norm(d), facing(p.yaw, p.pitch)) > arc && sees(p.eye(), pl[j].eye())) land(i, j, how);
+                    }
+                } else if (int j = in_reach(i, reach, arc); j >= 0) land(i, j, how);
+            }
+            if (p.act != IDLE && p.act_t >= p.swing()) {
+                bool punch = p.act == JABBING || p.act == HOOKING;
+                p.act = IDLE; p.since = 0;
+                if (punch && c.fire && !p.queued) { p.act = CHARGING; p.act_t = 0; } // keep holding to wind up a smash
+            }
+        }
+    }
+    // Sliding into legs, and landing on heads
+    void collide() {
+        for (int i = 0; i < PLAYERS; i++) for (int j = 0; j < PLAYERS; j++) {
+            Player &p = pl[i], &q = pl[j];
+            if (i == j || !p.alive || !q.alive || p.rewinding >= 0) continue;
+            V3 d = q.p - p.p;
+            float flat = hypotf(d.x, d.z);
+            if (p.slide > 0 && p.tackle_cd <= 0 && flat < 1.25f && fabsf(d.y) < 0.9f && hypotf(p.v.x, p.v.z) > 7 && (q.started || q.age > 2)) {
+                p.tackle_cd = 0.8f; p.hit_t = 0;
+                harm(j, i, 16, TACKLE);
+                shove(j, i, norm({p.v.x, 0, p.v.z}), 6, 0.7f);
+            }
+            float above = p.p.y - (q.p.y + q.tall());
+            if (!p.ground && p.v.y < -5 && flat < 0.95f && above > -0.6f && above < 0.3f && (q.started || q.age > 2)) {
+                p.v.y = 9.5f; p.hit_t = 0; p.k.air = 0; p.k.climb = 0.6f;
+                feed(p, 0.15f);
+                harm(j, i, 42, STOMP);
+                shove(j, i, {}, 0, 0.5f);
+            }
         }
     }
 
@@ -672,14 +745,16 @@ struct World {
         }
         if (c.rewind && !p.was.rewind) {
             if (p.clock > REWIND_COST + 1 && p.rewind_cd <= 0 && p.past.size() > 30) {
-                p.clock -= REWIND_COST; p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.reload = 0; p.k = {};
+                p.clock -= REWIND_COST; p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.stun = p.charge = 0; p.act = IDLE; p.guard = -1; p.k = {};
                 say(E_REWIND, i, -1, p.p, p.past[0].p);
             } else say(E_DRY, i, -1, p.p);
         }
-        walk(i, c);
+        Input can = c;
+        if (p.stun > 0) { can.x = can.z = 0; can.jump = can.slide = false; }
+        walk(i, can);
         p.past.push_back({p.p, p.hp});
         if (p.past.size() > size_t(REWIND_BACK / TICK)) p.past.erase(p.past.begin());
-        arm(i, c);
+        fight(i, c);
         p.was = c;
     }
 
@@ -693,19 +768,7 @@ struct World {
             return;
         }
         for (int i = 0; i < PLAYERS; i++) if (pl[i].alive) act(i, in[i]);
-        for (size_t s = 0; s < springs.size();) {
-            Spring& q = springs[s];
-            q.t += TICK; q.v.y -= 4 * TICK;
-            V3 d = q.v * TICK;
-            float l = len(d);
-            Hit h = trace(q.from, q.p, d * (1 / l), l);
-            if (h.who >= 0 || h.t < l || q.t > 3) {
-                q.p += d * ((h.t - 0.05f) / l);
-                Spring gone = q;
-                springs.erase(springs.begin() + s);
-                boom(gone, h.who);
-            } else { q.p += d; s++; }
-        }
+        collide();
         // Train
         float phase = train_phase(), was = fmodf(time - TICK + 45, 45);
         if (phase >= 37.5f && was < 37.5f) say(E_HORN, -1, -1, {0, 2, 16});
@@ -789,36 +852,30 @@ struct World {
         if ((b.strafe_t -= TICK) <= 0) { b.strafe_t = rng.in(0.35f, 1.0f); b.strafe = rng.f() < 0.5f ? -1.f : 1.f; }
         V3 go; // where to walk, in the world
         float want_yaw = p.yaw, want_pitch = 0;
-        static const float LIKES[4] = {8, 18, 3, 11};
         bool follow = true;
+        b.guard -= TICK; b.hold -= TICK; b.hit_t -= TICK;
         if (b.target >= 0 && pl[b.target].alive) {
             const Player& t = pl[b.target];
             b.seen = t.p; b.react -= TICK;
-            V3 aim = t.eye() - V3{0, 0.4f, 0}, d = aim - eye;
-            float l = std::max(len(d), 0.5f);
-            c.slot = p.slot;
-            if (p.slot == 0 && p.ammo[0] <= 0 && l < 14 && p.main != WINDER) c.slot = 1;
-            if (p.slot == 1 && p.ammo[1] <= 0) c.slot = 0;
-            if (p.weapon() == MAINSPRING) d = t.p + V3{0, 0.5f, 0} + t.v * (l / 34) - eye;
-            float off = lerpf(0.075f, 0.016f, b.skill) * (1 + 0.06f * len(t.v));
+            V3 d = t.p + V3{0, t.tall() * 0.65f, 0} - eye;
+            float l = std::max(len(d), 0.5f), off = lerpf(0.2f, 0.05f, b.skill);
             want_yaw = atan2f(-d.x, -d.z) + off * 2 * noise({time * 1.6f, i * 9.f, 0});
-            want_pitch = atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)) + off * noise({time * 1.6f, i * 9.f, 50});
-            float like = LIKES[p.main];
+            want_pitch = atan2f(d.y, hypotf(d.x, d.z));
             V3 toward = norm({d.x, 0, d.z}), across{-toward.z, 0, toward.x};
-            bool level_ = fabsf(t.p.y - p.p.y) < 1.2f;
-            follow = l > like * 1.4f && (!level_ || l > 16);
-            if (!follow) go = across * b.strafe + toward * (l > like ? 0.9f : l < like * 0.5f ? -0.7f : 0.f);
-            float miss = hypotf(wrap(want_yaw - p.yaw), want_pitch - p.pitch);
-            float reach = p.weapon() == KNOCKER ? 8.f : 60.f;
-            if (b.react <= 0 && miss < 0.04f + 0.5f / l && l < reach) c.fire = WEAPONS[p.weapon()].automatic || !p.was.fire;
-            if (l < 2.4f && b.react <= 0 && rng.f() < 0.1f) c.melee = true;
-            if (p.ground && rng.f() < 0.008f + 0.012f * b.skill) c.jump = true;
-            if (p.ground && rng.f() < 0.01f * b.skill) c.slide = true;
-            if (p.slide > 0) c.slide = true;
+            follow = fabsf(t.p.y - p.p.y) > 1.3f || l > 9;
+            if (!follow) go = l > 2.3f ? toward + across * (b.strafe * 0.35f) : across * (b.strafe * 0.9f) + toward * (l < 1.3f ? -0.5f : 0.25f);
+            float reach = GLOVES[p.glove].reach;
+            bool ready = b.react <= 0 && fabsf(wrap(want_yaw - p.yaw)) < 0.5f;
+            if (ready && l < reach + 0.7f && b.hit_t <= 0) { c.fire = !p.was.fire; if (c.fire) b.hit_t = lerpf(0.34f, 0.08f, b.skill) * rng.in(0.6f, 1.5f); }
+            if (ready && l < 6 && l > 2.5f && b.hold < -3 && rng.f() < 0.01f) b.hold = rng.in(0.7f, 1.1f); // winds up a smash on the way in
+            if (b.hold > 0) c.fire = true;
+            bool threat = l < 3.6f && (t.act == JABBING || t.act == HOOKING || t.act == SMASHING) && t.act_t < 0.12f && dot(facing(t.yaw, 0), toward) < -0.6f;
+            if (threat && b.guard < -0.4f && rng.f() < 0.02f + 0.05f * b.skill) b.guard = rng.in(0.25f, 0.5f);
+            if (b.guard > 0) { c.block = true; c.fire = false; }
+            if (l < 2.4f && ready && rng.f() < (t.guard >= 0 ? 0.03f + 0.08f * b.skill : 0.004f)) c.kick = true;
+            if (p.ground && l > 3 && l < 6.5f && len(p.v) > 7 && rng.f() < 0.012f * b.skill) c.slide = true;
+            if (p.ground && rng.f() < 0.006f + 0.01f * b.skill) c.jump = true;
             if (p.hp < 45 && p.hurt_t < 0.4f && p.clock > 9 && rng.f() < 0.05f * b.skill) c.rewind = true;
-        } else {
-            c.slot = 0;
-            c.reload = p.ammo[0] < WEAPONS[p.main].mag / 2 && rng.f() < 0.05f;
         }
         if (follow) { // hunt: walk to the nearest ticking you can hear
             b.prey_t -= TICK;

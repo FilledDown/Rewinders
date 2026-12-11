@@ -78,20 +78,31 @@ Speed is something you build and keep. Running and every trick fill a **flow** b
 
 Nothing goes faster than 18 m/s. The style is inspired by Untitled Tag Game on Roblox.
 
-## 5. Weapons
+## 5. Fighting
 
-100 health. Pick one main weapon; everyone also has the Winder and Crank. All are unlocked from the start.
+Hand to hand, decided 2026-12-10. 100 health. There are no guns.
 
-| Weapon | Feel | Damage | Fastest kill | Best range | Weakness |
-|---|---|---|---|---|---|
-| **Ratchet** (SMG) | Chattering, forgiving | 14, 780/min | 0.54 s | 0-15 m | Weak far away |
-| **Longhand** (rifle) | Precise, heavy | 34, head 51 | 0.25 s (two headshots) | 12-50 m | Poor while sliding |
-| **Knocker** (shotgun) | One big decision | 110 point blank | Instant | 0-6 m | 4 shots, slow reload |
-| **Mainspring** (launcher) | Also launches you | 85 + splash | 1.1 s | 5-25 m | Dodgeable, hurts you |
-| **Winder** (pistol) | Fastest swap | 25 | 0.5 s | 0-20 m | 8 shots |
-| **Crank** (melee) | Lunge | 55, back 100 | Instant from behind | 2.5 m | Risky |
+| Attack | How | Damage (Springers) | Notes |
+|---|---|---|---|
+| Jab, jab, hook | Click three times | 14, 14, 25 | The hook shoves |
+| Smash | Hold after a punch, let go | Up to 42 | Goes through a block |
+| Kick | E | 14 | Breaks a block. Big shove. |
+| Slide tackle | Slide into someone | 16 | Trips them |
+| Stomp | Land on a head | 42 | You bounce off |
+| Wall slam | Shove someone into a wall | 18 extra | |
 
-Balance rule: no main weapon above 35% of kills or below 15%.
+- **Speed is damage.** Moving faster than a run adds up to 60%.
+- **The key is the weak spot.** Hitting someone's back does 40% more and moves 2.5 seconds from their clock to yours.
+- **Block** soaks up 80% from the front. **Block in the last 0.2 seconds** and the attacker is stunned, and you gain a second.
+- **Rewind gets you out of a stun.** That is the main reason to save 5 seconds.
+- **The train** is fair game: kick people into it.
+
+| Gloves | Feel |
+|---|---|
+| Springers | Boxing gloves on springs. All-round, longest reach. |
+| Clappers | Cymbals. Fast, and hit everyone in front. |
+| Hammers | Slow, heavy, biggest shove. |
+| Pinchers | Fast and weak, but 80% more from behind and steals 5 seconds. |
 
 ## 6. First arena: Terminus
 
@@ -125,8 +136,8 @@ WORKSHOP|===ramp==|  open, mid  |==ramp===| MARKET
 - **Fighters:** tall Conductor, round Drummer, thin Acrobat. Different shapes, identical hitboxes.
 - **Materials:** chipped paint, brass, printed tin, warm window light.
 - **Colours:** cream `#F3E7CF`, ink `#22201D`, signal red `#D6402B`, station blue `#2B5C8A`, brass `#C69A45`. Red is reserved for danger.
-- **Screen:** hand-written lowercase text with thick ink outlines. The dial sits bottom centre, with health, ammo and flow around it. Abilities are little files on the left; the keys you press show on the right.
-- **Menus:** windows on a toy computer, with 3D pictures of the weapons and fighters.
+- **Screen:** a train ticket along the top with your place, the time and your kills. The dial, now an alarm clock, sits bottom centre with health, combo and flow around it. Round ability buttons bottom left, the keys you press bottom right.
+- **Menus:** a title in toy blocks, buttons that are train tickets, and cards with market-stall awnings.
 - **Sound:** ticking is the music. Each player's ticking speeds up as they run low, so good players fight by ear.
 
 ## 8. Progression (nothing affects power)

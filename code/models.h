@@ -249,52 +249,35 @@ inline Mesh make_key() {
     return m;
 }
 
-// --- weapons: they point down -Z, held at the origin ------------------------------
-inline Mesh make_gun(int w) {
+// --- gloves: worn at the end of an arm, pointing down -Y --------------------------
+inline Mesh make_glove(int w) {
     using namespace paint;
     Mesh m;
-    const V3 steel = hex(0x50555B), wood = hex(0x8A5230);
-    auto bar = [&](V3 c, V3 h, V3 k, int mat) { slab(m, c, h, k, mat); };
-    auto pipe = [&](float x, float y, float r, float z0, float z1, V3 k, int mat) { m.add(rod(r, z0, z1, k, mat), move({x, y, 0})); };
-    if (w != CRANK) { slab(m, move({0, -0.09f, 0.04f}) * rotX(0.3f), {0.022f, 0.08f, 0.03f}, wood, WOOD); bar({0, -0.03f, -0.06f}, {0.006f, 0.03f, 0.03f}, BRASSY, BRASS); }
-    if (w == RATCHET) {
-        bar({0, 0.02f, -0.1f}, {0.035f, 0.045f, 0.2f}, RED, ENAMEL);
-        pipe(0, 0.03f, 0.018f, -0.52f, -0.28f, steel, IRON);
-        pipe(0, 0.03f, 0.03f, -0.42f, -0.3f, BRASSY, BRASS);
-        m.add(of(tube(0.085f, 0.085f, 0.07f, 18, true, plain(steel)), IRON), move({0, -0.07f, -0.2f}) * rotZ(PI / 2));
-        for (int i = 0; i < 12; i++) slab(m, move({0.042f, 0.03f, -0.08f}) * rotX(TAU * i / 12) * move({0, 0.05f, 0}), {0.008f, 0.012f, 0.008f}, BRASSY, BRASS);
-        m.add(of(tube(0.045f, 0.045f, 0.018f, 16, true, plain(BRASSY)), BRASS), move({0.04f, 0.03f, -0.08f}) * rotZ(PI / 2));
-        bar({0, 0.075f, -0.22f}, {0.005f, 0.012f, 0.005f}, BRASSY, BRASS);
-    } else if (w == LONGHAND) {
-        bar({0, -0.005f, 0.0f}, {0.026f, 0.04f, 0.24f}, wood, WOOD);
-        bar({0, -0.03f, 0.22f}, {0.024f, 0.06f, 0.07f}, wood, WOOD);
-        pipe(0, 0.035f, 0.016f, -0.95f, -0.1f, BRASSY, BRASS);
-        pipe(0, 0.035f, 0.024f, -0.98f, -0.9f, steel, IRON);
-        bar({0, 0.015f, -0.4f}, {0.018f, 0.016f, 0.2f}, wood, WOOD);
-        m.add(ring(0.03f, 0.006f, BRASSY), move({0, 0.085f, -0.12f}));
-        bar({0, 0.06f, -0.93f}, {0.004f, 0.015f, 0.004f}, RED, GLOW);
-    } else if (w == KNOCKER) {
-        for (float s : {-1.f, 1.f}) { pipe(s * 0.032f, 0.03f, 0.032f, -0.5f, 0.02f, steel, IRON); pipe(s * 0.032f, 0.03f, 0.037f, -0.5f, -0.46f, BRASSY, BRASS); }
-        bar({0, -0.01f, 0.05f}, {0.05f, 0.04f, 0.12f}, BLUE, ENAMEL);
-        bar({0, -0.015f, -0.28f}, {0.05f, 0.03f, 0.1f}, wood, WOOD);
-    } else if (w == MAINSPRING) {
-        pipe(0, 0.03f, 0.065f, -0.46f, 0.1f, GREEN, ENAMEL);
-        for (int i = 0; i < 7; i++) m.add(ring(0.078f, 0.013f, BRASSY), move({0, 0.03f, -0.05f - i * 0.06f}));
-        pipe(0, 0.03f, 0.085f, -0.52f, -0.46f, CREAM, ENAMEL);
-        pipe(0, 0.03f, 0.055f, -0.53f, -0.5f, INK, IRON);
-    } else if (w == WINDER) {
-        bar({0, 0.025f, -0.08f}, {0.022f, 0.032f, 0.13f}, CREAM, ENAMEL);
-        pipe(0, 0.035f, 0.014f, -0.28f, -0.2f, steel, IRON);
-        m.add(of(make_key(), BRASS), move({0, 0.03f, 0.05f}) * scale({0.15f, 0.15f, 0.15f}));
-    } else {
-        bar({0, 0.02f, -0.22f}, {0.02f, 0.02f, 0.24f}, steel, IRON);
-        m.add(of(tube(0.03f, 0.03f, 0.2f, 12, true, plain(RED)), ENAMEL), move({0, 0.12f, -0.45f}));
-        m.add(ring(0.05f, 0.018f, BRASSY), move({0, 0.02f, 0.04f}) * rotY(PI / 2));
+    auto blob = [&](V3 p, float r, V3 k, float squash = 1) { m.add(of(ball(r, squash, 12, 16, true, k), ENAMEL), move(p)); };
+    auto pipe = [&](V3 p, float r0, float r1, float l, V3 k, int mat) { m.add(of(tube(r0, r1, l, 18, true, plain(k)), mat), move(p)); };
+    if (w == 0) { // a boxing glove
+        pipe({0, -0.05f, 0}, 0.1f, 0.115f, 0.1f, CREAM, ENAMEL);
+        blob({0, -0.2f, 0}, 0.165f, RED, 1.05f);
+        blob({0, -0.16f, -0.13f}, 0.075f, RED, 1.3f);
+    } else if (w == 1) { // a cymbal
+        blob({0, -0.03f, 0}, 0.075f, RED);
+        m.add(of(lathe({{0, -0.04f}, {0.08f, -0.06f}, {0.27f, -0.13f}, {0.27f, -0.15f}, {0.1f, -0.1f}, {0, -0.12f}}, 28, true, plain(BRASSY)), BRASS), M4{});
+        m.add(ring(0.265f, 0.014f, BRASSY, 28, 6), move({0, -0.14f, 0}) * rotX(PI / 2));
+    } else if (w == 2) { // a mallet
+        pipe({0, -0.1f, 0}, 0.04f, 0.04f, 0.22f, OAK, WOOD);
+        m.add(rod(0.15f, -0.2f, 0.2f, OAK, WOOD), move({0, -0.28f, 0}));
+        for (float z : {-0.215f, 0.165f}) m.add(rod(0.162f, z, z + 0.05f, RED, ENAMEL), move({0, -0.28f, 0}));
+    } else { // pincers
+        blob({0, -0.05f, 0}, 0.1f, GREEN);
+        for (float s : {-1.f, 1.f}) {
+            slab(m, move({s * 0.095f, -0.15f, 0}) * rotZ(s * -0.45f), {0.03f, 0.1f, 0.05f}, BRASSY, BRASS);
+            slab(m, move({s * 0.085f, -0.31f, 0}) * rotZ(s * 0.4f), {0.026f, 0.1f, 0.045f}, BRASSY, BRASS);
+        }
     }
     return m;
 }
-inline Mesh make_spring() {
+inline Mesh make_coil() { // one unit long, so it can be stretched
     Mesh m;
-    for (int i = 0; i < 4; i++) m.add(ring(0.11f, 0.025f, paint::BRASSY, 16, 6), move({0, 0, i * 0.09f - 0.14f}));
+    for (int i = 0; i < 9; i++) m.add(ring(0.065f, 0.016f, paint::BRASSY, 16, 6), move({0, -(i + 0.5f) / 9, 0}) * rotX(PI / 2));
     return m;
 }

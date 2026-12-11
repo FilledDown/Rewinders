@@ -5,7 +5,7 @@
 namespace audio {
 constexpr int SR = 44100, LOOPS = 5;
 struct Sound { std::vector<float> l, r; };
-enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, RATCHET_, LONGHAND_, KNOCKER_, SPRING_, WINDER_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, RELOAD, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
+enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
 inline Sound bank[COUNT];
 inline std::atomic<bool> ready{false}, quit{false};
 inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
@@ -147,11 +147,12 @@ inline void make_all() {
     };
     auto thump = [](float t, float f, float drop, float fall) { return sine(f * t + drop * (1 - expf(-t * 26))) * expf(-t * fall); };
     one(TICK, 0.12f, 0.5f, 0.1f, [](float t) { return clack(t, 2300) + sine(3900 * t) * expf(-t * 200) * 0.3f; });
-    one(RATCHET_, 0.22f, 0.5f, 0.12f, [=](float t) { return rnd() * expf(-t * 60) * 0.9f + thump(t, 150, 2, 34) + clack(t - 0.03f, 1700) * 0.7f; });
-    one(LONGHAND_, 0.8f, 0.75f, 0.3f, [=](float t) { return rnd() * expf(-t * 32) + thump(t, 85, 3, 16) * 1.3f + sine(1250 * t) * expf(-t * 18) * 0.15f; });
-    one(KNOCKER_, 0.9f, 0.85f, 0.25f, [=](float t) { return rnd() * expf(-t * 18) + thump(t, 60, 3.5f, 11) * 1.6f + clack(t - 0.38f, 700) * 0.5f + clack(t - 0.5f, 900) * 0.5f; });
+    one(PUNCH_, 0.35f, 0.75f, 0.08f, [=](float t) { return thump(t, 105, 2.4f, 20) * 1.3f + rnd() * expf(-t * 55) * 0.7f + (sine(410 * t) + sine(655 * t)) * expf(-t * 26) * 0.25f; });
+    one(SMASH_, 1.0f, 0.95f, 0.25f, [=](float t) { float w = 1 + 0.2f * sine(11 * t); return thump(t, 52, 4, 8) * 1.8f + rnd() * expf(-t * 22) * 0.8f + (sine(300 * t) + sine(487 * t)) * expf(-t * 12) * 0.35f + sine(210 * w * t) * expf(-t * 6) * 0.35f; });
+    one(BLOCK_, 0.4f, 0.6f, 0.15f, [](float t) { return (sine(520 * t) + sine(1270 * t) * 0.7f + sine(2310 * t) * 0.4f) * expf(-t * 20) + rnd() * expf(-t * 90) * 0.6f; });
+    one(PARRY_, 1.0f, 0.75f, 0.4f, [](float t) { return bell(93, t, 0.9f) + bell(100, t, 0.8f) * 0.7f + (sine(760 * t) + rnd()) * expf(-t * 30) * 0.5f; });
+    one(CHARGE_, 0.3f, 0.5f, 0.2f, [](float t) { return bell(86, t, 0.4f) + clack(t, 1500); });
     one(SPRING_, 0.8f, 0.7f, 0.2f, [=](float t) { float w = 1 + 0.25f * sine(13 * t) * expf(-t * 3); return thump(t, 90, 2, 16) + sine(310 * w * t) * expf(-t * 7) * 0.7f + sine(617 * w * t) * expf(-t * 9) * 0.4f; });
-    one(WINDER_, 0.35f, 0.5f, 0.15f, [=](float t) { return rnd() * expf(-t * 70) + thump(t, 170, 2, 26) + sine(900 * t) * expf(-t * 40) * 0.2f; });
     blank(bank[SWING], 0.35f);
     hiss(bank[SWING], [](float t) { return 500 + 5000 * t; }, 0.25f, [](float t) { return expf(-t * 11) * clampf(t / 0.05f, 0, 1); });
     level(bank[SWING], 0.5f);
@@ -182,7 +183,6 @@ inline void make_all() {
     hiss(bank[SLIDE_], [](float t) { return 2400 - 1600 * t; }, 0.4f, [](float t) { return expf(-t * 3) * clampf(t / 0.03f, 0, 1); });
     level(bank[SLIDE_], 0.35f);
     one(STEP_, 0.12f, 0.3f, 0, [=](float t) { return thump(t, 160, 0.6f, 50) + clack(t, 1300) * 0.5f; });
-    one(RELOAD, 1.0f, 0.4f, 0, [=](float t) { float s = 0; for (float a : {0.05f, 0.3f, 0.36f, 0.42f, 0.48f, 0.54f, 0.9f}) s += clack(t - a, a > 0.8f ? 700.f : 1500.f); return s; });
     one(DRY, 0.15f, 0.3f, 0, [](float t) { return clack(t, 500); });
     one(HORN, 2.2f, 0.8f, 0.7f, [](float t) { float e = clampf(t / 0.06f, 0, 1) * ((t > 0.45f && t < 0.6f) ? 0.f : 1.f) * clampf((1.7f - t) / 0.4f, 0, 1), s = 0; for (float m : {65.f, 69.f, 72.f, 74.f}) for (int k = 1; k < 4; k++) s += sine(hz(m) * k * t) / k; return s * e + rnd() * 0.25f * e; });
     one(CLICK, 0.15f, 0.4f, 0.1f, [](float t) { return clack(t, 900) + sine(420 * t) * expf(-t * 50) * 0.4f; });

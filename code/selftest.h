@@ -44,10 +44,9 @@ static int self_test() {
     }
     {
         World w = quiet(2);
-        place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, -2});
-        w.pl[0].clock = 3; w.pl[0].hp = 30; w.pl[1].hp = 5; w.pl[0].main = RATCHET;
+        place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 6});
+        w.pl[0].clock = 3; w.pl[0].hp = 30; w.pl[1].hp = 5;
         Input in[PLAYERS]; in[0].fire = true;
-        in[0].pitch = -0.06f;
         for (int i = 0; i < 20 && w.pl[1].alive; i++) w.step(in);
         check(!w.pl[1].alive && w.pl[0].kills == 1 && w.pl[0].clock > 19 && w.pl[0].hp == 80, "a kill refills your clock and heals 50");
     }
@@ -62,9 +61,54 @@ static int self_test() {
     {
         World w = quiet(4);
         place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 5}); w.pl[0].hp = w.pl[1].hp = 5;
-        w.harms = {{0, 1, RATCHET, 10}, {1, 0, RATCHET, 10}};
+        w.harms = {{0, 1, PUNCH, 10}, {1, 0, PUNCH, 10}};
         w.step(none);
         check(w.pl[0].kills == 1 && w.pl[1].kills == 1, "two players can kill each other");
+    }
+    { // hand to hand
+        World w = quiet(9);
+        Input in[PLAYERS];
+        auto seen = [&](int type) { bool yes = false; for (auto& e : w.events) yes |= e.type == type; return yes; };
+        auto face = [&](float gap, float yaw1) { // you at the south, looking north at player 1
+            w = quiet(9); w.time = 1;
+            place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 8 - gap});
+            for (auto& q : in) q = {};
+            w.pl[0].yaw = in[0].yaw = 0; w.pl[1].yaw = in[1].yaw = yaw1;
+        };
+        auto run = [&](int ticks, std::function<void(int)> each = [](int) {}) { for (int i = 0; i < ticks; i++) { each(i); w.step(in); } };
+        face(2, PI);
+        run(70, [&](int i) { in[0].fire = i % 6 < 3; });
+        check(w.pl[1].hp <= 100 - (GLOVES[0].jab * 2 + GLOVES[0].hook) + 1, "three clicks throw a jab, a jab and a hook");
+        face(2, PI);
+        in[0].fire = true; run(58);
+        float charged = w.pl[0].charge, before = w.pl[1].hp;
+        in[0].fire = false; w.pl[1].p = w.pl[0].p + V3{0, 0, -2}; run(20);
+        check(charged >= 1 && before - w.pl[1].hp > GLOVES[0].smash - 1, "holding winds up a smash");
+        face(2, PI);
+        in[1].block = true; run(20); in[0].fire = true; run(20);
+        check(seen(E_BLOCK) && w.pl[1].hp > 96, "blocking soaks up most of a punch");
+        face(2, PI);
+        in[0].fire = true; run(2); in[1].block = true; run(20);
+        check(seen(E_PARRY) && w.pl[0].stun > 0 && w.pl[1].hp == 100, "blocking at the last moment stuns the attacker");
+        face(2, PI);
+        in[1].block = true; run(20); in[0].kick = true; run(20);
+        check(seen(E_BREAK) && w.pl[1].stun > 0, "a kick breaks a block");
+        face(2, 0);
+        w.pl[0].clock = 10; w.pl[1].clock = 10; in[0].fire = true; run(15);
+        check(seen(E_STEAL) && w.pl[0].clock > 11.5f && w.pl[1].clock < 8, "hitting the key on someone's back steals their time");
+        face(2, PI);
+        w.pl[0].p = {-27, 0.01f, 8}; w.pl[1].p = {-28.4f, 0.01f, 8}; w.pl[0].yaw = in[0].yaw = PI / 2; w.pl[1].yaw = in[1].yaw = -PI / 2;
+        in[0].kick = true; run(40);
+        check(seen(E_SLAM), "kicking someone into a wall hurts them more");
+        face(5, PI);
+        w.pl[0].p.y = 4; w.pl[0].p.z = w.pl[1].p.z; w.pl[0].ground = false; run(40);
+        check(w.pl[1].hp < 60, "landing on a head stomps it");
+        face(4, PI);
+        w.pl[0].v = {0, 0, -11}; in[0].z = 1; in[0].slide = true; run(40);
+        check(w.pl[1].hp < 90 && w.pl[1].hp > 70, "sliding into legs trips them");
+        face(2, PI);
+        run(40); w.pl[0].stun = 1; in[0].rewind = true; run(3);
+        check(w.pl[0].rewinding >= 0, "you can rewind out of a stun");
     }
     {
         World w = quiet(7);
@@ -139,16 +183,17 @@ static int self_test() {
     begin();
     for (int i = 0; i < 100; i++) frame_();
     snap("03-countdown");
-    int pics = 0, rewinds = 0, deaths = 0, lows = 0, guns = 0;
+    int pics = 0, rewinds = 0, deaths = 0, lows = 0, was_act = IDLE, hits = 0;
     for (int i = 0; i < 60 * 100 && g.state == PLAY; i++) {
-        save.gun = (i / 900) % 4;
+        save.glove = (i / 900) % 4;
         frame_();
         const Player& p = g.w.pl[ME];
         if (i % 400 == 390 && pics < 14) snap("04-play-" + std::to_string(10 + pics++));
+        if (p.alive && p.act != was_act && hits < 12 && p.act >= JABBING) { was_act = p.act; hits++; for (int k = 0; k < 5; k++) frame_(); snap("08-hit-" + std::to_string(10 + hits)); }
+        if (p.act == IDLE) was_act = IDLE;
         if (p.rewinding > 0.15f && p.rewinding < 0.18f && rewinds < 2) snap("05-rewind-" + std::to_string(rewinds++));
         if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) snap("06-stopped-" + std::to_string(deaths++));
         if (p.alive && p.clock < 5 && p.clock > 4.98f && lows < 2) snap("07-low-" + std::to_string(lows++));
-        if (p.alive && p.shot_t < 0.02f && p.main == guns && p.slot == 0 && guns < 4) snap("08-gun-" + std::to_string(guns++));
     }
     LARGE_INTEGER a, b, fq;
     QueryPerformanceFrequency(&fq);
@@ -171,12 +216,15 @@ static int self_test() {
             {"run", [](Player& p) { p.v = {0, 0, -11}; p.ground = true; p.stride = 0.6f; }}, {"slide", [](Player& p) { p.v = {0, 0, -12}; p.slide = 0.5f; p.low = true; p.ground = true; }},
             {"wallrun", [](Player& p) { p.v = {0, 0, -11}; p.ground = false; p.k.wall = {1, 0, 0}; p.stride = 0.5f; }}, {"vault", [](Player& p) { p.v = {0, 0, -9}; p.ground = false; p.k.move = VAULT; p.k.t = 0.12f; p.k.secs = 0.24f; }},
             {"climb", [](Player& p) { p.v = {0, 5, 0}; p.ground = false; p.k.climbing = true; }}, {"roll", [](Player& p) { p.v = {0, 0, -11}; p.ground = true; p.k.roll_t = 0.2f; p.low = true; }},
-            {"zip", [](Player& p) { p.v = {0, 0, -15}; p.ground = false; p.k.move = ZIPPING; }}, {"air", [](Player& p) { p.v = {0, -4, -9}; p.ground = false; }}};
+            {"zip", [](Player& p) { p.v = {0, 0, -15}; p.ground = false; p.k.move = ZIPPING; }}, {"air", [](Player& p) { p.v = {0, -4, -9}; p.ground = false; }},
+            {"jab", [](Player& p) { p.ground = true; p.act = JABBING; p.act_t = GLOVES[p.glove].gap * 0.35f; }}, {"hook", [](Player& p) { p.ground = true; p.act = HOOKING; p.act_t = GLOVES[p.glove].gap * 0.5f; }},
+            {"charge", [](Player& p) { p.ground = true; p.act = CHARGING; }}, {"smash", [](Player& p) { p.ground = true; p.act = SMASHING; p.act_t = 0.17f; }},
+            {"kick", [](Player& p) { p.ground = true; p.act = KICKING; p.act_t = 0.15f; }}, {"block", [](Player& p) { p.ground = true; p.guard = 0.5f; }}, {"stun", [](Player& p) { p.ground = true; p.stun = 0.5f; }}};
         g.sepia = 0; g.hurt = 0;
         State was = g.state;
         int at = 0;
         for (auto& m : moves) {
-            for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.rewinding = -1; q.melee = q.reload = 0; q.hurt_t = q.shot_t = 9; q.pitch = 0; q.low = false; q.slide = 0; q.k = {}; q.yaw = 0; q.p = g.was[k] = V3{-2.f + k * 1.25f, m.name == std::string("run") || m.name == std::string("slide") || m.name == std::string("roll") ? 0.9f : 1.4f, 12}; m.set(q); q.stride += k * 0.35f; }
+            for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.rewinding = -1; q.act = IDLE; q.stun = 0; q.guard = -1; q.act_t = 0; q.combo = 1; q.charge = 1; q.hurt_t = q.since = 9; q.glove = k % 4; q.pitch = 0; q.low = false; q.slide = 0; q.k = {}; q.yaw = 0; q.p = g.was[k] = V3{-2.f + k * 1.25f, m.name == std::string("run") || m.name == std::string("slide") || m.name == std::string("roll") || at > 7 ? 0.9f : 1.4f, 12}; m.set(q); q.stride += k * 0.35f; }
             g.state = PLAY; g.yaw = 0; g.pitch = -0.1f; g.acc = 0;
             for (int i = 0; i < 40; i++) { animate(dt); animate_hands(dt); set_camera(dt); }
             test_clock += dt; draw_scene(); draw_ui(dt); snap("12-" + std::to_string(at) + m.name + "-you");
@@ -202,7 +250,7 @@ static int self_test() {
         M4 view{{r.x, u.x, z.x, 0, r.y, u.y, z.y, 0, r.z, u.z, z.z, 0, -dot(r, c), -dot(u, c), -dot(z, c), 1}};
         const float ne = 0.05f, f = 300;
         view_proj = M4{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + ne) / (ne - f), -1, 0, 0, 2 * f * ne / (ne - f), 0}} * view;
-        if (n == 4) for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.v = {}; q.low = false; q.ground = true; q.hurt_t = 9; q.pitch = 0; q.slot = 0; q.main = k % 4; q.rewinding = q.melee = -1; q.p = g.was[k] = c + V3{(k - 3.5f) * 0.85f, -1.8f, -3.6f}; q.yaw = k % 2 ? PI + 0.5f : 0.6f; }
+        if (n == 4) for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.v = {}; q.low = false; q.ground = true; q.hurt_t = 9; q.pitch = 0; q.act = IDLE; q.guard = -1; q.stun = 0; q.since = 0.2f; q.glove = k % 4; q.rewinding = -1; q.p = g.was[k] = c + V3{(k - 3.5f) * 0.85f, -1.8f, -3.6f}; q.yaw = k % 2 ? PI + 0.5f : 0.6f; }
         draw_scene();
         g.state = was;
         snap("11-view-" + std::to_string(n++));
