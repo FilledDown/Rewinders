@@ -1,0 +1,242 @@
+// Sound: every note and noise is synthesised at startup, then mixed on its own thread.
+#pragma once
+#include "core.h"
+
+namespace audio {
+constexpr int SR = 44100, LOOPS = 4;
+struct Sound { std::vector<float> l, r; };
+enum Id { ROOM, MUSIC, RUSH, TRAIN, /* the rest play once */ TICK, RATCHET_, LONGHAND_, KNOCKER_, SPRING_, WINDER_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, RELOAD, DRY, HORN, CLICK, FLAP, WIN, LOSE, GO, COUNT };
+inline Sound bank[COUNT];
+inline std::atomic<bool> ready{false}, quit{false};
+inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
+
+struct Voice { int id; double pos; float rate, l, r; };
+inline std::vector<Voice> voices;
+inline std::mutex lock;
+inline std::thread maker, mixer;
+
+// pan: -1 left, 1 right
+inline void play(Id id, float vol = 1, float rate = 1, float pan = 0) {
+    if (!ready || vol < 0.02f) return;
+    static DWORD last[COUNT];
+    DWORD t = GetTickCount();
+    if (t - last[id] < 18) return;
+    last[id] = t;
+    std::lock_guard<std::mutex> g(lock);
+    if (voices.size() < 40) voices.push_back({id, 0, rate, vol * sqrtf(1 - pan * 0.8f), vol * sqrtf(1 + pan * 0.8f)});
+}
+
+// --- synthesis
+inline float hz(float m) { return 440 * powf(2, (m - 69) / 12); }
+inline float sine(float turns) {
+    static const std::vector<float> table = [] { std::vector<float> t(4097); for (int i = 0; i < 4097; i++) t[i] = sinf(i * TAU / 4096); return t; }();
+    turns -= floorf(turns);
+    return table[int(turns * 4096)];
+}
+inline float rnd() { static Rng r(77); return r.f() * 2 - 1; }
+inline void stamp(Sound& s, float at, float secs, float pan, float gain, const std::function<float(float)>& f) {
+    size_t n = s.l.size(), start = size_t(at * SR), count = size_t(secs * SR);
+    float gl = gain * sqrtf((1 - pan) / 2), gr = gain * sqrtf((1 + pan) / 2);
+    for (size_t i = 0; i < count; i++) {
+        float x = f(float(i) / SR);
+        size_t k = (start + i) % n; // wraps round, so loops have no seam
+        s.l[k] += x * gl; s.r[k] += x * gr;
+    }
+}
+inline void blank(Sound& s, float secs) { s.l.assign(size_t(secs * SR), 0); s.r = s.l; }
+// Classic comb and all-pass reverb. Loops run through twice so the tail joins the start.
+inline void reverb(Sound& s, float mix, float feedback, bool loop) {
+    for (int ch = 0; ch < 2; ch++) {
+        auto& x = ch ? s.r : s.l;
+        std::vector<float> wet(x.size());
+        int combs[6] = {1557, 1617, 1491, 1422, 1277, 1356}, passes[3] = {556, 441, 341};
+        for (int c : combs) {
+            std::vector<float> d(c + ch * 23); size_t p = 0; float lp = 0;
+            for (int rep = loop ? 0 : 1; rep < 2; rep++) for (size_t i = 0; i < x.size(); i++) {
+                float o = d[p]; lp = o * 0.75f + lp * 0.25f;
+                d[p] = x[i] + lp * feedback; p = (p + 1) % d.size();
+                if (rep) wet[i] += o / 6;
+            }
+        }
+        for (int c : passes) {
+            std::vector<float> d(c + ch * 23); size_t p = 0;
+            for (int rep = loop ? 0 : 1; rep < 2; rep++) for (size_t i = 0; i < x.size(); i++) {
+                float o = d[p], in = wet[i];
+                d[p] = in + o * 0.5f; p = (p + 1) % d.size();
+                if (rep) wet[i] = o - in * 0.5f;
+            }
+        }
+        for (size_t i = 0; i < x.size(); i++) x[i] += wet[i] * mix;
+    }
+}
+inline void level(Sound& s, float peak) {
+    float m = 1e-6f;
+    for (auto* c : {&s.l, &s.r}) for (float v : *c) m = std::max(m, fabsf(v));
+    for (auto* c : {&s.l, &s.r}) for (float& v : *c) v *= peak / m;
+}
+// Filtered noise whose pitch can move.
+inline void hiss(Sound& s, const std::function<float(float)>& cutoff, float q, const std::function<float(float)>& env) {
+    for (int ch = 0; ch < 2; ch++) {
+        float lo = 0, band = 0;
+        auto& x = ch ? s.r : s.l;
+        for (size_t i = 0; i < x.size(); i++) {
+            float t = float(i) / SR, f = 2 * sinf(PI * std::min(cutoff(t), 7000.f) / SR);
+            lo += f * band;
+            float hi = rnd() - lo - q * band;
+            band += f * hi;
+            x[i] += band * env(t);
+        }
+    }
+}
+inline void seam(Sound& s, float secs) { // crossfades the end into the start
+    size_t n = size_t(secs * SR), m = s.l.size() - n;
+    for (auto* c : {&s.l, &s.r}) {
+        for (size_t i = 0; i < n; i++) { float t = float(i) / n; (*c)[i] = (*c)[i] * sqrtf(t) + (*c)[m + i] * sqrtf(1 - t); }
+        c->resize(m);
+    }
+}
+inline float bell(float m, float t, float secs) {
+    static const float part[4][3] = {{1, 1, 5}, {2, 0.5f, 7}, {2.76f, 0.35f, 9}, {5.4f, 0.2f, 14}};
+    float s = 0;
+    for (auto& p : part) s += p[1] * sine(hz(m) * p[0] * t) * expf(-t * p[2] / secs);
+    return s * clampf(t / 0.002f, 0, 1);
+}
+inline float clack(float t, float f) { return t < 0 ? 0 : (sine(f * t) * 0.6f + rnd() * 0.5f) * expf(-t * 120); }
+
+inline void make_all() {
+    // Menu: a music box playing a slow waltz in F
+    const float BEAT = 60 / 112.f, BAR = BEAT * 3;
+    const int CHORD[8][3] = {{53, 69, 72}, {52, 67, 72}, {50, 69, 74}, {46, 65, 74}, {53, 69, 72}, {48, 67, 70}, {46, 65, 70}, {48, 64, 70}};
+    const int TUNE[8][3] = {{84, 0, 81}, {79, 0, 0}, {81, 0, 77}, {74, 0, 77}, {81, 82, 84}, {86, 0, 84}, {82, 0, 81}, {79, 76, 79}};
+    blank(bank[MUSIC], BAR * 16);
+    for (int bar = 0; bar < 16; bar++) {
+        int c = bar % 8; float at = bar * BAR;
+        stamp(bank[MUSIC], at, 3, -0.2f, 0.7f, [=](float t) { return bell(float(CHORD[c][0] + 12), t, 2.2f); });
+        for (int b = 1; b < 3; b++) for (int k = 1; k < 3; k++) stamp(bank[MUSIC], at + b * BEAT, 1.5f, 0.4f, 0.28f, [=](float t) { return bell(float(CHORD[c][k]), t, 1.2f); });
+        for (int b = 0; b < 3; b++) if (TUNE[c][b]) stamp(bank[MUSIC], at + b * BEAT + (bar > 7 ? 0.012f : 0), 3, 0.1f, 0.6f, [=](float t) { return bell(float(TUNE[c][b] + (bar > 7 && b == 2 ? 12 : 0)), t, 1.8f); });
+        if (quit) return;
+    }
+    reverb(bank[MUSIC], 0.5f, 0.8f, true); level(bank[MUSIC], 0.5f);
+    // The last 45 seconds: clockwork sixteenths over a low pulse
+    const float B2 = 60 / 140.f;
+    blank(bank[RUSH], B2 * 16);
+    const int low[4] = {38, 38, 41, 36};
+    for (int s = 0; s < 64; s++) {
+        float at = s * B2 / 4;
+        stamp(bank[RUSH], at, 0.05f, s % 2 ? 0.4f : -0.4f, s % 4 ? 0.3f : 0.6f, [=](float t) { return clack(t, s % 2 ? 2600.f : 2100.f); });
+        if (s % 2 == 0) stamp(bank[RUSH], at, B2 / 2, 0, 0.7f, [=](float t) { return tanhf(2 * sine(hz(float(low[s / 16])) * t) + sine(hz(float(low[s / 16])) * 2 * t)) * expf(-t * 9); });
+        if (s % 4 == 2) stamp(bank[RUSH], at, 0.6f, 0.2f, 0.16f, [=](float t) { return bell(float(low[s / 16] + 36 + (s % 8 == 2 ? 7 : 3)), t, 0.8f); });
+    }
+    reverb(bank[RUSH], 0.15f, 0.6f, true); level(bank[RUSH], 0.6f);
+    blank(bank[ROOM], 7);
+    hiss(bank[ROOM], [](float t) { return 220 + 60 * sinf(t * TAU / 3); }, 0.6f, [](float) { return 1.f; });
+    seam(bank[ROOM], 1); level(bank[ROOM], 0.4f);
+    blank(bank[TRAIN], 2);
+    hiss(bank[TRAIN], [](float) { return 160.f; }, 0.3f, [](float) { return 1.2f; });
+    for (int i = 0; i < 4; i++) for (float d : {0.f, 0.11f}) stamp(bank[TRAIN], i * 0.5f + d, 0.2f, 0, 1.6f, [](float t) { return (sine(95 * t) + rnd() * 0.5f) * expf(-t * 22); });
+    level(bank[TRAIN], 0.8f);
+
+    auto one = [](Id id, float secs, float peak, float wet, const std::function<float(float)>& f) {
+        blank(bank[id], secs);
+        stamp(bank[id], 0, secs - 0.01f, 0, 1.4f, f);
+        if (wet > 0) reverb(bank[id], wet, 0.8f, false);
+        level(bank[id], peak);
+    };
+    auto thump = [](float t, float f, float drop, float fall) { return sine(f * t + drop * (1 - expf(-t * 26))) * expf(-t * fall); };
+    one(TICK, 0.12f, 0.5f, 0.1f, [](float t) { return clack(t, 2300) + sine(3900 * t) * expf(-t * 200) * 0.3f; });
+    one(RATCHET_, 0.22f, 0.5f, 0.12f, [=](float t) { return rnd() * expf(-t * 60) * 0.9f + thump(t, 150, 2, 34) + clack(t - 0.03f, 1700) * 0.7f; });
+    one(LONGHAND_, 0.8f, 0.75f, 0.3f, [=](float t) { return rnd() * expf(-t * 32) + thump(t, 85, 3, 16) * 1.3f + sine(1250 * t) * expf(-t * 18) * 0.15f; });
+    one(KNOCKER_, 0.9f, 0.85f, 0.25f, [=](float t) { return rnd() * expf(-t * 18) + thump(t, 60, 3.5f, 11) * 1.6f + clack(t - 0.38f, 700) * 0.5f + clack(t - 0.5f, 900) * 0.5f; });
+    one(SPRING_, 0.8f, 0.7f, 0.2f, [=](float t) { float w = 1 + 0.25f * sine(13 * t) * expf(-t * 3); return thump(t, 90, 2, 16) + sine(310 * w * t) * expf(-t * 7) * 0.7f + sine(617 * w * t) * expf(-t * 9) * 0.4f; });
+    one(WINDER_, 0.35f, 0.5f, 0.15f, [=](float t) { return rnd() * expf(-t * 70) + thump(t, 170, 2, 26) + sine(900 * t) * expf(-t * 40) * 0.2f; });
+    blank(bank[SWING], 0.35f);
+    hiss(bank[SWING], [](float t) { return 500 + 5000 * t; }, 0.25f, [](float t) { return expf(-t * 11) * clampf(t / 0.05f, 0, 1); });
+    level(bank[SWING], 0.5f);
+    one(TINK, 0.16f, 0.35f, 0, [](float t) { return (sine(2100 * t) + sine(3470 * t) * 0.6f) * expf(-t * 38) + rnd() * expf(-t * 200) * 0.4f; });
+    one(DING, 0.4f, 0.45f, 0, [](float t) { return bell(98, t, 0.5f); });
+    one(OUCH, 0.3f, 0.6f, 0, [=](float t) { return thump(t, 110, 2, 16) + (sine(640 * t) + sine(1010 * t)) * expf(-t * 30) * 0.4f; });
+    // A kill: a crisp bell, the key winding back up, and a snap
+    one(KILL, 1.1f, 0.75f, 0.25f, [=](float t) {
+        float s = bell(88, t, 0.9f) * 0.9f + bell(95, t, 0.7f) * 0.4f;
+        for (int i = 0; i < 12; i++) s += clack(t - (0.03f + 0.25f * powf(i / 12.f, 0.8f)), 1200.f + i * 130) * 0.8f;
+        return s + (t > 0.29f ? clack(t - 0.29f, 600) * 1.6f : 0);
+    });
+    one(REWIND, 0.6f, 0.65f, 0.3f, [=](float t) {
+        float s = 0;
+        for (int i = 0; i < 14; i++) s += clack(t - 0.35f * powf(i / 14.f, 0.7f), 900.f + i * 160) * 0.6f;
+        return s + sine(t * (240 + 900 * t)) * smooth(0, 0.3f, t) * (t < 0.36f ? 0.5f : expf(-(t - 0.36f) * 25) * 0.5f);
+    });
+    one(STOPPED, 1.6f, 0.75f, 0.3f, [=](float t) {
+        float s = 0;
+        for (int i = 0; i < 9; i++) s += clack(t - 0.9f * powf(i / 9.f, 1.7f), 1900.f - i * 140) * 0.8f;
+        float w = 1 + 0.3f * sine(9 * t);
+        return s + (t > 0.95f ? sine(190 * w * (t - 0.95f)) * expf(-(t - 0.95f) * 6) : 0);
+    });
+    one(BOOM, 1.3f, 0.9f, 0.4f, [=](float t) { return thump(t, 42, 4, 6) * 1.7f + rnd() * expf(-t * 8) * 0.8f + sine(420 * (1 + 0.2f * sine(17 * t)) * t) * expf(-t * 6) * 0.25f; });
+    one(JUMP_, 0.2f, 0.22f, 0, [](float t) { return sine(t * (260 + 900 * t)) * expf(-t * 18); });
+    one(LAND, 0.22f, 0.4f, 0, [=](float t) { return thump(t, 90, 1, 24) + rnd() * expf(-t * 60) * 0.4f; });
+    blank(bank[SLIDE_], 0.8f);
+    hiss(bank[SLIDE_], [](float t) { return 2400 - 1600 * t; }, 0.4f, [](float t) { return expf(-t * 3) * clampf(t / 0.03f, 0, 1); });
+    level(bank[SLIDE_], 0.35f);
+    one(STEP_, 0.12f, 0.3f, 0, [=](float t) { return thump(t, 160, 0.6f, 50) + clack(t, 1300) * 0.5f; });
+    one(RELOAD, 1.0f, 0.4f, 0, [=](float t) { float s = 0; for (float a : {0.05f, 0.3f, 0.36f, 0.42f, 0.48f, 0.54f, 0.9f}) s += clack(t - a, a > 0.8f ? 700.f : 1500.f); return s; });
+    one(DRY, 0.15f, 0.3f, 0, [](float t) { return clack(t, 500); });
+    one(HORN, 2.2f, 0.8f, 0.7f, [](float t) { float e = clampf(t / 0.06f, 0, 1) * ((t > 0.45f && t < 0.6f) ? 0.f : 1.f) * clampf((1.7f - t) / 0.4f, 0, 1), s = 0; for (float m : {65.f, 69.f, 72.f, 74.f}) for (int k = 1; k < 4; k++) s += sine(hz(m) * k * t) / k; return s * e + rnd() * 0.25f * e; });
+    one(CLICK, 0.15f, 0.4f, 0.1f, [](float t) { return clack(t, 900) + sine(420 * t) * expf(-t * 50) * 0.4f; });
+    one(FLAP, 0.06f, 0.22f, 0, [](float t) { return rnd() * expf(-t * 160) + sine(700 * t) * expf(-t * 120) * 0.5f; });
+    one(GO, 0.9f, 0.6f, 0.4f, [](float t) { return bell(84, t, 0.9f) + bell(91, t, 0.7f) * 0.5f; });
+    blank(bank[WIN], 4);
+    const int up[7] = {65, 69, 72, 77, 81, 84, 89};
+    for (int i = 0; i < 7; i++) stamp(bank[WIN], i * 0.11f, 2.5f, (i - 3) * 0.2f, 1, [m = up[i]](float t) { return bell(float(m + 12), t, 1.8f); });
+    reverb(bank[WIN], 0.6f, 0.84f, false); level(bank[WIN], 0.7f);
+    blank(bank[LOSE], 4);
+    const int down[5] = {77, 74, 70, 67, 65};
+    for (int i = 0; i < 5; i++) stamp(bank[LOSE], i * (0.16f + i * 0.05f), 2, 0, 1, [m = down[i]](float t) { return bell(float(m), t, 1.4f); });
+    reverb(bank[LOSE], 0.6f, 0.84f, false); level(bank[LOSE], 0.6f);
+    ready = true;
+}
+
+inline void mix_loop() {
+    HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    WAVEFORMATEX wf{WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
+    HWAVEOUT out;
+    if (waveOutOpen(&out, WAVE_MAPPER, &wf, (DWORD_PTR)ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) return; // no speakers: play silently
+    constexpr int N = 512, B = 4;
+    static int16_t buf[B][N * 2];
+    WAVEHDR hd[B] = {};
+    for (int i = 0; i < B; i++) { hd[i].lpData = (LPSTR)buf[i]; hd[i].dwBufferLength = sizeof buf[i]; waveOutPrepareHeader(out, &hd[i], sizeof hd[i]); hd[i].dwFlags |= WHDR_DONE; }
+    float vol[LOOPS] = {}; size_t at[LOOPS] = {}; float lv = master;
+    while (!quit) {
+        for (int b = 0; b < B; b++) {
+            if (!(hd[b].dwFlags & WHDR_DONE)) continue;
+            std::lock_guard<std::mutex> g(lock);
+            for (int i = 0; i < N; i++) {
+                float L = 0, R = 0;
+                if (ready) {
+                    for (int k = 0; k < LOOPS; k++) {
+                        vol[k] += (loop_goal[k] - vol[k]) * 0.00008f;
+                        auto& s = bank[k];
+                        L += s.l[at[k]] * vol[k]; R += s.r[at[k]] * vol[k];
+                        at[k] = (at[k] + 1) % s.l.size();
+                    }
+                    for (auto& v : voices) {
+                        auto& s = bank[v.id]; size_t p = size_t(v.pos);
+                        if (p < s.l.size()) { L += s.l[p] * v.l; R += s.r[p] * v.r; }
+                        v.pos += v.rate;
+                    }
+                }
+                lv += (master - lv) * 0.0005f;
+                buf[b][i * 2] = int16_t(tanhf(L * lv) * 32000); buf[b][i * 2 + 1] = int16_t(tanhf(R * lv) * 32000);
+            }
+            std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= bank[v.id].l.size(); });
+            hd[b].dwFlags &= ~WHDR_DONE;
+            waveOutWrite(out, &hd[b], sizeof hd[b]);
+        }
+        WaitForSingleObject(ev, 50);
+    }
+    waveOutReset(out);
+    waveOutClose(out);
+}
+inline void start() { maker = std::thread(make_all); mixer = std::thread(mix_loop); }
+inline void stop() { quit = true; if (maker.joinable()) maker.join(); if (mixer.joinable()) mixer.join(); }
+} // namespace audio

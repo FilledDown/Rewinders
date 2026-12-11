@@ -1,0 +1,274 @@
+// Window, input, graphics targets, text and buttons.
+#pragma once
+#include "core.h"
+#include "audio.h"
+#include "shaders.h"
+
+// --- window and input -----------------------------------------------------
+static HWND wnd;
+static HDC dc;
+static int W = 1120, H = 630;
+static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] and keys[VK_RBUTTON] are the mouse
+     running = true, captured, lost_focus, testing;
+static float mdx, mdy, mx, my;
+static int wheel;
+static std::string test_dir;
+static double test_clock;
+
+static double now() {
+    if (testing) return test_clock;
+    LARGE_INTEGER c, f;
+    QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f);
+    return double(c.QuadPart) / f.QuadPart;
+}
+static void capture(bool on) {
+    if (testing || on == captured) return;
+    captured = on;
+    if (on) {
+        RECT r; GetClientRect(wnd, &r); MapWindowPoints(wnd, nullptr, (POINT*)&r, 2);
+        ClipCursor(&r);
+        while (ShowCursor(FALSE) >= 0) {}
+    } else {
+        ClipCursor(nullptr);
+        POINT c{W / 2, H / 2}; ClientToScreen(wnd, &c); SetCursorPos(c.x, c.y);
+        mx = W / 2.f; my = H / 2.f;
+        while (ShowCursor(TRUE) < 0) {}
+    }
+    mdx = mdy = 0;
+}
+static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_CLOSE: running = false; return 0;
+    case WM_SIZE: if (LOWORD(l) && HIWORD(l)) { W = LOWORD(l); H = HIWORD(l); } return 0;
+    case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        if (w < 256) { if (!(l & 1 << 30)) hit[w] = true; keys[w] = true; }
+        if (m == WM_SYSKEYDOWN) break;
+        return 0;
+    case WM_KEYUP: case WM_SYSKEYUP: if (w < 256) keys[w] = false; if (m == WM_SYSKEYUP) break; return 0;
+    case WM_LBUTTONDOWN: mouse_hit = true; keys[VK_LBUTTON] = hit[VK_LBUTTON] = true; return 0;
+    case WM_LBUTTONUP: keys[VK_LBUTTON] = false; return 0;
+    case WM_RBUTTONDOWN: keys[VK_RBUTTON] = hit[VK_RBUTTON] = true; return 0;
+    case WM_RBUTTONUP: keys[VK_RBUTTON] = false; return 0;
+    case WM_XBUTTONDOWN: keys[VK_XBUTTON1] = hit[VK_XBUTTON1] = true; return TRUE;
+    case WM_XBUTTONUP: keys[VK_XBUTTON1] = false; return TRUE;
+    case WM_MOUSEWHEEL: wheel += GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1; return 0;
+    case WM_MOUSEMOVE: mx = (float)GET_X_LPARAM(l); my = (float)GET_Y_LPARAM(l); return 0;
+    case WM_KILLFOCUS: lost_focus = true; memset(keys, 0, sizeof keys); return 0;
+    case WM_INPUT: {
+        RAWINPUT r; UINT n = sizeof r;
+        if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &r, &n, sizeof(RAWINPUTHEADER)) != UINT(-1) && r.header.dwType == RIM_TYPEMOUSE && captured && !(r.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+            mdx += r.data.mouse.lLastX; mdy += r.data.mouse.lLastY;
+        }
+        break;
+    }
+    }
+    return DefWindowProc(h, m, w, l);
+}
+static void set_fullscreen(bool on) {
+    if (testing) return;
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfo(MonitorFromWindow(wnd, MONITOR_DEFAULTTOPRIMARY), &mi);
+    RECT r = mi.rcMonitor;
+    DWORD style = WS_POPUP | WS_VISIBLE;
+    if (!on) {
+        RECT a = mi.rcWork;
+        style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE;
+        float s = std::max(1.f, GetDpiForWindow(wnd) / 96.f);
+        s = std::min(s, std::min((a.right - a.left) / 1180.f, (a.bottom - a.top) / 700.f));
+        RECT c{0, 0, int(1120 * s), int(630 * s)};
+        AdjustWindowRectExForDpi(&c, style, FALSE, 0, GetDpiForWindow(wnd));
+        int w = c.right - c.left, h = c.bottom - c.top;
+        r.left = (a.left + a.right - w) / 2; r.top = (a.top + a.bottom - h) / 2; r.right = r.left + w; r.bottom = r.top + h;
+    }
+    SetWindowLongPtr(wnd, GWL_STYLE, style);
+    SetWindowPos(wnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+}
+static void open_window() {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    WNDCLASS c{};
+    c.style = CS_OWNDC; c.lpfnWndProc = on_message; c.hInstance = GetModuleHandle(nullptr);
+    c.hCursor = LoadCursor(nullptr, IDC_ARROW); c.hIcon = LoadIcon(c.hInstance, MAKEINTRESOURCE(1)); c.lpszClassName = L"Rewinders";
+    RegisterClass(&c);
+    wnd = CreateWindow(L"Rewinders", L"Rewinders", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, W, H, nullptr, nullptr, c.hInstance, nullptr);
+    dc = GetDC(wnd);
+    PIXELFORMATDESCRIPTOR p{sizeof p, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32};
+    if (!SetPixelFormat(dc, ChoosePixelFormat(dc, &p), &p)) fatal("No suitable graphics mode was found.");
+    HGLRC old = wglCreateContext(dc);
+    wglMakeCurrent(dc, old);
+    auto make = (HGLRC(WINAPI*)(HDC, HGLRC, const int*))wglGetProcAddress("wglCreateContextAttribsARB");
+    const int want[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
+    HGLRC gl = make ? make(dc, nullptr, want) : nullptr;
+    if (!gl) fatal("Rewinders needs a graphics card with OpenGL 3.3 or newer.");
+    wglMakeCurrent(dc, gl);
+    wglDeleteContext(old);
+    load_gl();
+    if (auto vsync = (BOOL(WINAPI*)(int))wglGetProcAddress("wglSwapIntervalEXT")) vsync(testing ? 0 : 1);
+    RAWINPUTDEVICE rid{1, 2, 0, wnd};
+    RegisterRawInputDevices(&rid, 1, sizeof rid);
+    if (!testing) set_fullscreen(false);
+}
+
+// --- shaders and render targets -------------------------------------------
+struct Prog { GLuint id = 0; GLint M, A, B, C, mode; };
+static Prog make_prog(const char* vs, const char* fs) {
+    Prog p;
+    p.id = glCreateProgram();
+    for (int i = 0; i < 2; i++) {
+        GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+        const char* src[2] = {GLSL_COMMON, i ? fs : vs};
+        glShaderSource(s, 2, src, nullptr);
+        glCompileShader(s);
+        GLint ok; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) { char log[2048]; glGetShaderInfoLog(s, 2048, nullptr, log); fatal(std::string("A graphics program failed to compile.\n\n") + log); }
+        glAttachShader(p.id, s);
+    }
+    glLinkProgram(p.id);
+    GLint ok; glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+    if (!ok) { char log[2048]; glGetProgramInfoLog(p.id, 2048, nullptr, log); fatal(std::string("A graphics program failed to link.\n\n") + log); }
+    GLuint block = glGetUniformBlockIndex(p.id, "Frame");
+    if (block != 0xFFFFFFFF) glUniformBlockBinding(p.id, block, 0);
+    auto loc = [&](const char* n) { return glGetUniformLocation(p.id, n); };
+    p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.mode = loc("uMode");
+    glUseProgram(p.id);
+    glUniform1i(loc("uT"), 0); glUniform1i(loc("uBloom"), 1); glUniform1i(loc("uRays"), 2); glUniform1i(loc("uShadow"), 3);
+    return p;
+}
+struct Target { GLuint fbo = 0, tex = 0; int w = 0, h = 0; };
+static void make_target(Target& t, int w, int h) {
+    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(1, &t.tex); }
+    t.w = std::max(1, w); t.h = std::max(1, h);
+    glGenTextures(1, &t.tex); glBindTexture(GL_TEXTURE_2D, t.tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, t.w, t.h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+    for (GLenum k : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, k, GL_LINEAR);
+    for (GLenum k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, k, GL_CLAMP_TO_EDGE);
+    glGenFramebuffers(1, &t.fbo); glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
+}
+
+struct Save { float volume = 0.7f, sens = 1; int full = 1, high = 1, bots = 1, gun = 0, style = 0, wins = 0, games = 0, best = 0; } save;
+static std::string save_path() {
+    char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
+    std::string d = std::string(a ? a : ".") + "\\Rewinders";
+    free(a);
+    CreateDirectoryA(d.c_str(), nullptr);
+    return d + "\\save.txt";
+}
+static void load_save() {
+    FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "r")) return;
+    Save s;
+    if (fscanf_s(f, "%f %f %d %d %d %d %d %d %d %d", &s.volume, &s.sens, &s.full, &s.high, &s.bots, &s.gun, &s.style, &s.wins, &s.games, &s.best) == 10) {
+        s.volume = clampf(s.volume, 0, 1); s.sens = clampf(s.sens, 0.2f, 3);
+        s.bots = std::clamp(s.bots, 0, 2); s.gun = std::clamp(s.gun, 0, 3); s.style = std::clamp(s.style, 0, 2);
+        save = s;
+    }
+    fclose(f);
+}
+static void write_save() {
+    FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
+    fprintf(f, "%f %f %d %d %d %d %d %d %d %d\n", save.volume, save.sens, save.full, save.high, save.bots, save.gun, save.style, save.wins, save.games, save.best);
+    fclose(f);
+}
+
+static Prog p_sky, p_solid, p_depth, p_fx, p_down, p_up, p_rays, p_final, p_ui;
+static Target hdr, bloom[6], rays, shot;
+static GLuint ms_fbo, ms_col, ms_depth, ubo, vao_empty, vao_fx, vbo_fx, vao_ui, vbo_ui, font_tex, shadow_fbo, shadow_tex;
+static int rw, rh, made_w, made_h, made_high = -1;
+
+static void size_targets() {
+    if (made_w == W && made_h == H && made_high == save.high) return;
+    made_w = W; made_h = H; made_high = save.high;
+    float s = save.high ? 1.f : 0.67f;
+    rw = std::max(1, int(W * s)); rh = std::max(1, int(H * s));
+    make_target(hdr, rw, rh);
+    for (int i = 0; i < 6; i++) make_target(bloom[i], rw >> (i + 1), rh >> (i + 1));
+    make_target(rays, rw / 4, rh / 4);
+    make_target(shot, W, H);
+    if (ms_fbo) { glDeleteFramebuffers(1, &ms_fbo); glDeleteRenderbuffers(1, &ms_col); glDeleteRenderbuffers(1, &ms_depth); }
+    int n = save.high ? 4 : 0;
+    glGenFramebuffers(1, &ms_fbo); glBindFramebuffer(GL_FRAMEBUFFER, ms_fbo);
+    glGenRenderbuffers(1, &ms_col); glBindRenderbuffer(GL_RENDERBUFFER, ms_col);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, n, GL_RGBA16F, rw, rh);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, ms_col);
+    glGenRenderbuffers(1, &ms_depth); glBindRenderbuffer(GL_RENDERBUFFER, ms_depth);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, n, GL_DEPTH_COMPONENT32F, rw, rh);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, ms_depth);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fatal("The graphics card refused the screen buffer.");
+}
+
+// --- text and menus -------------------------------------------------------
+struct UiVtx { float x, y, u, v, r, g, b, a; };
+struct Col { float r, g, b, a = 1; };
+static std::vector<UiVtx> ui;
+struct Glyph { float u, v, w; };
+static Glyph glyphs[2][128];
+static const float FONT_H[2] = {100, 44};
+static float font_line[2];
+static float VW = 1280; // menus are laid out on a 720-high page
+constexpr float VH = 720;
+enum { BIG, SMALL };
+
+static void make_fonts() {
+    const int TW = 2048, TH = 1024;
+    BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), TW, -TH, 1, 32, BI_RGB};
+    void* bits; HDC m = CreateCompatibleDC(nullptr);
+    HBITMAP bmp = CreateDIBSection(m, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    SelectObject(m, bmp);
+    SetTextColor(m, 0xFFFFFF); SetBkColor(m, 0);
+    int x = 4, y = 4;
+    for (int f = 0; f < 2; f++) {
+        HFONT font = CreateFontW(-(int)FONT_H[f], 0, 0, 0, f == BIG ? FW_BOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FF_SWISS, L"Bahnschrift");
+        HGDIOBJ was = SelectObject(m, font);
+        TEXTMETRIC tm; GetTextMetrics(m, &tm);
+        font_line[f] = (float)tm.tmHeight;
+        for (int c = 32; c < 127; c++) {
+            wchar_t s = (wchar_t)c; SIZE z; GetTextExtentPoint32W(m, &s, 1, &z);
+            if (x + z.cx + 8 > TW) { x = 4; y += tm.tmHeight + 6; }
+            TextOutW(m, x, y, &s, 1);
+            glyphs[f][c] = {float(x) / TW, float(y) / TH, float(z.cx)};
+            x += z.cx + 8;
+        }
+        x = 4; y += tm.tmHeight + 6;
+        SelectObject(m, was);
+        DeleteObject(font);
+    }
+    GdiFlush();
+    std::vector<uint8_t> px(TW * TH);
+    for (int i = 0; i < TW * TH; i++) px[i] = ((uint8_t*)bits)[i * 4];
+    DeleteDC(m); DeleteObject(bmp);
+    glGenTextures(1, &font_tex); glBindTexture(GL_TEXTURE_2D, font_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, TW, TH, 0, GL_RED_, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+}
+static void ui_tri(float ax, float ay, float bx, float by, float cx, float cy, Col c) {
+    ui.push_back({ax, ay, -1, 0, c.r, c.g, c.b, c.a}); ui.push_back({bx, by, -1, 0, c.r, c.g, c.b, c.a}); ui.push_back({cx, cy, -1, 0, c.r, c.g, c.b, c.a});
+}
+static void ui_grad(float x, float y, float w, float h, Col a, Col b, bool sideways) {
+    auto v = [&](float px, float py, bool end) { Col c = end ? b : a; ui.push_back({px, py, -1, 0, c.r, c.g, c.b, c.a}); };
+    v(x, y, false); v(x + w, y, sideways); v(x + w, y + h, true);
+    v(x, y, false); v(x + w, y + h, true); v(x, y + h, !sideways);
+}
+static void ui_rect(float x, float y, float w, float h, Col c) { ui_grad(x, y, w, h, c, c, false); }
+static void ui_disc(float x, float y, float r, Col c) {
+    for (int i = 0; i < 32; i++) ui_tri(x, y, x + cosf(TAU * i / 32) * r, y + sinf(TAU * i / 32) * r, x + cosf(TAU * (i + 1) / 32) * r, y + sinf(TAU * (i + 1) / 32) * r, c);
+}
+static float text_w(int f, float px, const std::string& s) { float w = 0; for (char c : s) if (c >= 32 && c < 127) w += glyphs[f][c].w; return w * px / FONT_H[f]; }
+// align: 0 left, 1 centre, 2 right. y is the top of the line.
+static void text(int f, float x, float y, float px, const std::string& s, Col c, int align = 0, bool shadow = true) {
+    if (align) x -= text_w(f, px, s) * align / 2;
+    float k = px / FONT_H[f], h = font_line[f] * k;
+    const float around[5][2] = {{0.04f, 0.05f}, {-0.04f, 0.05f}, {0.04f, -0.02f}, {-0.04f, -0.02f}, {0, 0}};
+    for (int pass = shadow ? 0 : 4; pass < 5; pass++) {
+        float s1 = std::min(px, 40.f), cx = x + around[pass][0] * s1, cy = y + around[pass][1] * s1;
+        Col q = pass == 4 ? c : Col{0.06f, 0.05f, 0.04f, c.a * 0.4f};
+        for (char ch : s) if (ch >= 32 && ch < 127) {
+            Glyph g = glyphs[f][ch];
+            float w = g.w * k, u1 = g.u + g.w / 2048, v1 = g.v + font_line[f] / 1024;
+            float quad[6][4] = {{cx, cy, g.u, g.v}, {cx + w, cy, u1, g.v}, {cx + w, cy + h, u1, v1}, {cx, cy, g.u, g.v}, {cx + w, cy + h, u1, v1}, {cx, cy + h, g.u, v1}};
+            for (auto& v : quad) ui.push_back({v[0], v[1], v[2], v[3], q.r, q.g, q.b, q.a});
+            cx += w;
+        }
+    }
+}

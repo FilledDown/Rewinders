@@ -1,0 +1,734 @@
+// The whole game without pictures or sound: arena, movement, weapons, clocks, rewind and bots.
+// World::step takes one Input per player and nothing else, so a game server could run this file alone.
+#pragma once
+#include "core.h"
+#include <queue>
+
+constexpr int PLAYERS = 8, GOAL = 25;
+constexpr float TICK = 1 / 60.f, LIFE = 20, FINAL_LIFE = 10, MATCH = 300, FINAL = 45;
+constexpr float GRAVITY = 20, RUN = 8, SLIDE = 11, TOP_SPEED = 13, JUMP = 7.2f, STEP = 0.55f, CLIMB = 1.65f, WIDE = 0.4f, TALL = 1.8f, LOW = 1.2f;
+constexpr float REWIND_COST = 5, REWIND_TIME = 0.35f, REWIND_BACK = 2.5f, REWIND_WAIT = 4;
+constexpr float EARSHOT = 14, WARN = 8; // how far ticking carries; below WARN seconds you sense the nearest enemy
+constexpr float HX = 30, HZ = 22; // half the arena's size
+
+// --- weapons ---------------------------------------------------------------
+enum { RATCHET, LONGHAND, KNOCKER, MAINSPRING, WINDER, CRANK, BY_TRAIN, BY_CLOCK };
+struct Weapon { const char *name, *feel; float dmg, head, gap; int mag; float reload, spread, near_, far_, low; int pellets; bool automatic; float kick; };
+inline const Weapon WEAPONS[6] = {
+    {"Ratchet", "Chatters fast. Forgiving up close.", 14, 1.25f, 60 / 780.f, 32, 1.4f, 0.028f, 10, 24, 0.4f, 1, true, 0.006f},
+    {"Longhand", "Slow and exact. Two headshots kill.", 34, 1.5f, 0.25f, 10, 1.7f, 0.001f, 60, 61, 1, 1, false, 0.018f},
+    {"Knocker", "One huge blast. Get close.", 11, 1, 0.8f, 4, 2.2f, 0.06f, 5, 16, 0.12f, 10, false, 0.045f},
+    {"Mainspring", "Fires springs. Launches you too.", 85, 1, 1.1f, 4, 2, 0, 0, 0, 1, 1, false, 0.04f},
+    {"Winder", "The pistol you swap to.", 25, 1.25f, 0.165f, 8, 1, 0.006f, 20, 40, 0.6f, 1, false, 0.012f},
+    {"Crank", "Lunge. Deadly from behind.", 55, 1, 0.8f, 1, 0, 0, 0, 0, 1, 1, false, 0},
+};
+
+// --- arena -----------------------------------------------------------------
+enum { ENAMEL, TILE, WALL, WOOD, BRASS, IRON, GLOW, STONE }; // how the graphics card should paint a surface
+struct Box { V3 lo, hi, col; int mat; };
+namespace paint {
+inline const V3 CREAM = hex(0xF3E7CF), INK = hex(0x22201D), RED = hex(0xD6402B), BLUE = hex(0x2B5C8A), BRASSY = hex(0xC69A45),
+                GREEN = hex(0x4F7F5B), YELLOW = hex(0xE0AE3F), OAK = hex(0x8A5F38), DARK = hex(0x3A3F45), SAND = hex(0xCFC0A2);
+}
+struct Node { V3 p; std::vector<std::pair<int, float>> next; };
+struct Arena {
+    std::vector<Box> boxes;
+    std::vector<V3> spawns;
+    std::vector<Node> nodes;
+    std::vector<int> column[60 * 44];
+};
+inline Arena arena;
+
+inline float ray_box(V3 o, V3 d, V3 lo, V3 hi) { // distance along d, or 1e9
+    float a = 0, b = 1e9f;
+    const float O[3] = {o.x, o.y, o.z}, D[3] = {d.x, d.y, d.z}, L[3] = {lo.x, lo.y, lo.z}, U[3] = {hi.x, hi.y, hi.z};
+    for (int k = 0; k < 3; k++) {
+        if (fabsf(D[k]) < 1e-8f) { if (O[k] < L[k] || O[k] > U[k]) return 1e9f; continue; }
+        float t = (L[k] - O[k]) / D[k], u = (U[k] - O[k]) / D[k];
+        a = std::max(a, std::min(t, u)); b = std::min(b, std::max(t, u));
+    }
+    return a <= b ? a : 1e9f;
+}
+inline bool touches(const Box& b, V3 feet, float tall) {
+    return b.hi.x > feet.x - WIDE && b.lo.x < feet.x + WIDE && b.hi.z > feet.z - WIDE && b.lo.z < feet.z + WIDE && b.hi.y > feet.y && b.lo.y < feet.y + tall;
+}
+// The highest top among everything a body standing here would overlap, or -1e9 if it fits.
+inline float overlap_top(V3 feet, float tall) {
+    float top = -1e9f;
+    for (auto& b : arena.boxes) if (touches(b, feet, tall)) top = std::max(top, b.hi.y);
+    return top;
+}
+inline bool blocked(V3 feet, float tall) { return overlap_top(feet, tall) > -1e8f; }
+inline float wall_ray(V3 o, V3 d, float reach) {
+    float t = reach;
+    for (auto& b : arena.boxes) t = std::min(t, ray_box(o, d, b.lo, b.hi));
+    return t;
+}
+
+inline void build_nav() {
+    arena.nodes.clear();
+    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) {
+        auto& c = arena.column[cz * 60 + cx];
+        c.clear();
+        float x = cx - HX + 0.5f, z = cz - HZ + 0.5f;
+        for (auto& b : arena.boxes) {
+            if (x < b.lo.x || x > b.hi.x || z < b.lo.z || z > b.hi.z || b.hi.y > 6) continue;
+            if (blocked({x, b.hi.y + STEP, z}, TALL - STEP)) continue;
+            bool dup = false;
+            for (int n : c) dup |= fabsf(arena.nodes[n].p.y - b.hi.y) < 0.3f;
+            if (dup) continue;
+            c.push_back((int)arena.nodes.size());
+            arena.nodes.push_back({{x, b.hi.y, z}, {}});
+        }
+    }
+    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) for (int a : arena.column[cz * 60 + cx])
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            int nx = cx + dx, nz = cz + dz;
+            if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= 60 || nz >= 44) continue;
+            for (int b : arena.column[nz * 60 + nx]) {
+                V3 p = arena.nodes[a].p, q = arena.nodes[b].p;
+                float up = q.y - p.y;
+                if (up > CLIMB - 0.1f || up < -5) continue;
+                V3 mid = mix(p, q, 0.5f);
+                mid.y = std::max(p.y, q.y) + STEP;
+                if (blocked(mid, TALL - STEP)) continue;
+                float far_ = sqrtf(float(dx * dx + dz * dz));
+                arena.nodes[a].next.push_back({b, far_ + (up > STEP ? 1.5f : 0) + (up < -1 ? 0.5f : 0)});
+            }
+        }
+}
+inline int nearest_node(V3 p) {
+    int cx = int(p.x + HX), cz = int(p.z + HZ), best = -1;
+    float bd = 1e9f;
+    for (int r = 1; r <= 4 && best < 0; r++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+        int x = cx + dx, z = cz + dz;
+        if (x < 0 || z < 0 || x >= 60 || z >= 44) continue;
+        for (int n : arena.column[z * 60 + x]) {
+            V3 d = arena.nodes[n].p - p;
+            float s = d.x * d.x + d.z * d.z + d.y * d.y * (d.y > STEP ? 9 : 2);
+            if (s < bd) { bd = s; best = n; }
+        }
+    }
+    return best;
+}
+// Shortest walk between two places. Empty if there isn't one.
+inline std::vector<int> find_path(V3 from, V3 to, bool avoid_track) {
+    int a = nearest_node(from), b = nearest_node(to);
+    if (a < 0 || b < 0) return {};
+    size_t n = arena.nodes.size();
+    std::vector<float> cost(n, 1e9f);
+    std::vector<int> came(n, -1);
+    typedef std::pair<float, int> Q;
+    std::priority_queue<Q, std::vector<Q>, std::greater<Q>> open;
+    V3 goal = arena.nodes[b].p;
+    cost[a] = 0; open.push({0.f, a});
+    while (!open.empty()) {
+        int c = open.top().second; float f = open.top().first; open.pop();
+        if (c == b) break;
+        if (f > cost[c] + len(goal - arena.nodes[c].p) + 0.01f) continue;
+        for (auto& [m, w] : arena.nodes[c].next) {
+            V3 p = arena.nodes[m].p;
+            float g = cost[c] + w + (avoid_track && p.z > 13.6f && p.z < 18.4f && p.y < 0.5f ? 40 : 0);
+            if (g < cost[m]) { cost[m] = g; came[m] = c; open.push({g + len(goal - p), m}); }
+        }
+    }
+    if (a != b && came[b] < 0) return {};
+    std::vector<int> path;
+    for (int c = b; c >= 0; c = came[c]) path.push_back(c);
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+inline float floor_under(float x, float z, float y) {
+    float top = 0;
+    for (auto& b : arena.boxes) if (x >= b.lo.x && x <= b.hi.x && z >= b.lo.z && z <= b.hi.z && b.hi.y <= y + 0.01f) top = std::max(top, b.hi.y);
+    return top;
+}
+
+inline void build_arena() { // Terminus: x is west to east, z is north to south
+    using namespace paint;
+    arena.boxes.clear();
+    auto add = [&](float x0, float y0, float z0, float x1, float y1, float z1, V3 c, int m) { arena.boxes.push_back({{x0, y0, z0}, {x1, y1, z1}, c, m}); };
+    // Floors
+    add(-30, -1, -22, 30, 0, -14, mix(CREAM, RED, 0.55f), TILE);
+    add(-30, -1, -14, -16, 0, 10.5f, mix(CREAM, GREEN, 0.7f), TILE);
+    add(-16, -1, -14, 16, 0, 10.5f, CREAM, TILE);
+    add(16, -1, -14, 30, 0, 10.5f, mix(CREAM, YELLOW, 0.8f), TILE);
+    add(-30, -1, 10.5f, 30, 0.9f, 14, mix(CREAM, BLUE, 0.6f), TILE);
+    add(-30, -1, 14, 30, 0, 18, DARK * 0.9f, STONE);
+    add(-30, -1, 18, 30, 0.9f, 22, mix(CREAM, BLUE, 0.6f), TILE);
+    // Outer walls
+    add(-31, -1, -23, 31, 13, -22, RED, WALL);
+    add(-31, -1, 22, 31, 9, 23, BLUE, WALL);
+    add(-31, -1, -22, -30, 11, 22, GREEN, WALL);
+    add(30, -1, -22, 31, 11, 22, YELLOW, WALL);
+
+    // North: the high gallery under the clock, with stairs at both ends
+    add(-20, 3.6f, -22, 20, 4, -16.5f, OAK, WOOD);
+    for (float x : {-18.f, -12.f, -6.f, 6.f, 12.f, 18.f}) add(x - 0.3f, 0, -17.3f, x + 0.3f, 3.6f, -16.7f, RED, ENAMEL);
+    for (auto [a, b] : {std::pair{-20.f, -14.f}, {-10.f, -3.f}, {3.f, 10.f}, {14.f, 20.f}}) add(a, 4, -16.7f, b, 4.9f, -16.5f, CREAM, ENAMEL);
+    for (int i = 0; i < 16; i++) for (float s : {-1.f, 1.f}) {
+        float a = s * (28 - i * 0.5f), b = s * (27.5f - i * 0.5f);
+        add(std::min(a, b), 0, -22, std::max(a, b), 0.25f * (i + 1), -18.5f, SAND, STONE);
+    }
+    // The grand stair from the gallery down to the concourse
+    for (int i = 0; i < 8; i++) add(-2.2f, 3.4f - i * 0.2f, -16.5f + i * 1.3125f, 2.2f, 3.8f - i * 0.2f, -15.1875f + i * 1.3125f, SAND, STONE);
+    for (float x : {-10.f, 9.f}) add(x, 0, -12.5f, x + 1, 1.3f, -9.5f, OAK, WOOD); // luggage below
+
+    // Centre: the raised concourse, with a tunnel through it
+    add(-9, 0, -6, -1.6f, 2.25f, 6, SAND, STONE);
+    add(1.6f, 0, -6, 9, 2.25f, 6, SAND, STONE);
+    add(-1.6f, 2.05f, -6, 1.6f, 2.25f, 6, SAND, STONE);
+    add(-9, 2.25f, -6, 9, 2.4f, 6, mix(CREAM, RED, 0.25f), TILE);
+    add(-1.3f, 2.4f, -1.3f, 1.3f, 5.2f, 1.3f, RED, ENAMEL); // kiosk
+    for (int i = 0; i < 10; i++) {
+        float h = 0.24f * (i + 1), r = 13.8f - i * 0.48f;
+        add(-r, 0, -3, -r + 0.48f, h, 3, SAND, STONE);
+        add(r - 0.48f, 0, -3, r, h, 3, SAND, STONE);
+        add(4, 0, 10.4f - i * 0.44f - 0.44f, 8, h, 10.4f - i * 0.44f, SAND, STONE);
+    }
+    add(-9, 2.4f, -6, -4.5f, 3.3f, -5.75f, CREAM, ENAMEL);
+    add(4.5f, 2.4f, -6, 9, 3.3f, -5.75f, CREAM, ENAMEL);
+    add(-4.5f, 2.4f, 5.75f, 2.5f, 3.3f, 6, CREAM, ENAMEL);
+    add(-6.5f, 2.4f, 2, -4, 3.2f, 2.7f, OAK, WOOD);
+    add(4, 2.4f, -2.7f, 6.5f, 3.2f, -2, OAK, WOOD);
+    add(-8, 0, 6, -6.8f, 1.2f, 7.2f, OAK, WOOD);
+    add(6.8f, 0, -7.2f, 8, 1.2f, -6, OAK, WOOD);
+
+    // West: the workshop, all tight corners
+    for (auto [a, b] : {std::pair{-14.f, -10.f}, {-7.f, -2.f}, {2.f, 6.f}}) add(-16.2f, 0, a, -15.8f, 3.4f, b, GREEN, WALL);
+    add(-30, 0, -14.2f, -26, 3.4f, -13.8f, GREEN, WALL);
+    add(-22, 0, -14.2f, -16.2f, 3.4f, -13.8f, GREEN, WALL);
+    add(-24, 0, -10, -23.2f, 2.6f, -3, OAK, WOOD);
+    add(-21.5f, 0, -6, -18, 2.6f, -5.2f, OAK, WOOD);
+    add(-28, 0, 0, -25, 1, 1.2f, OAK, WOOD);
+    add(-22, 0, 2.5f, -19, 1.4f, 5.5f, DARK, IRON);
+    add(-28.5f, 0, 5, -25.5f, 2.4f, 5.8f, OAK, WOOD);
+    add(-29.5f, 0, -8, -28, 1.2f, -6.5f, OAK, WOOD);
+
+    // East: market stalls. Counter, then roof, then the next roof.
+    for (auto [x, z] : {std::pair{20.5f, -10.f}, {26.f, -5.5f}, {20.5f, -1.f}, {26.f, 3.5f}, {20.5f, 7.5f}}) {
+        add(x - 2, 0, z - 1.25f, x + 2, 1, z - 0.6f, OAK, WOOD);
+        add(x - 2, 2.4f, z - 1.25f, x + 2, 2.6f, z + 1.25f, fmodf(x, 1) > 0.1f ? RED : YELLOW, ENAMEL);
+        for (float sx : {-1.93f, 1.93f}) for (float sz : {-1.18f, 1.18f}) add(x + sx - 0.07f, 0, z + sz - 0.07f, x + sx + 0.07f, 2.4f, z + sz + 0.07f, BRASSY, BRASS);
+        add(x + 0.6f, 0, z + 0.2f, x + 1.6f, 0.9f, z + 1.2f, OAK, WOOD);
+    }
+    for (float z : {-12.f, -5.5f, 5.5f, 9.f}) add(15.6f, 0, z - 0.4f, 16.4f, 5, z + 0.4f, YELLOW, ENAMEL);
+
+    // South: the platforms, a footbridge over the track, and a signal box
+    for (int i = 0; i < 14; i++) {
+        float x = -7.9f - i * 0.4f, h = 0.9f + (i + 1) * 3.4f / 14;
+        add(x - 0.4f, h - 0.3f, 11, x, h, 13, DARK, IRON);
+        add(-21.6f + i * 0.4f, h - 0.3f, 18.6f, -21.2f + i * 0.4f, h, 20.5f, DARK, IRON);
+    }
+    add(-16, 4, 11, -13.5f, 4.3f, 20.5f, DARK, IRON);
+    add(-16, 4.3f, 11, -15.88f, 5.2f, 18.5f, BLUE, ENAMEL);
+    add(-13.62f, 4.3f, 13.1f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
+    add(-16, 4.3f, 20.4f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
+    add(14, 0.9f, 19, 20, 3.7f, 22, BLUE, ENAMEL);
+    add(12.6f, 0.9f, 20.2f, 14, 2.2f, 21.6f, OAK, WOOD);
+    for (float x : {-26.f, -4.f, 8.f, 26.f}) add(x - 0.35f, 0.9f, 20.6f, x + 0.35f, 5, 21.3f, CREAM, ENAMEL);
+    add(-1, 0.9f, 20, 5, 1.7f, 20.6f, OAK, WOOD);
+    add(-25, 0.9f, 11.2f, -22.6f, 2.2f, 12.4f, OAK, WOOD);
+    add(12, 0.9f, 11.3f, 14, 2.1f, 12.5f, OAK, WOOD);
+    add(22, 0.9f, 11, 23.2f, 2.3f, 12.2f, OAK, WOOD);
+
+    arena.spawns.clear();
+    const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
+    for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
+    build_nav();
+}
+
+// --- players ---------------------------------------------------------------
+struct Input { float x = 0, z = 0, yaw = 0, pitch = 0; bool fire = false, jump = false, slide = false, rewind = false, reload = false, melee = false; int slot = 0; };
+struct Past { V3 p; float hp; };
+struct Player {
+    V3 p, v;
+    float yaw = 0, pitch = 0, punch = 0, hp = 100, clock = LIFE, age = 0, dead_t = 0;
+    bool alive = false, ground = false, started = false, low = false, out = false;
+    float slide = 0, slide_cd = 0, coyote = 0, jump_buf = 0, stride = 0;
+    int main = RATCHET, slot = 0, ammo[2] = {1, 1};
+    float cool = 0, reload = 0, swap = 0, melee = 0, melee_cd = 0, shot_t = 9;
+    float rewind_cd = 0, rewinding = -1, since_rewind = 9;
+    std::vector<Past> past;
+    Input was;
+    int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
+    float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
+    int hurt_by = -1, style = 0;
+    std::string name;
+    int weapon() const { return slot ? WINDER : main; }
+    float tall() const { return low ? LOW : TALL; }
+    V3 eye() const { return p + V3{0, low ? 1.0f : 1.62f, 0}; }
+};
+inline V3 facing(float yaw, float pitch) { return {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)}; }
+inline float wrap(float a) { while (a > PI) a -= TAU; while (a < -PI) a += TAU; return a; }
+
+enum { E_SHOT, E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BOOM, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_RELOAD, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO };
+struct Event { int type, a = -1, b = -1, n = 0; V3 p, q; float x = 0; };
+struct Spring { V3 p, v; int from; float t; };
+struct Brain { // what a bot is thinking
+    int target = -1, prey = -1;
+    float skill = 0.5f, scan = 0, react = 0, strafe = 1, strafe_t = 0, repath = 0, prey_t = 0, stuck_t = 0;
+    V3 seen, stuck_p, roam;
+    std::vector<int> path;
+    size_t at = 0;
+};
+
+struct World {
+    Player pl[PLAYERS];
+    Brain brain[PLAYERS];
+    std::vector<Spring> springs;
+    std::vector<Event> events;
+    float time = 0, left = MATCH, countdown = 3, train_x = 1e6f, over_t = 0;
+    bool over = false, overtime = false, final_wind = false;
+    int winner = -1, kills_by[8] = {}, last_out = -1;
+    Rng rng{1};
+    struct Harm { int to, from, how; float n; };
+    std::vector<Harm> harms;
+
+    void begin(uint32_t seed, float skill) {
+        *this = World{};
+        rng = Rng(seed);
+        static const char* names[PLAYERS] = {"You", "Bobbin", "Sprocket", "Mabel", "Tock", "Pip", "Ludo", "Flint"};
+        for (int i = 0; i < PLAYERS; i++) {
+            pl[i].name = names[i];
+            pl[i].main = i ? rng.below(4) : RATCHET;
+            pl[i].style = i % 3;
+            brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
+        }
+        for (int i = 0; i < PLAYERS; i++) spawn(i);
+    }
+    void say(int type, int a = -1, int b = -1, V3 p = {}, V3 q = {}, int n = 0, float x = 0) { events.push_back({type, a, b, n, p, q, x}); }
+    float cap() const { return final_wind || overtime ? FINAL_LIFE : LIFE; }
+
+    // --- the train: five seconds of crossing at the end of every 45
+    float train_phase() const { return fmodf(time, 45); }
+    bool train_soon() const { return train_phase() > 36.5f; }
+    Box train() const { return {{train_x - 12, 0.2f, 14.6f}, {train_x + 12, 3.6f, 17.4f}, {}, 0}; }
+    float ray(V3 o, V3 d, float reach) const {
+        float t = wall_ray(o, d, reach);
+        if (fabsf(train_x) < 60) { Box b = train(); t = std::min(t, ray_box(o, d, b.lo, b.hi)); }
+        return t;
+    }
+    bool sees(V3 a, V3 b) const { V3 d = b - a; float l = len(d); return ray(a, d * (1 / std::max(l, 0.01f)), l) >= l - 0.01f; }
+
+    struct Hit { float t; int who = -1; bool head = false; };
+    Hit trace(int from, V3 o, V3 d, float reach) const {
+        Hit h{ray(o, d, reach)};
+        for (int i = 0; i < PLAYERS; i++) {
+            if (i == from || !pl[i].alive) continue;
+            const Player& q = pl[i];
+            float tall = q.tall(), t = ray_box(o, d, q.p + V3{-0.38f, 0, -0.38f}, q.p + V3{0.38f, tall - 0.3f, 0.38f});
+            V3 c = q.p + V3{0, tall - 0.18f, 0} - o;
+            float along = dot(c, d), off = dot(c, c) - along * along, r = 0.25f;
+            float th = along > 0 && off < r * r ? along - sqrtf(r * r - off) : 1e9f;
+            if (std::min(t, th) < h.t) h = {std::min(t, th), i, th < 1e8f};
+        }
+        return h;
+    }
+
+    void spawn(int i) {
+        Player& p = pl[i];
+        float best = -1e9f; V3 at = arena.spawns[0];
+        for (auto& s : arena.spawns) {
+            float score = rng.in(0, 8), near_ = 30;
+            for (int j = 0; j < PLAYERS; j++) if (j != i && pl[j].alive) { near_ = std::min(near_, len(pl[j].p - s)); if (sees(pl[j].eye(), s + V3{0, 1, 0})) score -= 5; }
+            if (score + near_ > best) { best = score + near_; at = s; }
+        }
+        p.p = at; p.v = {};
+        p.yaw = atan2f(at.x, at.z); p.pitch = 0;
+        p.hp = 100; p.clock = cap(); p.age = 0; p.alive = true; p.started = false; p.ground = true; p.low = false;
+        p.slide = p.slide_cd = p.cool = p.reload = p.swap = p.melee = p.melee_cd = p.rewind_cd = 0;
+        p.rewinding = -1; p.since_rewind = p.hurt_t = p.shot_t = 9; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
+        p.ammo[0] = WEAPONS[p.main].mag; p.ammo[1] = WEAPONS[WINDER].mag;
+        p.past.clear();
+        memset(p.dealt, 0, sizeof p.dealt);
+        brain[i].path.clear(); brain[i].target = brain[i].prey = -1; brain[i].prey_t = 0; brain[i].roam = at; brain[i].stuck_p = at;
+        say(E_SPAWN, i, -1, at);
+    }
+    void die(int i, int from, int how) {
+        Player& p = pl[i];
+        if (!p.alive) return;
+        p.alive = false; p.dead_t = 0; p.deaths++;
+        last_out = i;
+        kills_by[how]++;
+        if (how == BY_CLOCK) p.timeouts++;
+        if (from == i) from = -1;
+        bool rewound = false;
+        if (from >= 0) {
+            Player& k = pl[from];
+            rewound = k.since_rewind < 1.5f;
+            k.left_sum += k.clock;
+            k.kills++; k.streak++; k.best_streak = std::max(k.best_streak, k.streak);
+            if (rewound) { k.rewind_kills++; k.life_rewind_kills++; }
+            k.clock = cap();
+            k.hp = std::min(100.f, k.hp + 50);
+            if (k.streak == 3 || k.streak == 5 || k.streak == 8) say(E_STREAK, from, -1, k.p, {}, k.streak);
+        }
+        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { pl[j].clock = std::min(cap(), pl[j].clock + 6); say(E_ASSIST, j, i); }
+        for (auto& q : pl) q.dealt[i] = 0;
+        say(E_KILL, i, from, p.p, p.v, how, rewound ? 1.f : 0.f);
+    }
+
+    // --- moving
+    void walk(int i, const Input& c) {
+        Player& p = pl[i];
+        V3 ahead{-sinf(p.yaw), 0, -cosf(p.yaw)}, side{cosf(p.yaw), 0, -sinf(p.yaw)}, wish = ahead * c.z + side * c.x;
+        float wl = len(wish);
+        if (wl > 1) wish = wish * (1 / wl);
+        wl = std::min(wl, 1.f);
+        V3 h{p.v.x, 0, p.v.z};
+        float sp = len(h);
+        p.coyote = p.ground ? 0.1f : p.coyote - TICK;
+        p.jump_buf = c.jump && !p.was.jump ? 0.12f : p.jump_buf - TICK;
+        p.slide_cd -= TICK;
+        if (c.slide && p.ground && p.slide <= 0 && p.slide_cd <= 0 && sp > 4) {
+            p.slide = 0.8f; p.slide_cd = 1.1f;
+            V3 d = wl > 0.1f ? norm(wish) : norm(h);
+            h = d * clampf(sp, SLIDE, TOP_SPEED);
+            say(E_SLIDE, i, -1, p.p);
+        }
+        if (p.slide > 0) {
+            p.slide -= TICK;
+            sp = len(h);
+            float want = sp - 5 * TICK;
+            V3 d = norm(h);
+            if (wl > 0.1f) d = norm(d + norm(wish) * (1.6f * TICK));
+            h = d * std::max(want, 0.f);
+            if (!c.slide || want < 5) p.slide = 0;
+        } else if (p.ground) {
+            float goal = sp > RUN && dot(h, wish) > 0 ? std::max(RUN, sp - 14 * TICK) : RUN;
+            V3 d = wish * goal - h;
+            float l = len(d), most = 70 * TICK;
+            h += l > most ? d * (most / l) : d;
+        } else if (wl > 0.1f) {
+            V3 d = norm(wish);
+            float cur = dot(h, d);
+            if (cur < RUN) h += d * std::min(RUN - cur, 21 * TICK);
+        }
+        if (p.jump_buf > 0 && p.coyote > 0) {
+            p.v.y = JUMP; p.ground = false; p.coyote = p.jump_buf = p.slide = 0;
+            say(E_JUMP, i, -1, p.p);
+        }
+        sp = len(h);
+        if (sp > TOP_SPEED) h = h * (TOP_SPEED / sp);
+        p.v.x = h.x; p.v.z = h.z;
+        p.low = p.slide > 0 || (p.low && blocked(p.p, TALL));
+        float tall = p.tall(), fall = p.v.y;
+        bool was_ground = p.ground;
+        for (int axis = 0; axis < 2; axis++) {
+            V3 q = p.p;
+            float& v = axis ? p.v.z : p.v.x;
+            (axis ? q.z : q.x) += v * TICK;
+            float top = overlap_top(q, tall);
+            if (top < -1e8f) { p.p = q; continue; }
+            float rise = top - p.p.y;
+            bool fits = rise < CLIMB && !blocked({q.x, top + 0.001f, q.z}, tall);
+            if (fits && rise <= STEP) { p.p = {q.x, top + 0.001f, q.z}; p.v.y = std::max(p.v.y, 0.f); p.ground = was_ground = true; }
+            else if (fits && wl > 0.1f && (axis ? wish.z : wish.x) * v > 0) p.v.y = std::max(p.v.y, sqrtf(2 * GRAVITY * (rise + 0.1f))), p.ground = false, was_ground = false, p.slide = 0;
+            else v = 0;
+        }
+        p.v.y -= GRAVITY * TICK;
+        V3 q = p.p;
+        q.y += p.v.y * TICK;
+        float top = overlap_top(q, tall);
+        bool land = false;
+        if (top < -1e8f) { p.p = q; p.ground = false; }
+        else if (p.v.y <= 0) { p.p.y = std::max(top, q.y) + 0.0005f; land = !was_ground; p.ground = true; p.v.y = 0; }
+        else p.v.y = 0;
+        if (was_ground && !p.ground && p.v.y <= 0) { // stay glued to stairs going down
+            V3 d = p.p - V3{0, STEP, 0};
+            float t = overlap_top(d, tall);
+            if (t > -1e8f && t <= p.p.y + 0.01f) { p.p.y = t + 0.0005f; p.ground = true; p.v.y = 0; }
+        }
+        p.p.x = clampf(p.p.x, -HX + WIDE, HX - WIDE); p.p.z = clampf(p.p.z, -HZ + WIDE, HZ - WIDE);
+        if (land && fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall);
+        if (p.ground && p.slide <= 0) {
+            float before = p.stride;
+            p.stride += sp * TICK;
+            if (int(before / 2.4f) != int(p.stride / 2.4f)) say(E_STEP, i, -1, p.p);
+        }
+    }
+
+    // --- fighting
+    void harm(int to, int from, float n, int how) {
+        if (n <= 0 || !pl[to].alive || (!pl[to].started && pl[to].age < 2)) return;
+        harms.push_back({to, from, how, n});
+    }
+    void shoot(int i) {
+        Player& p = pl[i];
+        int w = p.weapon();
+        const Weapon& k = WEAPONS[w];
+        p.cool = k.gap; p.ammo[p.slot]--; p.shot_t = 0;
+        V3 eye = p.eye(), aim = facing(p.yaw, p.pitch + p.punch);
+        V3 x = norm(cross(aim, {0, 1, 0})), y = cross(x, aim);
+        if (w == MAINSPRING) {
+            springs.push_back({eye + aim * 0.5f, aim * 34.f, i, 0});
+            say(E_SHOT, i, -1, eye, eye + aim, w);
+        } else {
+            float spread = k.spread + (w == LONGHAND && (p.slide > 0 || !p.ground) ? 0.05f : 0);
+            float total[PLAYERS] = {};
+            for (int n = 0; n < k.pellets; n++) {
+                float a = rng.f() * TAU, r = sqrtf(rng.f()) * spread;
+                V3 d = norm(aim + x * (cosf(a) * r) + y * (sinf(a) * r));
+                Hit h = trace(i, eye, d, 120);
+                if (h.who >= 0) total[h.who] += k.dmg * lerpf(1, k.low, clampf((h.t - k.near_) / (k.far_ - k.near_), 0, 1)) * (h.head ? k.head : 1);
+                say(E_SHOT, i, h.who, eye, eye + d * h.t, w, h.head ? 1.f : 0.f);
+            }
+            for (int j = 0; j < PLAYERS; j++) harm(j, i, total[j], w);
+        }
+        p.punch = std::min(p.punch + k.kick, 0.09f);
+    }
+    void arm(int i, const Input& c) {
+        Player& p = pl[i];
+        p.cool -= TICK; p.swap -= TICK; p.melee_cd -= TICK; p.shot_t += TICK;
+        p.punch *= 1 - 9 * TICK;
+        int slot = c.slot ? 1 : 0;
+        if (slot != p.slot) { p.slot = slot; p.swap = slot ? 0.18f : 0.35f; p.reload = 0; p.cool = 0; }
+        const Weapon& k = WEAPONS[p.weapon()];
+        int& ammo = p.ammo[p.slot];
+        if (p.reload > 0 && (p.reload -= TICK) <= 0) ammo = k.mag;
+        bool idle = p.swap <= 0 && p.reload <= 0 && p.melee <= 0;
+        if (idle && ((c.reload && !p.was.reload && ammo < k.mag) || (ammo <= 0 && p.cool <= 0.05f))) { p.reload = k.reload; say(E_RELOAD, i, -1, p.p, {}, p.weapon()); }
+        else if (idle && c.melee && !p.was.melee && p.melee_cd <= 0) {
+            p.melee = 0.25f; p.melee_cd = WEAPONS[CRANK].gap;
+            p.v += V3{-sinf(p.yaw), 0, -cosf(p.yaw)} * 5.f;
+            say(E_SWING, i, -1, p.p);
+        } else if (idle && p.cool <= 0 && ammo > 0 && c.fire && (k.automatic || !p.was.fire || p.weapon() == KNOCKER || p.weapon() == MAINSPRING)) shoot(i);
+        if (p.melee > 0) {
+            float before = p.melee;
+            p.melee -= TICK;
+            if (before > 0.15f && p.melee <= 0.15f) {
+                V3 f = facing(p.yaw, p.pitch);
+                int best = -1; float bd = 2.7f;
+                for (int j = 0; j < PLAYERS; j++) {
+                    if (j == i || !pl[j].alive) continue;
+                    V3 d = pl[j].p + V3{0, 1, 0} - p.eye() + V3{0, 0.4f, 0};
+                    float l = len(d);
+                    if (l < bd && dot(norm(d), f) > 0.6f && sees(p.eye(), pl[j].eye())) { bd = l; best = j; }
+                }
+                if (best >= 0) harm(best, i, dot(facing(pl[best].yaw, 0), facing(p.yaw, 0)) > 0.5f ? 100.f : WEAPONS[CRANK].dmg, CRANK);
+            }
+        }
+    }
+    void boom(const Spring& s, int direct) {
+        say(E_BOOM, s.from, -1, s.p);
+        if (direct >= 0) harm(direct, s.from, WEAPONS[MAINSPRING].dmg, MAINSPRING);
+        for (int j = 0; j < PLAYERS; j++) {
+            Player& q = pl[j];
+            if (!q.alive) continue;
+            V3 d = q.p + V3{0, q.tall() * 0.5f, 0} - s.p;
+            float l = len(d), f = 1 - l / 3.6f;
+            if (f <= 0 || !sees(s.p - norm(s.v) * 0.2f, q.p + V3{0, q.tall() * 0.5f, 0})) continue;
+            q.v += norm(d + V3{0, 0.5f, 0}) * (11 * std::min(1.f, f + 0.35f));
+            if (q.v.y > 0) q.ground = false;
+            if (j != direct) harm(j, s.from, j == s.from ? 24 * f : 65 * std::min(1.f, f + 0.15f), MAINSPRING);
+        }
+    }
+
+    void act(int i, const Input& c) {
+        Player& p = pl[i];
+        p.yaw = c.yaw; p.pitch = clampf(c.pitch, -1.5f, 1.5f);
+        p.age += TICK; p.hurt_t += TICK; p.rewind_cd -= TICK; p.since_rewind += TICK;
+        if (!p.started && (p.age > 2 || c.x || c.z || c.fire || c.jump)) p.started = true;
+        if (p.rewinding >= 0) {
+            p.rewinding += TICK;
+            float f = std::min(1.f, p.rewinding / REWIND_TIME), at = (p.past.size() - 1) * (1 - f);
+            size_t a = size_t(at), b = std::min(a + 1, p.past.size() - 1);
+            p.p = mix(p.past[a].p, p.past[b].p, at - a);
+            if (f >= 1) {
+                p.hp = std::max(p.hp, p.past[0].hp);
+                p.rewinding = -1; p.since_rewind = 0; p.v = {}; p.past.clear(); p.ground = true;
+                say(E_REWOUND, i, -1, p.p);
+            }
+            p.was = c;
+            return;
+        }
+        if (c.rewind && !p.was.rewind) {
+            if (p.clock > REWIND_COST + 1 && p.rewind_cd <= 0 && p.past.size() > 30) {
+                p.clock -= REWIND_COST; p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.reload = 0;
+                say(E_REWIND, i, -1, p.p, p.past[0].p);
+            } else say(E_DRY, i, -1, p.p);
+        }
+        walk(i, c);
+        p.past.push_back({p.p, p.hp});
+        if (p.past.size() > size_t(REWIND_BACK / TICK)) p.past.erase(p.past.begin());
+        arm(i, c);
+        p.was = c;
+    }
+
+    void step(const Input* in) {
+        time += TICK;
+        if (over) { over_t += TICK; return; }
+        if (countdown > 0) {
+            countdown -= TICK;
+            for (int i = 0; i < PLAYERS; i++) { pl[i].yaw = in[i].yaw; pl[i].pitch = in[i].pitch; pl[i].was = in[i]; pl[i].age = 0; }
+            if (countdown <= 0) say(E_GO);
+            return;
+        }
+        for (int i = 0; i < PLAYERS; i++) if (pl[i].alive) act(i, in[i]);
+        for (size_t s = 0; s < springs.size();) {
+            Spring& q = springs[s];
+            q.t += TICK; q.v.y -= 4 * TICK;
+            V3 d = q.v * TICK;
+            float l = len(d);
+            Hit h = trace(q.from, q.p, d * (1 / l), l);
+            if (h.who >= 0 || h.t < l || q.t > 3) {
+                q.p += d * ((h.t - 0.05f) / l);
+                Spring gone = q;
+                springs.erase(springs.begin() + s);
+                boom(gone, h.who);
+            } else { q.p += d; s++; }
+        }
+        // Train
+        float phase = train_phase(), was = fmodf(time - TICK + 45, 45);
+        if (phase >= 37.5f && was < 37.5f) say(E_HORN, -1, -1, {0, 2, 16});
+        float way = int(time / 45) % 2 ? -1.f : 1.f;
+        train_x = phase >= 40 ? way * (-48 + (phase - 40) / 5 * 96) : 1e6f;
+        Box t = train();
+        for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && touches(t, pl[i].p, pl[i].tall())) die(i, pl[i].hurt_t < 3 ? pl[i].hurt_by : -1, BY_TRAIN);
+        // Everyone's hits land at once, so two players can kill each other
+        for (auto& q : harms) {
+            Player& v = pl[q.to];
+            if (!v.alive) continue;
+            v.hp -= q.n; v.hurt_t = 0;
+            if (q.from != q.to) v.hurt_by = q.from;
+            if (q.from >= 0 && q.from != q.to) pl[q.from].dealt[q.to] += q.n;
+            say(E_HIT, q.to, q.from, v.p, {}, q.how, q.n);
+        }
+        struct Dead { int who, by, how; };
+        std::vector<Dead> dead;
+        for (auto& q : harms) if (pl[q.to].alive && pl[q.to].hp <= 0) dead.push_back({q.to, q.from, q.how});
+        harms.clear();
+        for (auto& d : dead) die(d.who, d.by, d.how);
+        // Clocks run after kills, so a kill on the last tick saves you
+        for (int i = 0; i < PLAYERS; i++) {
+            Player& p = pl[i];
+            if (p.alive && p.started) {
+                p.clock = std::min(p.clock, cap()) - TICK;
+                if (p.clock <= 0) die(i, -1, BY_CLOCK);
+            } else if (!p.alive && !p.out) {
+                p.dead_t += TICK;
+                if (p.dead_t > 2) spawn(i);
+            }
+        }
+        left -= TICK;
+        if (!final_wind && left < FINAL) { final_wind = true; say(E_FINAL); }
+        // Is it over?
+        int top = 0, tied = 0;
+        for (auto& p : pl) top = std::max(top, p.kills);
+        for (auto& p : pl) tied += p.kills == top;
+        auto finish = [&](int who) { over = true; winner = who; say(E_OVER, who); };
+        if (overtime) {
+            int standing = 0, who = last_out;
+            for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && !pl[i].out) { standing++; who = i; }
+            if (standing <= 1) finish(who);
+        } else if (top >= GOAL || left <= 0) {
+            if (tied == 1) { for (int i = 0; i < PLAYERS; i++) if (pl[i].kills == top) finish(i); }
+            else { // tied: one life each, ten seconds, last one running wins
+                overtime = true; left = 0;
+                for (int i = 0; i < PLAYERS; i++) pl[i].alive = false;
+                for (int i = 0; i < PLAYERS; i++) if (pl[i].kills == top) spawn(i);
+                for (auto& p : pl) p.out = true;
+                for (int i = 0; i < PLAYERS; i++) if (pl[i].alive) pl[i].out = false;
+                say(E_FINAL);
+            }
+        }
+        if (overtime && !over) { left = 0; for (auto& p : pl) if (!p.alive) p.out = true; }
+    }
+
+    // --- bots. They only use what a player could see or hear.
+    Input think(int i) {
+        Player& p = pl[i];
+        Brain& b = brain[i];
+        Input c;
+        c.yaw = p.yaw; c.pitch = p.pitch;
+        if (!p.alive || countdown > 0) return c;
+        V3 eye = p.eye();
+        if ((b.scan -= TICK) <= 0) {
+            b.scan = 0.15f;
+            int best = -1; float bs = 1e9f;
+            for (int j = 0; j < PLAYERS; j++) {
+                if (j == i || !pl[j].alive) continue;
+                V3 d = pl[j].eye() - V3{0, 0.4f, 0} - eye;
+                float l = len(d);
+                bool aware = dot(norm(d), facing(p.yaw, 0)) > 0.25f || l < 6 || (p.hurt_by == j && p.hurt_t < 1) || j == b.target;
+                if (l > 45 || !aware || !sees(eye, pl[j].eye() - V3{0, 0.4f, 0})) continue;
+                float score = l + pl[j].hp * 0.06f - (j == b.target ? 4 : 0);
+                if (score < bs) { bs = score; best = j; }
+            }
+            if (best >= 0 && best != b.target) b.react = lerpf(0.5f, 0.17f, b.skill) * rng.in(0.8f, 1.3f);
+            b.target = best;
+        }
+        if ((b.strafe_t -= TICK) <= 0) { b.strafe_t = rng.in(0.35f, 1.0f); b.strafe = rng.f() < 0.5f ? -1.f : 1.f; }
+        V3 go; // where to walk, in the world
+        float want_yaw = p.yaw, want_pitch = 0;
+        static const float LIKES[4] = {8, 18, 3, 11};
+        bool follow = true;
+        if (b.target >= 0 && pl[b.target].alive) {
+            const Player& t = pl[b.target];
+            b.seen = t.p; b.react -= TICK;
+            V3 aim = t.eye() - V3{0, 0.4f, 0}, d = aim - eye;
+            float l = std::max(len(d), 0.5f);
+            c.slot = p.slot;
+            if (p.slot == 0 && p.ammo[0] <= 0 && l < 14 && p.main != WINDER) c.slot = 1;
+            if (p.slot == 1 && p.ammo[1] <= 0) c.slot = 0;
+            if (p.weapon() == MAINSPRING) d = t.p + V3{0, 0.5f, 0} + t.v * (l / 34) - eye;
+            float off = lerpf(0.075f, 0.016f, b.skill) * (1 + 0.06f * len(t.v));
+            want_yaw = atan2f(-d.x, -d.z) + off * 2 * noise({time * 1.6f, i * 9.f, 0});
+            want_pitch = atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)) + off * noise({time * 1.6f, i * 9.f, 50});
+            float like = LIKES[p.main];
+            V3 toward = norm({d.x, 0, d.z}), across{-toward.z, 0, toward.x};
+            bool level_ = fabsf(t.p.y - p.p.y) < 1.2f;
+            follow = l > like * 1.4f && (!level_ || l > 16);
+            if (!follow) go = across * b.strafe + toward * (l > like ? 0.9f : l < like * 0.5f ? -0.7f : 0.f);
+            float miss = hypotf(wrap(want_yaw - p.yaw), want_pitch - p.pitch);
+            float reach = p.weapon() == KNOCKER ? 8.f : 60.f;
+            if (b.react <= 0 && miss < 0.04f + 0.5f / l && l < reach) c.fire = WEAPONS[p.weapon()].automatic || !p.was.fire;
+            if (l < 2.4f && b.react <= 0 && rng.f() < 0.1f) c.melee = true;
+            if (p.ground && rng.f() < 0.008f + 0.012f * b.skill) c.jump = true;
+            if (p.ground && rng.f() < 0.01f * b.skill) c.slide = true;
+            if (p.slide > 0) c.slide = true;
+            if (p.hp < 45 && p.hurt_t < 0.4f && p.clock > 9 && rng.f() < 0.05f * b.skill) c.rewind = true;
+        } else {
+            c.slot = 0;
+            c.reload = p.ammo[0] < WEAPONS[p.main].mag / 2 && rng.f() < 0.05f;
+        }
+        if (follow) { // hunt: walk to the nearest ticking you can hear
+            b.prey_t -= TICK;
+            if ((b.prey >= 0 && !pl[b.prey].alive) || b.prey_t <= 0 || len(p.p - b.roam) < 2) {
+                b.prey = -1; b.prey_t = 2.5f; b.roam = arena.nodes[rng.below((int)arena.nodes.size())].p;
+                float bd = 1e9f;
+                for (int j = 0; j < PLAYERS; j++) if (j != i && pl[j].alive) { float d = len(pl[j].p - p.p); if (d > EARSHOT && p.clock > WARN) continue; d *= rng.in(0.8f, 1.2f); if (d < bd) { bd = d; b.prey = j; } }
+                b.repath = 0;
+            }
+            if ((b.repath -= TICK) <= 0) { b.repath = rng.in(0.6f, 0.9f); b.path = find_path(p.p, b.target >= 0 ? pl[b.target].p : b.prey >= 0 ? pl[b.prey].p : b.roam, train_soon()); b.at = 0; }
+            while (b.at < b.path.size()) {
+                V3 d = arena.nodes[b.path[b.at]].p - p.p;
+                if (hypotf(d.x, d.z) < 0.75f) b.at++; else break;
+            }
+            if (b.at < b.path.size()) {
+                V3 d = arena.nodes[b.path[b.at]].p - p.p;
+                go = norm({d.x, 0, d.z});
+                if (d.y > 1.1f && p.ground) c.jump = true;
+                if (b.target < 0) {
+                    V3 look = arena.nodes[b.path[std::min(b.at + 3, b.path.size() - 1)]].p - p.p;
+                    want_yaw = atan2f(-look.x, -look.z);
+                    if (b.path.size() - b.at > 8 && p.ground && rng.f() < 0.006f * b.skill) c.slide = true;
+                }
+            } else if (b.prey >= 0) { V3 d = pl[b.prey].p - p.p; go = norm({d.x, 0, d.z}); want_yaw = atan2f(-d.x, -d.z); }
+        }
+        if (p.slide > 0) c.slide = true;
+        if (train_soon() && p.p.z > 13.3f && p.p.z < 18.7f && p.p.y < 0.9f) go = {0, 0, p.p.z < 16 ? -1.f : 1.f};
+        b.stuck_t += TICK;
+        if (b.stuck_t > 0.8f) {
+            if (len(p.p - b.stuck_p) < 0.7f) { c.jump = true; b.strafe = -b.strafe; b.repath = 0; V3 q = norm({go.z * b.strafe, 0, -go.x * b.strafe}); p.v += q * 3.f; }
+            b.stuck_p = p.p; b.stuck_t = 0;
+        }
+        float turn_ = ease(lerpf(7, 14, b.skill), TICK), most = lerpf(4, 9, b.skill) * TICK;
+        c.yaw = p.yaw + clampf(wrap(want_yaw - p.yaw) * turn_, -most, most);
+        c.pitch = p.pitch + clampf((want_pitch - p.pitch) * turn_, -most, most);
+        V3 ahead{-sinf(c.yaw), 0, -cosf(c.yaw)}, side{cosf(c.yaw), 0, -sinf(c.yaw)};
+        c.x = dot(go, side); c.z = dot(go, ahead);
+        return c;
+    }
+};

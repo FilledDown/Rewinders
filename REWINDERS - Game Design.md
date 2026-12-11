@@ -1,0 +1,164 @@
+# REWINDERS: Game Design
+
+**Your clock is your life. Kill to refill it. Spend it to rewind.**
+
+Eight wind-up tin fighters in one arena. Each has a key turning in its back and 20 seconds left. A kill winds you back to 20. At zero, you stop forever.
+
+All numbers are starting points to test. Items marked (unchecked) are from memory, because web search was unavailable.
+
+## 1. Problems with the original idea, and the fixes
+
+| Problem | Fix |
+|---|---|
+| **It already exists.** Call of Duty's *Cranked* mode (2013) used a 30-second kill timer (unchecked). The timer alone can't carry a game. | Make time a currency. You can **spend** 5 seconds to rewind yourself. |
+| **Nothing rewinds.** A reset timer isn't a rewind. | Same fix. Now the name, timer and best skill are one idea. |
+| **The clock rarely decides anything.** See the math below. | Spending time makes the clock matter in every fight. |
+| **Stolen last hits feel awful** when a kill is your life. | Deal 40+ damage to someone who dies and you get 6 seconds. |
+| **Twenty seconds is too short to search for people.** | Below 8 seconds you see the nearest enemy's direction, and they hear you coming. |
+| **Online games die empty.** One queue needs roughly 120 players online per region for 30-second waits. | Bots fill empty seats, one queue at launch, and you can join mid-match. |
+| **The name may clash** with *The Rewinder*, a Steam game (unchecked). | Do a proper name and trademark search before making a logo. |
+| **Progression is scoped for a studio.** | Skins, seasons and mastery wait until people come back on their own. |
+
+### The clock math
+If everyone gets *k* kills a minute, the share of lives ended by the clock is:
+
+| Kills per minute each | Lives the clock ends |
+|---|---|
+| 2 | 42% (frustrating) |
+| 3 | 24% |
+| **4 (our target)** | **13%** |
+| 6 | 4% (clock is decoration) |
+
+So map size, player count and weapon damage must be tuned until players average **4 kills a minute**. This is the most important number in the game.
+
+## 2. Match
+
+- **Rush:** 8 players, everyone for themselves, 5 minutes or first to 25 kills.
+- **Respawn:** 2 seconds. Your clock starts when you move or shoot, or after 2 seconds.
+- **Final Wind:** in the last 45 seconds, clocks max out at 10. Every match ends in a frenzy.
+- **Running out of time** counts as a death, with no points lost.
+- **Tie:** one life each, 10 seconds, last one running wins.
+
+## 3. Rewind
+
+Press **Q**. Pay **5 seconds**. Over 0.35 seconds you travel back along your path to where you were 2.5 seconds ago, with the health you had then.
+
+- Needs more than 6 seconds left. 4-second cooldown.
+- You can be shot while travelling, and enemies see where you'll land.
+- **The skill:** run through a door, let them chase, rewind, and you're behind them. A kill within 1.5 seconds is a **Rewind Kill**, the game's highlight clip.
+- **The tradeoff:** every escape brings you closer to death.
+
+### How a kill feels
+| Time | What happens |
+|---|---|
+| 0 ms | Crisp bell. Enemy's key flies off. |
+| 0-250 ms | Your dial sweeps back to 20 with a rising ratchet sound. |
+| 100 ms | Name of the kill, small, below the crosshair. Heal 50. |
+| 250 ms | Dial snaps shut with a click. Done. |
+
+Nothing covers the middle of the screen, and the camera never shakes on a kill. Below 8 seconds, a thin arc appears under the crosshair. Below 4, ticking doubles and the edges dim slightly.
+
+**Streaks:** at 3, 5 and 8 kills your key glows hotter and ticks louder. Streaks make you famous and easier to find, never stronger.
+
+## 4. Movement
+
+| Move | Value |
+|---|---|
+| Run | 8 m/s. Always running, no sprint button or stamina. |
+| Jump | 1.3 m high, with 0.1 s forgiveness off ledges |
+| Slide | Starts at 11 m/s, fades over 0.8 s |
+| Slide-jump | Keeps your speed, capped at 13 m/s. This is the skill ceiling. |
+| Air control | 30% of ground |
+| Climb | Automatic, up to 1.6 m |
+
+I cut sprint on purpose: in a game about never stopping, it's a button you'd hold forever.
+
+## 5. Weapons
+
+100 health. Pick one main weapon; everyone also has the Winder and Crank. All are unlocked from the start.
+
+| Weapon | Feel | Damage | Fastest kill | Best range | Weakness |
+|---|---|---|---|---|---|
+| **Ratchet** (SMG) | Chattering, forgiving | 14, 780/min | 0.54 s | 0-15 m | Weak far away |
+| **Longhand** (rifle) | Precise, heavy | 34, head 51 | 0.25 s (two headshots) | 12-50 m | Poor while sliding |
+| **Knocker** (shotgun) | One big decision | 110 point blank | Instant | 0-6 m | 4 shots, slow reload |
+| **Mainspring** (launcher) | Also launches you | 85 + splash | 1.1 s | 5-25 m | Dodgeable, hurts you |
+| **Winder** (pistol) | Fastest swap | 25 | 0.5 s | 0-20 m | 8 shots |
+| **Crank** (melee) | Lunge | 55, back 100 | Instant from behind | 2.5 m | Risky |
+
+Balance rule: no main weapon above 35% of kills or below 15%.
+
+## 6. First arena: Terminus
+
+A toy railway station under a giant clock, about 60 x 44 metres.
+
+```
+               NORTH  red: THE CLOCK
+        +---------------------------------+
+        |   high gallery, long sightline  |
+ WEST   |  o      +-------------+     o   |  EAST
+ green  |         |  CONCOURSE  |         |  yellow
+WORKSHOP|===ramp==|  open, mid  |==ramp===| MARKET
+ tight  |         |    level    |         | stalls,
+ corners|  o      +-------------+     o   | jump routes
+        |   low platforms, cover          |
+        +====== TRAIN, every 45 s ========+
+               SOUTH  blue: PLATFORMS
+```
+
+- **Know where you are by colour**, without a minimap.
+- Every room has at least three exits. No sightline over 35 m. A full loop takes 8 seconds.
+- **The train** crosses every 45 seconds. It's deadly, and it's moving cover.
+- **The station clock** shows match time, so the map is the scoreboard.
+- 12 spawn points, always chosen away from enemies.
+
+## 7. Look and sound
+
+**Enamelled tin toys in a grand old railway station.** No neon, no holograms, no hexagons.
+
+- **The key on your back is your timer.** It turns fast when full and slows as you die, so enemies can read your time. This is the image people will remember.
+- **Fighters:** tall Conductor, round Drummer, thin Acrobat. Different shapes, identical hitboxes.
+- **Materials:** chipped paint, brass, printed tin, warm window light.
+- **Colours:** cream `#F3E7CF`, ink `#22201D`, signal red `#D6402B`, station blue `#2B5C8A`, brass `#C69A45`. Red is reserved for danger.
+- **Screen:** an enamel dial bottom centre, ammo right, health left. Nothing else.
+- **Menus:** a railway departure board that flips between pages.
+- **Sound:** ticking is the music. Each player's ticking speeds up as they run low, so good players fight by ear.
+
+## 8. Progression (nothing affects power)
+
+- **Ranks:** Tin, Copper, Brass, Silver, Gold, Chronometer. 8 placement matches.
+- **Rating:** each match counts as seven small duels, based on where you finished against each player. Quitting counts as last.
+- **Stats:** kills per minute, Rewind Kills, and **average time left when you kill**, a number only this game has.
+- **Mastery:** paint for a weapon at 50, 250 and 1,000 kills.
+- **Customization:** paint, keys, kill bells and key trails.
+- **Titles and achievements:** "Last Second" (kill under 1 s), "Back Already" (3 Rewind Kills in a life), "Mind the Gap" (kill with the train).
+- **Leaderboards:** per region, reset every 10-week season.
+
+## 9. Multiplayer design
+
+- **The server decides everything** at 60 updates a second: movement, hits, clocks. Your computer only sends inputs.
+- Your own moves show instantly and are corrected if the server disagrees. Others are drawn about 100 ms behind.
+- **Lag fairness:** the server checks shots against where you saw the target, up to 150 ms back. That same history powers Rewind, so one system does both.
+- **Hard cases:** a kill and a timeout on the same tick counts as the kill. Two players killing each other both score. Shots fired before a Rewind starts still land; later ones must hit your new position.
+- **Disconnects:** your seat is held for 60 seconds, then a bot takes it.
+- **Private matches:** a 5-letter code.
+- **Cheating:** the server never trusts the player's computer and flags impossible stats. Proper anti-cheat comes before ranked.
+
+## 10. Roadmap
+
+Realistic for one person working with AI: **16 to 24 months** to full release. Each stage has a test, and failing it means fix or stop.
+
+| Stage | Time | What's in it | Move on when |
+|---|---|---|---|
+| **1. Prototype** | 2-3 weeks | Grey-box Terminus, bots, Ratchet and Longhand, clock, Rewind | 5 of 8 friends ask for another match, and clock deaths are 10-15% |
+| **2. Online test** | 2-3 months | 8 real players on a server | Fair at 100 ms ping, 10 matches with no crash |
+| **3. Public alpha** | 2-3 months | All weapons, finished Terminus, Steam Playtest, website | 25% of players return the next day |
+| **4. Early access** | 4-6 months | Ranked, skins, second map, anti-cheat | 300+ online at peak for a month |
+| **5. Full release** | 6-9 months | Four maps, seasons, replays | |
+| **Later** | | Duos, 1v1, map editor | |
+
+## 11. Decisions that are yours
+
+1. **Engine.** You asked for no engine. That's fine for the prototype, since we already have working C++ code. For online play I'd switch to Unreal, which still uses C++ and saves roughly a year of networking and animation work. Decide after the prototype.
+2. **Open source: decided.** The game is open source under the MIT license. The cost is that cheats are easier to write, so proper anti-cheat still comes before ranked.
+3. **Price.** I suggest free with paid cosmetics, because an online game needs a crowd first.
