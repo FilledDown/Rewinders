@@ -13,8 +13,16 @@ static std::vector<Ring> rings;
 static std::vector<Shard> shards;
 static Trail trails[PLAYERS];
 
-static V3 bright(int i) { V3 c = COLOURS[i]; float m = std::max(c.x, std::max(c.y, c.z)); return mix(c * (1 / std::max(m, 0.05f)), {1, 1, 1}, 0.2f); }
-static float heat_of(const Player& p) { return p.k.dash_t < 0.3f ? 1.f : smooth(10, 15, len(p.v)); }
+static V3 bright_of(V3 c) { float m = std::max(c.x, std::max(c.y, c.z)); return mix(c * (1 / std::max(m, 0.05f)), {1, 1, 1}, 0.2f); }
+static const char* TRAILS[5] = {"Your colour", "Gold", "Frost", "Rainbow", "None"};
+static V3 bright(int i) {
+    int t = g.w.pl[i].trail;
+    if (t == 1) return {1, 0.72f, 0.2f};
+    if (t == 2) return {0.7f, 0.95f, 1};
+    if (t == 3) { float h = fmodf(g.time * 0.5f + i * 0.13f, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return mix({c(0), c(4), c(2)}, {1, 1, 1}, 0.15f); }
+    return bright_of(tint(i));
+}
+static float heat_of(const Player& p) { return p.trail == 4 ? 0.f : p.k.dash_t < 0.3f ? 1.f : smooth(10, 15, len(p.v)); }
 static void ring(V3 p, V3 n, float to, V3 c, float life = 0.4f) {
     n = norm(n);
     V3 x = norm(cross(n, fabsf(n.y) > 0.8f ? V3{1, 0, 0} : V3{0, 1, 0}));

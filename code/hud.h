@@ -15,25 +15,29 @@ static float linger(const std::string& id, bool on, float secs) {
 static const char* place_name(int n) { static const char* T[8] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"}; return T[std::clamp(n, 1, 8) - 1]; }
 static std::string clock_text(float secs) { char b[16]; int s = int(ceilf(std::max(0.f, secs))); snprintf(b, sizeof b, "%d:%02d", s / 60, s % 60); return b; }
 
-static void draw_clock(float cx, float y) {
+static void draw_dial(float x, float y, float R) {
     const Player& p = g.w.pl[ME];
-    float t = std::max(0.f, p.alive ? g.dial : 0), cap = g.w.cap(), w = 190;
-    bool low = t < WARN;
-    char b[16]; snprintf(b, sizeof b, low ? "%.1f" : "%.0f", low ? t : ceilf(t));
-    Col c = low ? DANGER : WHITE;
+    float turn_ = TAU / LIFE, t = clampf(g.dial, 0, LIFE);
+    bool low = t < WARN, ready = p.clock > REWIND_COST + 1 && p.rewind_cd <= 0;
     size_t from = ui.size();
-    soft(BIG, cx, y, 56, b, c, 1);
-    ui_rect(cx - w / 2, y + 72, w, 3, {0, 0, 0, 0.35f}); ui_rect(cx - w / 2, y + 72, w * clampf(t / cap, 0, 1), 3, c);
-    if (p.alive && p.clock > REWIND_COST + 1 && p.rewind_cd <= 0) ui_rect(cx - w / 2 + w * clampf((t - REWIND_COST) / cap, 0, 1) - 1, y + 69, 2, 9, ACCENT); // where a rewind would leave you
-    float beat = low ? 0.05f * powf(0.5f + 0.5f * cosf(g.time * TAU * (t < 4 ? 4.f : 2.f)), 6) : 0;
-    ui_xform(from, cx, y + 40, 1 + beat + g.kill_pop * 0.35f);
+    disc(x + 3, y + 5, R + 8, {0, 0, 0, 0.3f});
+    for (float s : {-1.f, 1.f}) { disc(x + s * R * 0.62f, y - R * 0.95f, 15, LINE); disc(x + s * R * 0.62f, y - R * 0.95f, 12, YELLOW); } // alarm bells
+    disc(x, y, R + 8, LINE); disc(x, y, R + 5, RED); disc(x, y, R + 1.5f, LINE); disc(x, y, R - 1, PAPER);
+    ui_slice(x, y, 0, R - 3, 0, t * turn_, low ? RED : BLUE);
+    if (ready) ui_slice(x, y, R - 14, R - 3, std::max(0.f, t - REWIND_COST) * turn_, t * turn_, YELLOW);
+    for (int i = 0; i < 20; i++) { float a = i * turn_, r = i % 5 ? R - 8 : R - 12; ui_line(x + sinf(a) * r, y - cosf(a) * r, x + sinf(a) * (R - 2), y - cosf(a) * (R - 2), i % 5 ? 1.5f : 3.5f, LINE); }
+    ui_line(x, y, x + sinf(t * turn_) * (R - 8), y - cosf(t * turn_) * (R - 8), 5, LINE);
+    disc(x, y, 25, LINE);
+    ink(BIG, x, y - 23, 32, std::to_string(int(ceilf(p.alive ? p.clock : 0))), low ? Col{1, 0.62f, 0.55f} : PAPER, 1);
+    float ring_ = low ? sinf(g.time * (t < 4 ? 60.f : 30.f)) * (t < 4 ? 0.07f : 0.03f) : 0;
+    ui_xform(from, x, y, 1 + g.kill_pop * 0.2f, ring_ + g.kill_pop * 0.25f * sinf(g.time * 40));
 }
 static void draw_scores() {
     const World& w = g.w;
     auto o = standings();
     const float W_ = 440, x = VW / 2 - W_ / 2, y = 150;
     ui_rect(x, y, W_, 8 * 42 + 62, {0.05f, 0.05f, 0.055f, 0.82f});
-    soft(SMALL, x + 26, y + 18, 19, "Rush", WHITE); soft(SMALL, x + W_ - 26, y + 18, 19, clock_text(w.left), WHITE, 2);
+    soft(SMALL, x + 26, y + 18, 19, w.rule().name, WHITE); soft(SMALL, x + W_ - 26, y + 18, 19, clock_text(w.left), WHITE, 2);
     for (int k = 0; k < PLAYERS; k++) {
         const Player& p = w.pl[o[k]];
         float yy = y + 54 + k * 42.f, a = p.alive ? 1 : 0.45f;
@@ -70,7 +74,7 @@ static void draw_hud() {
     int place = 1;
     for (int i = 0; i < PLAYERS; i++) place += w.pl[i].kills > p.kills;
     soft(SMALL, cx, 18, 21, w.overtime ? "Last one running wins" : clock_text(w.left), w.final_wind ? DANGER : Col{1, 1, 1, 0.9f}, 1);
-    if (w.countdown <= 0) soft(SMALL, cx, 44, 15, std::string(place_name(place)) + "   " + std::to_string(p.kills) + " of " + std::to_string(GOAL), {1, 1, 1, 0.9f}, 1);
+    if (w.countdown <= 0) soft(SMALL, cx, 44, 15, w.rule().teams ? "Blue " + std::to_string(w.team_kills(0)) + "   Red " + std::to_string(w.team_kills(1)) : w.rule().lives ? std::to_string(p.lives) + (p.lives == 1 ? " life left" : " lives left") : std::string(place_name(place)) + "   " + std::to_string(p.kills) + " of " + std::to_string(w.rule().goal), {1, 1, 1, 0.9f}, 1);
 
     if (keys[VK_TAB]) draw_scores();
     if (g.pop.t > 0) {
@@ -89,7 +93,7 @@ static void draw_hud() {
         return;
     }
     if (!p.alive) {
-        if (p.out) soft(SMALL, cx, VH - 150, 18, "Watching the tie-break", WHITE, 1);
+        if (p.out) soft(SMALL, cx, VH - 150, 18, w.rule().lives ? "Out of lives. Watching." : "Watching the tie-break", WHITE, 1);
         else { ui_rect(cx - 60, VH - 124, 120, 3, {1, 1, 1, 0.2f}); ui_rect(cx - 60, VH - 124, 120 * clampf(p.dead_t / 2, 0, 1), 3, WHITE); draw_glove_choice(VH - 90); }
         return;
     }
@@ -104,7 +108,7 @@ static void draw_hud() {
     }
     if (p.clock < WARN) { // points at the nearest enemy
         int best = -1; float bd = 1e9f;
-        for (int i = 0; i < PLAYERS; i++) if (i != ME && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
+        for (int i = 0; i < PLAYERS; i++) if (w.foe(ME, i) && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
     if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / 100, 0, 1), 3, fade(DANGER, a)); }
@@ -113,8 +117,8 @@ static void draw_hud() {
         soft(SMALL, cx, cy + 46, 20, g.kill_a, fade(WHITE, a), 1);
         soft(SMALL, cx, cy + 72, 16, g.kill_b, fade(ACCENT, a), 1);
     }
-    const float y = VH - 108;
-    draw_clock(cx, y);
+    const float y = VH - 124;
+    if (w.rule().clock) draw_dial(cx, VH - 88, 58);
     float hp = linger("hp", p.hp < 100, 1.5f);
     if (hp > 0.02f) {
         Col c = p.hp < 35 ? DANGER : WHITE;

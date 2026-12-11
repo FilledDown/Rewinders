@@ -131,7 +131,7 @@ static int level(float* progress = nullptr) {
     return l;
 }
 static void bar(float x, float y, float w, float h, float f, Col c, Col under = {0.3f, 0.26f, 0.23f, 0.85f}) { ui_box(x, y, w, h, h / 2, under, 2.5f); if (f > 0.02f) ui_round(x, y, std::max(h, w * clampf(f, 0, 1)), h, h / 2, c); }
-static Col swatch(int i) { V3 c = COLOURS[i]; return {powf(c.x, 1 / 2.2f), powf(c.y, 1 / 2.2f), powf(c.z, 1 / 2.2f)}; }
+static Col swatch(int i) { V3 c = tint(i); return {powf(c.x, 1 / 2.2f), powf(c.y, 1 / 2.2f), powf(c.z, 1 / 2.2f)}; }
 
 // --- menu pages --------------------------------------------------------------------------
 static const char* GLOVE_NAMES[4] = {"Springers", "Clappers", "Hammers", "Pinchers"};
@@ -294,7 +294,7 @@ static void draw_menus() {
         ui_rect(0, 0, VW, VH, {0.16f, 0.09f, 0.06f, smooth(0, 1, g.state_t) * 0.55f});
         if (g.state_t < 0.8f) { open = 0; return; }
         bool won = g.w.winner == ME;
-        std::string big = won ? "YOU WIN" : g.w.winner >= 0 ? g.w.pl[g.w.winner].name + " WINS" : "DRAW";
+        std::string big = won ? "YOU WIN" : g.w.winner >= 0 ? std::string(g.w.pl[g.w.winner].name) + " WINS" : "DRAW";
         for (auto& c : big) c = (char)toupper(c);
         float s = std::min(68.f, 900.f / big.size()), x0 = VW / 2 - big.size() * (s + 7) / 2;
         for (int i = 0; i < (int)big.size(); i++) if (big[i] != ' ') { float drop = bounce(std::max(0.f, open - i * 0.05f)); block(x0 + i * (s + 7), 30 - (1 - drop) * 120, s, std::string(1, big[i]), won ? (i % 2 ? YELLOW : GREEN) : (i % 2 ? YELLOW : RED), 0.05f * sinf(g.time * 2 + i)); }

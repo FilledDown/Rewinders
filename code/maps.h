@@ -1,0 +1,167 @@
+// The places you fight in.
+#pragma once
+#include "arena.h"
+
+inline void add(float x0, float y0, float z0, float x1, float y1, float z1, V3 c, int m) { arena.boxes.push_back({{x0, y0, z0}, {x1, y1, z1}, c, m}); }
+// A run of steps from one spot to another, along x or z, w wide.
+inline void steps(float x0, float z0, float y0, float x1, float z1, float y1, float w, V3 c, int m) {
+    bool along_x = fabsf(x1 - x0) > fabsf(z1 - z0);
+    int n = std::max(1, int(ceilf(fabsf(y1 - y0) / 0.25f)));
+    for (int i = 0; i < n; i++) {
+        float a = float(i) / n, b = float(i + 1) / n, y = lerpf(y0, y1, y1 > y0 ? b : a), u = along_x ? lerpf(x0, x1, a) : lerpf(z0, z1, a), v = along_x ? lerpf(x0, x1, b) : lerpf(z0, z1, b);
+        float lo = std::min(u, v), hi = std::max(u, v);
+        along_x ? add(lo, y - 0.3f, z0 - w / 2, hi, y, z0 + w / 2, c, m) : add(x0 - w / 2, y - 0.3f, lo, x0 + w / 2, y, hi, c, m);
+    }
+}
+
+// A grand old railway station on a bright afternoon. x is west to east, z is north to south.
+inline void build_terminus() {
+    using namespace paint;
+    arena.name = "Terminus"; arena.train = true; arena.drop = false; arena.tallest = 6;
+    arena.sky = {norm({0.45f, 0.74f, 0.50f}), hex(0xFFDDA8), hex(0x2E86E8), hex(0xFFEFD2), hex(0xA9C4E6) * 0.8f, hex(0xD2A97C) * 0.45f, 0.0028f};
+    for (float x : {-23.f, -12.f, 12.f, 23.f}) for (float z : {-8.f, 5.f}) arena.lamps.push_back({x, 5.4f, z});
+    for (float x : {-15.f, -5.f, 5.f, 15.f}) arena.lamps.push_back({x, 3.2f, -19.5f});
+    for (float x : {-20.f, 0.f, 10.f, 24.f}) arena.lamps.push_back({x, 4.6f, 20.5f});
+    // Floors
+    add(-30, -1, -22, 30, 0, -14, mix(CREAM, RED, 0.55f), TILE);
+    add(-30, -1, -14, -16, 0, 10.5f, mix(CREAM, GREEN, 0.7f), TILE);
+    add(-16, -1, -14, 16, 0, 10.5f, CREAM, TILE);
+    add(16, -1, -14, 30, 0, 10.5f, mix(CREAM, YELLOW, 0.8f), TILE);
+    add(-30, -1, 10.5f, 30, 0.9f, 14, mix(CREAM, BLUE, 0.6f), TILE);
+    add(-30, -1, 14, 30, 0, 18, DARK * 0.9f, STONE);
+    add(-30, -1, 18, 30, 0.9f, 22, mix(CREAM, BLUE, 0.6f), TILE);
+    // Outer walls
+    add(-31, -1, -23, 31, 13, -22, RED, WALL);
+    add(-31, -1, 22, 31, 9, 23, BLUE, WALL);
+    add(-31, -1, -22, -30, 11, 22, GREEN, WALL);
+    add(30, -1, -22, 31, 11, 22, YELLOW, WALL);
+
+    // North: the high gallery under the clock, with stairs at both ends
+    add(-20, 3.6f, -22, 20, 4, -16.5f, OAK, WOOD);
+    for (float x : {-18.f, -12.f, -6.f, 6.f, 12.f, 18.f}) add(x - 0.3f, 0, -17.3f, x + 0.3f, 3.6f, -16.7f, RED, ENAMEL);
+    for (auto [a, b] : {std::pair{-20.f, -14.f}, {-10.f, -3.f}, {3.f, 10.f}, {14.f, 20.f}}) add(a, 4, -16.7f, b, 4.9f, -16.5f, CREAM, ENAMEL);
+    for (int i = 0; i < 16; i++) for (float s : {-1.f, 1.f}) {
+        float a = s * (28 - i * 0.5f), b = s * (27.5f - i * 0.5f);
+        add(std::min(a, b), 0, -22, std::max(a, b), 0.25f * (i + 1), -18.5f, SAND, STONE);
+    }
+    // The grand stair from the gallery down to the concourse
+    for (int i = 0; i < 8; i++) add(-2.2f, 3.4f - i * 0.2f, -16.5f + i * 1.3125f, 2.2f, 3.8f - i * 0.2f, -15.1875f + i * 1.3125f, SAND, STONE);
+    for (float x : {-10.f, 9.f}) add(x, 0, -12.5f, x + 1, 1.3f, -9.5f, OAK, WOOD); // luggage below
+
+    // Centre: the raised concourse, with a tunnel through it
+    add(-9, 0, -6, -1.6f, 2.25f, 6, SAND, STONE);
+    add(1.6f, 0, -6, 9, 2.25f, 6, SAND, STONE);
+    add(-1.6f, 2.05f, -6, 1.6f, 2.25f, 6, SAND, STONE);
+    add(-9, 2.25f, -6, 9, 2.4f, 6, mix(CREAM, RED, 0.25f), TILE);
+    add(-1.3f, 2.4f, -1.3f, 1.3f, 5.2f, 1.3f, RED, ENAMEL); // kiosk
+    for (int i = 0; i < 10; i++) {
+        float h = 0.24f * (i + 1), r = 13.8f - i * 0.48f;
+        add(-r, 0, -3, -r + 0.48f, h, 3, SAND, STONE);
+        add(r - 0.48f, 0, -3, r, h, 3, SAND, STONE);
+        add(4, 0, 10.4f - i * 0.44f - 0.44f, 8, h, 10.4f - i * 0.44f, SAND, STONE);
+    }
+    add(-9, 2.4f, -6, -4.5f, 3.3f, -5.75f, CREAM, ENAMEL);
+    add(4.5f, 2.4f, -6, 9, 3.3f, -5.75f, CREAM, ENAMEL);
+    add(-4.5f, 2.4f, 5.75f, 2.5f, 3.3f, 6, CREAM, ENAMEL);
+    add(-6.5f, 2.4f, 2, -4, 3.2f, 2.7f, OAK, WOOD);
+    add(4, 2.4f, -2.7f, 6.5f, 3.2f, -2, OAK, WOOD);
+    add(-8, 0, 6, -6.8f, 1.2f, 7.2f, OAK, WOOD);
+    add(6.8f, 0, -7.2f, 8, 1.2f, -6, OAK, WOOD);
+
+    // West: the workshop, all tight corners
+    for (auto [a, b] : {std::pair{-14.f, -10.f}, {-7.f, -2.f}, {2.f, 6.f}}) add(-16.2f, 0, a, -15.8f, 3.4f, b, GREEN, WALL);
+    add(-30, 0, -14.2f, -26, 3.4f, -13.8f, GREEN, WALL);
+    add(-22, 0, -14.2f, -16.2f, 3.4f, -13.8f, GREEN, WALL);
+    add(-24, 0, -10, -23.2f, 2.6f, -3, OAK, WOOD);
+    add(-21.5f, 0, -6, -18, 2.6f, -5.2f, OAK, WOOD);
+    add(-28, 0, 0, -25, 1, 1.2f, OAK, WOOD);
+    add(-22, 0, 2.5f, -19, 1.4f, 5.5f, DARK, IRON);
+    add(-28.5f, 0, 5, -25.5f, 2.4f, 5.8f, OAK, WOOD);
+    add(-29.5f, 0, -8, -28, 1.2f, -6.5f, OAK, WOOD);
+
+    // East: market stalls. Counter, then roof, then the next roof.
+    for (auto [x, z] : {std::pair{20.5f, -10.f}, {26.f, -5.5f}, {20.5f, -1.f}, {26.f, 3.5f}, {20.5f, 7.5f}}) {
+        add(x - 2, 0, z - 1.25f, x + 2, 1, z - 0.6f, OAK, WOOD);
+        add(x - 2, 2.4f, z - 1.25f, x + 2, 2.6f, z + 1.25f, fmodf(x, 1) > 0.1f ? RED : YELLOW, ENAMEL);
+        for (float sx : {-1.93f, 1.93f}) for (float sz : {-1.18f, 1.18f}) add(x + sx - 0.07f, 0, z + sz - 0.07f, x + sx + 0.07f, 2.4f, z + sz + 0.07f, BRASSY, BRASS);
+        add(x + 0.6f, 0, z + 0.2f, x + 1.6f, 0.9f, z + 1.2f, OAK, WOOD);
+    }
+    for (float z : {-12.f, -5.5f, 5.5f, 9.f}) add(15.6f, 0, z - 0.4f, 16.4f, 5, z + 0.4f, YELLOW, ENAMEL);
+
+    // South: the platforms, a footbridge over the track, and a signal box
+    for (int i = 0; i < 14; i++) {
+        float x = -7.9f - i * 0.4f, h = 0.9f + (i + 1) * 3.4f / 14;
+        add(x - 0.4f, h - 0.3f, 11, x, h, 13, DARK, IRON);
+        add(-21.6f + i * 0.4f, h - 0.3f, 18.6f, -21.2f + i * 0.4f, h, 20.5f, DARK, IRON);
+    }
+    add(-16, 4, 11, -13.5f, 4.3f, 20.5f, DARK, IRON);
+    add(-16, 4.3f, 11, -15.88f, 5.2f, 18.5f, BLUE, ENAMEL);
+    add(-13.62f, 4.3f, 13.1f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
+    add(-16, 4.3f, 20.4f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
+    add(14, 0.9f, 19, 20, 3.7f, 22, BLUE, ENAMEL);
+    add(12.6f, 0.9f, 20.2f, 14, 2.2f, 21.6f, OAK, WOOD);
+    for (float x : {-26.f, -4.f, 8.f, 26.f}) add(x - 0.35f, 0.9f, 20.6f, x + 0.35f, 5, 21.3f, CREAM, ENAMEL);
+    add(-1, 0.9f, 20, 5, 1.7f, 20.6f, OAK, WOOD);
+    add(-25, 0.9f, 11.2f, -22.6f, 2.2f, 12.4f, OAK, WOOD);
+    add(12, 0.9f, 11.3f, 14, 2.1f, 12.5f, OAK, WOOD);
+    add(22, 0.9f, 11, 23.2f, 2.3f, 12.2f, OAK, WOOD);
+
+    arena.pads = {{-12.6f, 0, -9.5f}, {12.5f, 0, 7.8f}, {23, 0, -15.6f}};
+    arena.zips = {{{18.5f, 6.5f, -17}, {17, 6.0f, 19.6f}}, {{-18.5f, 6.5f, -17}, {-14.75f, 6.6f, 11.4f}}};
+    const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
+    for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
+}
+
+// Rooftops at dusk. Miss a jump and you fall.
+inline void build_skyline() {
+    using namespace paint;
+    arena.name = "Skyline"; arena.train = false; arena.drop = true; arena.tallest = 9.5f;
+    arena.sky = {norm({-0.62f, 0.34f, -0.45f}), hex(0xFF9A62), hex(0x2A2F7A), hex(0xF2906A), hex(0xA09CDC) * 0.95f, hex(0xA06A88) * 0.6f, 0.006f};
+    const V3 slate = hex(0x5B6078), plum = hex(0x7A5570), teal = hex(0x3F6F78), brick = hex(0xA8573F), tar = hex(0x6E6A72);
+    // The tall buildings all round
+    add(-31, -40, -23, 31, 15, -22, plum, WALL); add(-31, -40, 22, 31, 15, 23, teal, WALL); add(-31, -40, -22, -30, 15, 22, brick, WALL); add(30, -40, -22, 31, 15, 22, slate, WALL);
+    // Roofs: a ring of them round a tall plaza
+    auto roof = [&](float x0, float z0, float x1, float z1, float y, V3 c) {
+        add(x0, -40, z0, x1, y - 0.3f, z1, c, WALL); add(x0, y - 0.3f, z0, x1, y, z1, mix(tar, c, 0.3f), TILE);
+    };
+    roof(-29, -20, -14, -5, 3, brick);  // west
+    roof(-29, 0, -17, 20, 1, teal);     // south-west
+    roof(-8, -7, 8, 7, 5, plum);        // plaza
+    roof(12, -20, 29, -6, 2, slate);    // north-east
+    roof(14, -1, 29, 20, 4, brick);     // south-east
+    roof(-11, 12, 9, 20, 0, slate);     // south
+    roof(-9, -20, 7, -12, 1, teal);     // north
+    // Ways across
+    const V3 plank = hex(0x9A6B42);
+    steps(-14, -16, 3, -9, -16, 1, 2, plank, WOOD); steps(7, -16, 1, 12, -16, 2, 2, plank, WOOD);
+    steps(-14, -5.8f, 3, -8, -5.8f, 5, 1.8f, plank, WOOD); steps(12, -6.2f, 2, 8, -6.2f, 5, 1.8f, plank, WOOD);
+    steps(-23, -5, 3, -23, 0, 1, 2, plank, WOOD); steps(24, -6, 2, 24, -1, 4, 2, plank, WOOD);
+    steps(-17, 16, 1, -11, 16, 0, 2, plank, WOOD); steps(9, 16, 0, 14, 16, 4, 2, plank, WOOD);
+    steps(0, 12, 0, 0, 7, 5, 2, plank, WOOD);
+    // Billboards to run along, over the gaps
+    add(-13, -1, -11.2f, -9.5f, 8, -10.8f, RED, ENAMEL); add(8.5f, 0, -11.4f, 12, 8, -11, BLUE, ENAMEL);
+    add(-15.2f, -1, 4, -14.8f, 7, 11, YELLOW, ENAMEL); add(11.2f, 0, 5, 11.6f, 9, 11, RED, ENAMEL);
+    // Things on the roofs
+    add(-1.6f, 5, -1.6f, 1.6f, 9, 1.6f, OAK, WOOD); // the water tower
+    for (auto [x, z, y] : {std::tuple{-6.f, 4.5f, 5.f}, {5.5f, -4.5f, 5.f}, {-25.f, -15.f, 3.f}, {-18.f, -9.f, 3.f}, {17.f, -12.f, 2.f}, {25.f, -16.f, 2.f}, {19.f, 5.f, 4.f}, {25.f, 13.f, 4.f}, {-26.f, 6.f, 1.f}, {-20.f, 13.f, 1.f}, {-4.f, 17.f, 0.f}, {-5.f, -17.f, 1.f}})
+        add(x - 1.1f, y, z - 0.8f, x + 1.1f, y + 1.1f, z + 0.8f, DARK, IRON);
+    add(-22.5f, 3, -20, -20, 6, -17.5f, plum, WALL); add(20, 2, -20, 23, 5.2f, -17, teal, WALL); add(26, 4, 4, 29, 7.4f, 8, plum, WALL); add(-29, 1, 15, -25.5f, 4.2f, 18.5f, brick, WALL); // stairheads
+    for (auto [x, z, y] : {std::tuple{-28.8f, -20.f, 3.f}, {28.f, -20.f, 2.f}, {28.f, 19.f, 4.f}, {-28.8f, 19.4f, 1.f}}) add(x, y, z, x + 0.8f, y + 2.4f, z + 0.8f, brick, STONE); // chimneys
+    for (auto [x0, z0, x1, z1, y] : {std::tuple{-8.f, 6.7f, -2.f, 7.f, 5.f}, {2.f, 6.7f, 8.f, 7.f, 5.f}, {-8.f, -7.f, -1.f, -6.7f, 5.f}, {1.f, -7.f, 6.f, -6.7f, 5.f}, {14.f, 1.f, 14.3f, 9.f, 4.f}, {-14.3f, -14.f, -14.f, -7.f, 3.f}}) add(x0, y, z0, x1, y + 0.8f, z1, CREAM, ENAMEL); // low walls
+    arena.pads = {{6.5f, 0, 14}, {-27, 1, 2}, {-7, 1, -14}, {14, 2, -18.5f}};
+    arena.zips = {{{27, 8.6f, 18}, {-20, 5.4f, 18.6f}}, {{0, 11.2f, 0}, {-26, 6.2f, -7}}, {{0, 11.2f, 0.5f}, {27, 7.0f, -9}}};
+    arena.lamps = {{-21, 6, -12}, {20, 5, -13}, {21, 7.4f, 10}, {-23, 4.4f, 9}, {-1, 3.2f, 16}, {-1, 4.2f, -16}, {-5, 8.2f, -4}, {5, 8.2f, 4}};
+    const float places[12][3] = {{-27, 4, -8}, {-16, 4, -18}, {-27, 2, 12}, {-19, 2, 3}, {-6, 6, -5}, {6, 6, 5}, {27, 3, -8}, {14, 3, -8}, {16, 5, 18}, {27, 5, 1}, {-9, 1, 18}, {4, 2, -18}};
+    for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
+}
+
+constexpr int MAP_COUNT = 2;
+inline const char* MAP_NAMES[MAP_COUNT] = {"Terminus", "Skyline"};
+inline const char* MAP_FEEL[MAP_COUNT] = {"A toy railway station. Mind the train.", "Rooftops at dusk. Mind the gap."};
+inline int map_now = -1;
+inline void build_arena(int map) {
+    map_now = map;
+    arena.boxes.clear(); arena.pads.clear(); arena.zips.clear(); arena.spawns.clear(); arena.lamps.clear();
+    map == 1 ? build_skyline() : build_terminus();
+    build_nav();
+}

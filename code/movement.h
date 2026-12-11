@@ -172,7 +172,7 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
             v = 0;
         }
     }
-    if (!on_wall && k.dash_t >= DASH_TIME) p.v.y -= GRAVITY * (p.v.y < 0 ? 1.15f : 1.f) * TICK;
+    if (!on_wall && k.dash_t >= DASH_TIME) p.v.y -= GRAVITY * rule().gravity * (p.v.y < 0 ? 1.15f : 1.f) * TICK;
     V3 q = p.p;
     q.y += p.v.y * TICK;
     float top = overlap_top(q, tall);
@@ -195,6 +195,7 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
     }
     if (!land_) return;
     k.land_t = 0;
+    if (p.slam) { p.slam = false; shock(i, 4.4f, 44); return; } // hammers first
     if (fall > -HARD_FALL) { if (fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall); return; }
     V3 f{p.v.x, 0, p.v.z};
     if (k.prime < 0.35f) { // pressing slide just before you land turns the fall into a roll

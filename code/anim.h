@@ -156,7 +156,7 @@ template <class F> static void hands(F f) {
     const FighterModel& fm = models.fighter[p.style];
     const Hands& h = hand_state;
     const float K = 0.7f;
-    Look l{COLOURS[ME]}; l.hands = 1;
+    Look l{tint(ME)}; l.hands = 1;
     float run = p.ground && p.slide <= 0 ? std::min(1.2f, hypotf(p.v.x, p.v.z) / RUN) : 0, ph = figures[ME].phase;
     struct Arm { V3 at, e; float reach = 0; } L{{-0.46f, -0.47f, -0.8f}, {-0.35f, -0.75f, 0.7f}}, R{{0.46f, -0.47f, -0.8f}, {0.35f, -0.75f, 0.7f}};
     V3 off = V3{sinf(ph) * 0.025f, -fabsf(cosf(ph)) * 0.035f, 0} * run + V3{h.sway_x * 0.7f, -h.sway_y * 0.7f + h.air * 0.05f + g.dip * 0.3f, 0};
@@ -255,7 +255,8 @@ static void set_camera(float dt) {
     const float n = 0.05f, f = 300;
     M4 proj{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}};
     view_proj = proj * view;
-    V3 lx = norm(cross(V3{0, 1, 0}, SUN)), ly = cross(SUN, lx);
+    const V3 sun = arena.sky.sun;
+    V3 lx = norm(cross(V3{0, 1, 0}, sun)), ly = cross(sun, lx);
     float s = 1 / SHADOW_HALF, k = 1 / 60.f;
-    light_proj = M4{{lx.x * s, ly.x * s, -SUN.x * k, 0, lx.y * s, ly.y * s, -SUN.y * k, 0, lx.z * s, ly.z * s, -SUN.z * k, 0, 0, 0, 0, 1}};
+    light_proj = M4{{lx.x * s, ly.x * s, -sun.x * k, 0, lx.y * s, ly.y * s, -sun.y * k, 0, lx.z * s, ly.z * s, -sun.z * k, 0, 0, 0, 0, 1}};
 }

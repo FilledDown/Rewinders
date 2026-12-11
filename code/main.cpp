@@ -9,14 +9,15 @@ struct Bit { V3 p, v, c; float t, life, size, grav; };
 struct Chunk { V3 p, v; float a, spin, t, size; V3 c; bool key; };
 struct Beam { V3 a, b, c; float w, t, life; };
 struct Ghost { V3 p; float yaw, t; int who; };
+struct Corpse { int style, glove, finisher, who; V3 p, v, paint; float yaw, spin, rate, t, key; };
 struct Feed { std::string by, who, how; bool mine; float t; };
 
 static Rng rng(GetTickCount());
-static const V3 SUN = norm(V3{0.45f, 0.74f, 0.50f});
-static const V3 COLOURS[PLAYERS] = {hex(0x2F6FB0), hex(0x5E9E62), hex(0xE0AE3F), hex(0x8A5AA0), hex(0xE5853A), hex(0x3FA39C), hex(0x35323A), hex(0xD4608A)};
+constexpr int PAINT_COUNT = 12;
+static const V3 PAINTS[PAINT_COUNT] = {hex(0x2F6FB0), hex(0x5E9E62), hex(0xE0AE3F), hex(0x8A5AA0), hex(0xE5853A), hex(0x3FA39C), hex(0x35323A), hex(0xD4608A), hex(0xB03A3A), hex(0x86D0A8), hex(0xEDE6D6), hex(0xD8A520)};
 static const char* HOW[HOWS] = {"punch", "hook", "smash", "kick", "tackle", "stomp", "wall slam", "train", "out of time"};
 static const float SKILL[3] = {0.15f, 0.5f, 0.9f};
-constexpr int ME = 0;
+static int ME = 0; // which of the eight is you
 static void animate(float dt);
 static void animate_hands(float dt);
 static void squish(int i, float push);
@@ -36,11 +37,12 @@ static struct Game {
     std::string kill_a, kill_b;
     struct { std::string small_, big, after; Col c; float t = 0, age = 0; } pop;
     float turn_x = 0, turn_y = 0, lean = 0, lean_v = 0, dip = 0, dip_v = 0, kill_pop = 0;
-    std::vector<Bit> bits; std::vector<Chunk> chunks; std::vector<Beam> beams; std::vector<Ghost> ghosts; std::vector<Feed> feed;
+    std::vector<Bit> bits; std::vector<Chunk> chunks; std::vector<Beam> beams; std::vector<Ghost> ghosts; std::vector<Feed> feed; std::vector<Corpse> corpses;
     float tick_at[PLAYERS] = {}, key[PLAYERS] = {}, land = 0;
     bool tock = false;
 } g;
 
+static V3 tint(int i) { return g.w.rule().teams ? (i % 2 ? hex(0xD2453A) : hex(0x2F74C8)) : PAINTS[g.w.pl[i].colour % PAINT_COUNT]; }
 static bool playing() { return g.state == PLAY || g.state == PAUSE; }
 static bool me_alive() { return playing() && g.w.pl[ME].alive; }
 static V3 where(int i) { return mix(g.was[i], g.w.pl[i].p, clampf(g.acc / TICK, 0, 1)); }
@@ -55,11 +57,15 @@ static void popup(const std::string& small_, const std::string& big, const std::
 static const Col CALM{1, 1, 1}, HOT{1, 0.36f, 0.29f};
 #include "effects.h"
 
+static void load_map(int map);
 static void fresh_match() {
     uint32_t seed = testing ? 7 : GetTickCount();
-    g.w.begin(seed, SKILL[save.bots]);
+    if (save.map != map_now) load_map(save.map);
+    g.w.begin(seed, SKILL[save.bots], save.mode);
+    g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher;
+    for (int i = 0; i < PLAYERS; i++) if (i != ME && g.w.pl[i].colour == save.paint) g.w.pl[i].colour = 8; // nobody else wears your colour
     g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style;
-    g.bits.clear(); g.chunks.clear(); g.beams.clear(); g.ghosts.clear(); g.feed.clear(); clear_effects();
+    g.bits.clear(); g.chunks.clear(); g.beams.clear(); g.ghosts.clear(); g.feed.clear(); g.corpses.clear(); clear_effects();
     for (int i = 0; i < PLAYERS; i++) g.was[i] = g.w.pl[i].p;
     g.yaw = g.w.pl[ME].yaw; g.pitch = 0; g.dial = LIFE; g.acc = 0; g.kill_t = g.pop.t = g.hurt = 0; g.count = 4;
     g.w.events.clear();
@@ -92,40 +98,52 @@ static void react(const Event& e) {
     case E_PARRY:
         spray(e.p + V3{0, 1.3f, 0}, {2.5f, 2.2f, 1}, 20, 6, 0.05f, 0.4f);
         mine || (playing() && e.b == ME) ? audio::play(audio::PARRY_, 0.9f) : sound(audio::PARRY_, e.p, 0.9f);
-        if (mine) { g.kill_t = 1.2f; g.kill_a = "Perfect block!"; g.kill_b = "Stunned. Hit back!"; g.hit_kick = 0.8f; }
+        if (mine) { save.parries++; g.kill_t = 1.2f; g.kill_a = "Perfect block!"; g.kill_b = "Stunned. Hit back!"; g.hit_kick = 0.8f; }
         break;
     case E_BREAK: sound(audio::BLOCK_, e.p, 1, 0.6f); if (mine) { g.kill_t = 1.2f; g.kill_a = "Block broken"; g.kill_b = ""; } break;
     case E_STEAL:
         spray(e.p + V3{0, 1.2f, 0}, {2, 1.5f, 0.4f}, 8, 3, 0.04f, 0.5f, 2);
         if (mine || (playing() && e.b == ME)) {
             char b[32]; snprintf(b, sizeof b, "%c%.1f seconds", mine ? '+' : '-', e.x);
+            save.steals += mine;
             g.kill_t = 1.1f; g.kill_a = mine ? "Stole time!" : "They hit your key!"; g.kill_b = b;
             mine ? audio::play(audio::DING, 0.7f, 1.2f) : audio::play(audio::REWIND, 0.5f, 0.8f);
         }
         break;
     case E_SLAM: g.shake = std::max(g.shake, mine ? 0.8f : 0.3f - 0.02f * len(e.p - g.cam)); spray(e.p + V3{0, 1, 0}, {0.5f, 0.45f, 0.4f}, 14, 3, 0.25f, 0.6f, -0.3f); break;
+    case E_SHOCK:
+        ring(e.p + V3{0, 0.1f, 0}, {0, 1, 0}, e.x, e.n == 1 ? V3{1.8f, 1.5f, 0.6f} : V3{1.6f, 0.7f, 0.3f}, 0.45f);
+        if (e.n == 1) ring(e.p + V3{0, 1, 0}, {0, 1, 0}, e.x * 0.8f, {1.8f, 1.5f, 0.6f}, 0.35f); else spray(e.p, {0.5f, 0.44f, 0.36f}, 18, 5, 0.25f, 0.6f, -0.3f);
+        sound(e.n == 1 ? audio::PARRY_ : audio::BOOM, e.p, 1.3f, e.n == 1 ? 0.7f : 1.f);
+        g.shake = std::max(g.shake, 0.55f - 0.04f * len(e.p - g.cam));
+        break;
+    case E_GRAB:
+        ring(e.p + V3{0, 1, 0}, {0, 1, 0}, 1.2f, {0.6f, 1.6f, 0.7f}); sound(audio::SPRING_, e.p, 0.9f, 1.3f);
+        if (mine) { char b[32]; snprintf(b, sizeof b, "+%.1f seconds", e.x); g.kill_t = 1.1f; g.kill_a = "Thrown!"; g.kill_b = w.rule().clock ? b : ""; }
+        break;
     case E_CHARGE: if (mine) audio::play(audio::CHARGE_, 0.7f); break;
     case E_KILL: {
-        V3 c = COLOURS[e.a], at = e.p + V3{0, 1, 0};
-        for (int i = 0; i < 11; i++) g.chunks.push_back({at + V3{rng.in(-0.2f, 0.2f), rng.in(-0.5f, 0.5f), rng.in(-0.2f, 0.2f)}, e.q * 0.35f + V3{rng.in(-3, 3), rng.in(1, 5), rng.in(-3, 3)}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? c : paint::BRASSY, i == 0});
-        spray(at, {1.6f, 1.2f, 0.5f}, 18, 5, 0.04f, 0.6f);
+        V3 c = tint(e.a), at = e.p + V3{0, 1, 0};
+        const Player& dead = w.pl[e.a];
+        int fin = e.b >= 0 ? w.pl[e.b].finisher : 0;
+        g.corpses.push_back({dead.style, dead.glove, fin, e.a, e.p, e.q * 0.7f + V3{0, e.n == BY_CLOCK ? 1.f : 4.f, 0}, c, dead.yaw, 0, e.n == BY_CLOCK ? 0.f : rng.in(7, 13), e.n == BY_CLOCK ? 0.8f : 0.42f, g.key[e.a]});
         ring(at, g.cam - at, 1.9f, {1.6f, 1.1f, 0.4f}, 0.5f);
-        for (int i = 0; i < int(18 * save.fx); i++) shard(at + V3{rng.in(-0.3f, 0.3f), rng.in(-0.7f, 0.7f), rng.in(-0.3f, 0.3f)}, V3{rng.in(-4, 4), rng.in(-1, 5), rng.in(-4, 4)}, bright(e.a), rng.in(0.1f, 0.24f), rng.in(0.4f, 0.8f));
-        g.feed.push_back({e.b >= 0 ? w.pl[e.b].name : "", w.pl[e.a].name, e.x > 0 ? "rewind kill" : HOW[e.n], playing() && (e.a == ME || e.b == ME), 4});
+        if (e.b >= 0 && w.rule().clock) ring(w.pl[e.b].p + V3{0, 0.08f, 0}, {0, 1, 0}, 4.5f, {1.8f, 1.2f, 0.35f}, 0.7f); // time coming back
+        g.feed.push_back({e.b >= 0 ? w.pl[e.b].name : "", w.pl[e.a].name, e.x > 0 ? "rewind kill" : e.n == BY_TRAIN && arena.drop ? "long drop" : HOW[e.n], playing() && (e.a == ME || e.b == ME), 4});
         if (g.feed.size() > 4) g.feed.erase(g.feed.begin());
         if (playing() && e.b == ME) {
             audio::play(audio::KILL, 0.9f);
             if (e.x > 0) audio::play(audio::DING, 0.8f);
-            g.kill_t = 1.3f; g.kill_a = w.pl[e.a].name; g.kill_pop = 1; g.kill_b = e.x > 0 ? "Rewind kill!" : e.n == BY_TRAIN ? "Mind the gap!" : e.n == SMASH ? "Smashed!" : e.n == STOMP ? "Stomped!" : e.n == SLAM ? "Into the wall!" : e.n == TACKLE ? "Swept!" : e.n == KICK ? "Booted!" : "";
-            save.xp += e.x > 0 ? 20 : 10;
+            g.kill_t = 1.3f; g.kill_a = w.pl[e.a].name; g.kill_pop = 1; g.kill_b = e.x > 0 ? "Rewind kill!" : e.n == BY_TRAIN ? arena.drop ? "Long way down!" : "Mind the gap!" : e.n == SMASH ? "Smashed!" : e.n == STOMP ? "Stomped!" : e.n == SLAM ? "Into the wall!" : e.n == TACKLE ? "Swept!" : e.n == KICK ? "Booted!" : "";
+            save.xp += e.x > 0 ? 20 : 10; save.kills++; save.with[w.pl[ME].glove]++; save.rewinds += e.x > 0; save.stomps += e.n == STOMP; save.smashes += e.n == SMASH; save.hazards += e.n == BY_TRAIN; save.streak = std::max(save.streak, w.pl[ME].streak);
         }
-        if (mine) { audio::play(audio::STOPPED, 0.8f); g.shake = 0.6f; popup("", "STOPPED", e.n == BY_CLOCK ? "Your clock ran out" : e.n == BY_TRAIN ? "Hit by a train" : e.b >= 0 ? w.pl[e.b].name + " got you" : "", HOT, 1.9f); } else sound(audio::STOPPED, e.p, e.n == BY_CLOCK ? 1.f : 0.5f, 1.2f);
+        if (mine) { save.deaths++; audio::play(audio::STOPPED, 0.8f); g.shake = 0.6f; popup("", "STOPPED", e.n == BY_CLOCK ? "Your clock ran out" : e.n == BY_TRAIN ? arena.drop ? "You fell" : "Hit by a train" : e.b >= 0 ? std::string(w.pl[e.b].name) + " got you" : "", HOT, 1.9f); } else sound(audio::STOPPED, e.p, e.n == BY_CLOCK ? 1.f : 0.5f, 1.2f);
         break;
     }
     case E_REWIND: {
         Player& p = w.pl[e.a];
         g.ghosts.push_back({e.q, p.yaw, REWIND_TIME + 0.25f, e.a});
-        if (!mine) for (size_t i = 6; i < p.past.size(); i += 6) g.beams.push_back({p.past[i - 6].p + V3{0, 1, 0}, p.past[i].p + V3{0, 1, 0}, COLOURS[e.a] * 1.6f + V3{0.5f, 0.35f, 0.1f}, 0.07f, 0.8f, 0.8f});
+        if (!mine) for (size_t i = 6; i < p.past.size(); i += 6) g.beams.push_back({p.past[i - 6].p + V3{0, 1, 0}, p.past[i].p + V3{0, 1, 0}, tint(e.a) * 1.6f + V3{0.5f, 0.35f, 0.1f}, 0.07f, 0.8f, 0.8f});
         if (mine) audio::play(audio::REWIND, 0.9f); else sound(audio::REWIND, e.p, 1.1f);
         break;
     }
@@ -146,7 +164,7 @@ static void react(const Event& e) {
     case E_STREAK: if (mine) popup(std::to_string(e.n) + " kills in one life", e.n == 3 ? "WOUND UP" : e.n == 5 ? "OVERWOUND" : "UNSTOPPABLE", "", CALM); break;
     case E_HORN: if (playing()) sound(audio::HORN, e.p, 2.2f); break;
     case E_FINAL: if (playing()) { w.overtime ? popup("It's a tie", "LAST ONE RUNNING WINS", "", CALM, 3) : popup("Last 45 seconds", "FINAL WIND", "Ten second clocks", HOT, 3); audio::play(audio::GO, 0.8f); } break;
-    case E_GO: audio::play(audio::GO, 0.8f, 1.2f); if (playing()) popup("", "FIGHT", "Win before your clock runs out", CALM, 1.8f); break;
+    case E_GO: audio::play(audio::GO, 0.8f, 1.2f); if (playing()) popup("", "FIGHT", w.rule().what, CALM, 2.2f); break;
     case E_VAULT: squish(e.a, 3); mine ? audio::play(audio::SWING, 0.45f, 1.25f) : sound(audio::SWING, e.p, 0.4f, 1.25f); if (mine) { audio::play(audio::STEP_, 0.5f, 0.8f); g.dip_v -= 0.7f; } break;
     case E_MANTLE: mine ? audio::play(audio::STEP_, 0.5f, 0.75f) : sound(audio::STEP_, e.p, 0.6f, 0.75f); break;
     case E_WALL: mine ? audio::play(audio::SLIDE_, 0.35f, 1.5f) : sound(audio::SLIDE_, e.p, 0.4f, 1.5f); break;
@@ -175,6 +193,17 @@ static void react(const Event& e) {
         }
         break;
     }
+}
+// How a beaten toy comes apart. The winner chooses.
+static const char* FINISHERS[4] = {"Scrap", "Confetti", "Clockwork", "Rewound"};
+static void finish(const Corpse& q) {
+    V3 at = q.p + V3{0, 1, 0};
+    auto any = [](float a) { return V3{rng.in(-a, a), rng.in(-a, a), rng.in(-a, a)}; };
+    sound(audio::TINK, at, 0.8f, 0.7f);
+    if (q.finisher == 1) for (int i = 0; i < int(50 * std::max(0.3f, save.fx)); i++) shard(at + any(0.3f), any(4) + V3{0, 4, 0}, bright_of(PAINTS[rng.below(PAINT_COUNT)]), rng.in(0.08f, 0.2f), rng.in(0.6f, 1.2f));
+    else if (q.finisher == 2) { for (V3 n : {V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1}}) ring(at, n, 1.6f, {1.8f, 1.2f, 0.4f}, 0.6f); for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.3f), any(4) + V3{0, 3, 0}, rng.f() * 6, rng.in(-15, 15), rng.in(1.2f, 2.2f), 0.09f, paint::BRASSY, i % 3 == 0}); }
+    else if (q.finisher == 3) { for (int i = 0; i < 14; i++) { V3 p = q.p + any(0.5f); p.y = q.p.y; g.beams.push_back({p, p + V3{0, rng.in(1.5f, 4), 0}, bright_of(q.paint) * 1.5f, 0.05f, 0.6f, 0.6f}); } ring(q.p + V3{0, 0.1f, 0}, {0, 1, 0}, 1.8f, bright_of(q.paint), 0.6f); for (int i = 0; i < 16; i++) shard(at + any(0.6f), V3{0, rng.in(2, 5), 0}, bright_of(q.paint), 0.14f, 0.7f); }
+    else { for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.25f), q.v * 0.5f + any(3) + V3{0, 3, 0}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? q.paint : paint::BRASSY, i == 0}); spray(at, {1.6f, 1.2f, 0.5f}, 18, 5, 0.04f, 0.6f); }
 }
 static void tick() {
     World& w = g.w;
@@ -254,6 +283,15 @@ static void update(float real) {
     }
     std::erase_if(g.chunks, [](const Chunk& c) { return c.t <= 0; });
     effects_update(dt);
+    for (size_t k = 0; k < g.corpses.size();) {
+        Corpse& q = g.corpses[k];
+        q.t -= dt; q.v.y -= GRAVITY * dt; q.p += q.v * dt; q.spin += q.rate * dt;
+        float f = floor_under(q.p.x, q.p.z, q.p.y + 0.5f);
+        if (q.p.y < f) { q.p.y = f; q.v = {q.v.x * 0.6f, fabsf(q.v.y) * 0.4f, q.v.z * 0.6f}; }
+        if (q.t > 0) { k++; continue; }
+        finish(q);
+        g.corpses.erase(g.corpses.begin() + k);
+    }
     for (auto& b : g.beams) b.t -= dt;
     std::erase_if(g.beams, [](const Beam& b) { return b.t <= 0; });
     for (auto& q : g.ghosts) q.t -= dt;
@@ -289,9 +327,9 @@ static void put(const Prog& p, const Batch& b, const M4& m, const Look& l) {
 template <class F> static void moving_things(bool include_me, F f) {
     World& w = g.w;
     for (int i = 0; i < PLAYERS; i++) if (w.pl[i].alive && (i != ME || include_me)) {
-        Look l{COLOURS[i], COLOURS[i], 0.12f}; // a little glow, so nobody hides in the shade
+        Look l{tint(i), tint(i), 0.12f}; // a little glow, so nobody hides in the shade
         l.flash = std::max(0.f, 0.35f - w.pl[i].hurt_t * 4);
-        if (w.pl[i].rewinding >= 0) { l.glow = COLOURS[i]; l.power = 0.6f; }
+        if (w.pl[i].rewinding >= 0) { l.glow = tint(i); l.power = 0.6f; }
         fighter(i, where(i), w.pl[i].yaw, l, f);
     }
     if (fabsf(w.train_x) < 60) f(models.train, move({w.train_x, 0, 16}), Look{});
@@ -300,8 +338,14 @@ template <class F> static void moving_things(bool include_me, F f) {
         M4 m = move(c.p) * rotY(c.a * 0.7f) * rotX(c.a);
         c.key ? f(models.key, m * scale({k, k, k}), Look{}) : f(models.cube, m * scale(V3{1, 0.6f, 0.8f} * (c.size * k)), Look{c.c});
     }
+    for (auto& q : g.corpses) {
+        Figure fig; fig.now.v[LA] = 2.2f; fig.now.v[RA] = 2.6f; fig.now.v[LO] = fig.now.v[RO] = 1.1f; fig.now.v[LH] = 0.9f; fig.now.v[RH] = -0.7f; fig.now.v[LK] = fig.now.v[RK] = 0.8f;
+        Look l{q.paint, q.paint, 0.12f, clampf(q.t * 3 - 0.8f, 0, 0.5f)};
+        draw_figure(q.style, move(q.p) * rotY(q.yaw) * move({0, 0.9f, 0}) * rotX(q.spin) * move({0, -0.9f, 0}), fig, q.glove, q.key, l, l, false, f);
+    }
+    if (!arena.train) return;
     // The station clock shows how much of the match is left
-    float a = -TAU * clampf(w.left / MATCH, 0, 1) * (MATCH / 3600.f) * 12, b = -TAU * fmodf(std::max(w.left, 0.f), 60) / 60;
+    float a = -TAU * clampf(w.left / w.rule().secs, 0, 1) * (w.rule().secs / 3600.f) * 12, b = -TAU * fmodf(std::max(w.left, 0.f), 60) / 60;
     M4 face = move({0, 9.2f, -21.6f});
     f(models.cube, face * rotZ(a) * move({0, 1.0f, 0}) * scale({0.28f, 2.2f, 0.06f}), Look{paint::INK});
     f(models.cube, face * rotZ(b) * move({0, 1.4f, 0.06f}) * scale({0.12f, 3.2f, 0.06f}), Look{paint::RED});
@@ -341,8 +385,9 @@ static void upload_frame(const M4& vp, const M4& lvp, V3 cam, const M4& basis, f
     fd.vp = vp; fd.lvp = lvp;
     auto set = [&](int i, V3 a, float w) { fd.v[i][0] = a.x; fd.v[i][1] = a.y; fd.v[i][2] = a.z; fd.v[i][3] = w; };
     set(0, cam, g.time); set(1, col(basis, 0), tx); set(2, col(basis, 1), ty); set(3, col(basis, 2) * -1.f, 0);
-    set(4, hex(0x2E86E8), 0); set(5, hex(0xFFEFD2), 0); set(6, hex(0xFFDDA8), 0); set(7, SUN, 0);
-    set(8, hex(0xA9C4E6) * 0.8f, 0); set(9, hex(0xD2A97C) * 0.45f, 0); set(10, {1.f / SHADOW, SHADOW_HALF * 2 / SHADOW * 2.5f, 0}, 0.0028f); set(11, {}, 0);
+    const Sky& k = arena.sky;
+    set(4, k.top, 0); set(5, k.horizon, 0); set(6, k.light, 0); set(7, k.sun, 0);
+    set(8, k.ambient, 0); set(9, k.bounce, 0); set(10, {1.f / SHADOW, SHADOW_HALF * 2 / SHADOW * 2.5f, 0}, k.fog); set(11, {}, 0);
     glBindBuffer(GL_UNIFORM_BUFFER, ubo);
     glBufferData(GL_UNIFORM_BUFFER, sizeof fd, &fd, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
@@ -364,7 +409,7 @@ static void draw_icons() {
     glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
-    Look l{COLOURS[ME]}; l.hands = 1;
+    Look l{tint(ME)}; l.hands = 1;
     static Player still;
     still.ground = true; still.since = 0.2f;
     static Figure fig; fig.now = pose_for(still, 0);
@@ -411,10 +456,10 @@ static void draw_scene() {
     moving_things(!me_alive(), show);
     if (me_alive()) { // your own legs, when you look down or slide
         V3 ahead{-sinf(g.yaw), 0, -cosf(g.yaw)};
-        fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : me.act == KICKING ? 0.35f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : me.act == KICKING ? 0.35f : 0, 0}, g.yaw, Look{COLOURS[ME]}, show, true);
+        fighter(ME, where(ME) + ahead * (me.slide > 0 ? 0.45f : me.act == KICKING ? 0.35f : -0.2f) + V3{0, me.slide > 0 ? 0.2f : me.act == KICKING ? 0.35f : 0, 0}, g.yaw, Look{tint(ME)}, show, true);
     }
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glDepthMask(0);
-    for (auto& q : g.ghosts) if (q.who != ME || !me_alive()) { Look l{COLOURS[q.who], COLOURS[q.who] * 0.8f + V3{0.3f, 0.2f, 0.05f}}; l.ghost = clampf(q.t * 4, 0, 1); fighter(q.who, q.p, q.yaw, l, show); }
+    for (auto& q : g.ghosts) if (q.who != ME || !me_alive()) { Look l{tint(q.who), tint(q.who) * 0.8f + V3{0.3f, 0.2f, 0.05f}}; l.ghost = clampf(q.t * 4, 0, 1); fighter(q.who, q.p, q.yaw, l, show); }
     glDisable(GL_CULL_FACE);
 
     V3 r = col(g.cam_b, 0), u = col(g.cam_b, 1);
@@ -442,9 +487,9 @@ static void draw_scene() {
         Target& src = i ? bloom[i - 1] : hdr;
         full_screen(p_down, bloom[i].fbo, bloom[i].w, bloom[i].h, src.tex, 1.f / src.w, 1.f / src.h, i ? 0.f : 1.1f, 0);
     }
-    float away = -dot(SUN, col(g.cam_b, 2)), sx = 0.5f, sy = 0.5f, power = 0;
+    float away = -dot(arena.sky.sun, col(g.cam_b, 2)), sx = 0.5f, sy = 0.5f, power = 0;
     if (away > 0.05f) {
-        sx = 0.5f + dot(SUN, r) / (away * g.tanx) * 0.5f; sy = 0.5f + dot(SUN, u) / (away * g.tany) * 0.5f;
+        sx = 0.5f + dot(arena.sky.sun, r) / (away * g.tanx) * 0.5f; sy = 0.5f + dot(arena.sky.sun, u) / (away * g.tany) * 0.5f;
         power = smooth(0.05f, 0.6f, away) * 0.12f;
     }
     full_screen(p_rays, rays.fbo, rays.w, rays.h, bloom[1].tex, sx, sy, power, 0);
@@ -460,6 +505,12 @@ static void draw_scene() {
 
 #include "screens.h"
 
+static void load_map(int map) { // shortcut: the old map's mesh stays on the graphics card (a few MB), free it if there are ever many maps
+    build_arena(map);
+    if (testing && !p_ui.id) return;
+    Mesh station = make_station();
+    models.station = make_batch(station);
+}
 static void setup_graphics() {
     p_sky = make_prog(SKY_VS, SKY_FS); p_solid = make_prog(SOLID_VS, SOLID_FS); p_depth = make_prog(DEPTH_VS, DEPTH_FS); p_fx = make_prog(FX_VS, FX_FS);
     p_down = make_prog(POST_VS, DOWN_FS); p_up = make_prog(POST_VS, UP_FS); p_rays = make_prog(POST_VS, RAYS_FS); p_final = make_prog(POST_VS, FINAL_FS); p_ui = make_prog(UI_VS, UI_FS);
@@ -474,9 +525,9 @@ static void setup_graphics() {
     stream(vao_fx, vbo_fx, sizeof(FxVtx), {3, 4, 2});
     stream(vao_ui, vbo_ui, sizeof(UiVtx), {2, 2, 4});
     make_fonts();
-    Mesh station = make_station(), train = make_train(), key = make_key(), coil = make_coil(), cube;
+    Mesh train = make_train(), key = make_key(), coil = make_coil(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
-    models.station = make_batch(station); models.train = make_batch(train); models.key = make_batch(key); models.coil = make_batch(coil); models.cube = make_batch(cube);
+    models.train = make_batch(train); models.key = make_batch(key); models.coil = make_batch(coil); models.cube = make_batch(cube);
     for (int i = 0; i < 4; i++) { Mesh m = make_glove(i); models.gloves[i] = make_batch(m); }
     for (int i = 0; i < 3; i++) models.fighter[i] = make_fighter(i);
     glBindVertexArray(0);
@@ -502,10 +553,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         rng = Rng(5);
     }
     load_save();
-    build_arena();
+    build_arena(save.map);
     open_window();
     if (testing) { W = 1600; H = 900; }
     setup_graphics();
+    load_map(save.map);
     if (testing) return self_test();
     // Tapping Shift to slide must not pop up the Sticky Keys question
     STICKYKEYS sticky{sizeof sticky}, quiet;

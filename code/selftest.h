@@ -106,6 +106,16 @@ static int self_test() {
         face(4, PI);
         w.pl[0].v = {0, 0, -11}; in[0].z = 1; in[0].slide = true; run(40);
         check(w.pl[1].hp < 90 && w.pl[1].hp > 70, "sliding into legs trips them");
+        auto smash = [&](int glove, float gap) { face(gap, PI); w.pl[0].glove = glove; w.pl[0].act = CHARGING; w.pl[0].act_t = 1; w.pl[0].charge = 1; w.pl[0].ground = true; run(25); };
+        smash(0, 3.9f); w.pl[1].p.z = 8 - 3.9f;
+        smash(0, 3.9f);
+        check(w.pl[1].hp < 100, "springers smash from far away");
+        face(2, PI); w.pl[2].alive = true; w.pl[2].out = false; place(w, 2, {-12, 0.01f, 10}); w.pl[0].glove = 1; w.pl[0].act = CHARGING; w.pl[0].act_t = 1; w.pl[0].charge = 1; run(25);
+        check(w.pl[1].hp < 100 && w.pl[2].hp < 100, "clappers hit all round you");
+        face(3, PI); w.pl[0].glove = 2; w.pl[0].p.y = 3.5f; w.pl[0].ground = false; w.pl[0].act = CHARGING; w.pl[0].act_t = 1; w.pl[0].charge = 1; run(40);
+        check(w.pl[1].hp < 90, "hammers dive out of the air");
+        smash(3, 2);
+        check(seen(E_GRAB) && w.pl[1].p.z > 7, "pinchers throw people over your shoulder");
         face(2, PI);
         run(40); w.pl[0].stun = 1; in[0].rewind = true; run(3);
         check(w.pl[0].rewinding >= 0, "you can rewind out of a stun");
@@ -172,6 +182,23 @@ static int self_test() {
         Input in[PLAYERS];
         for (int i = 0; i < 3600 && !w.over; i++) { for (int k = 0; k < PLAYERS; k++) in[k] = w.think(k); w.step(in); }
         check(w.overtime && w.over && (w.winner == 2 || w.winner == 5), "a tie is settled between the tied players");
+    }
+    {
+        World w; w.begin(3, 0.5f, 1);
+        w.countdown = 0; for (auto& p : w.pl) { p.started = true; p.age = 3; }
+        w.harm(2, 0, 30, PUNCH); w.harm(1, 0, 30, PUNCH);
+        Input idle[PLAYERS]; w.step(idle);
+        check(w.pl[2].hp == 100 && w.pl[1].hp == 70, "teammates can't hurt each other");
+        for (int map = 0; map < MAP_COUNT; map++) for (int mode = 0; mode < MODE_COUNT; mode++) {
+            build_arena(map);
+            World m; m.begin(11 + mode, 0.5f, mode);
+            Input in[PLAYERS];
+            while (!m.over && m.time < 420) { for (int k = 0; k < PLAYERS; k++) in[k] = m.think(k); m.step(in); m.events.clear(); }
+            int n = 0; for (auto& p : m.pl) n += p.kills;
+            fprintf(log, "      %s on %s: %.0f s, %d kills, %d by falling or the train, %d by the clock\n", MODES[mode].name, MAP_NAMES[map], m.time, n, m.kills_by[BY_TRAIN], m.kills_by[BY_CLOCK]);
+            check(m.over && m.winner >= 0 && n > 8, (std::string(MODES[mode].name) + " finishes on " + MAP_NAMES[map]).c_str());
+        }
+        build_arena(0);
     }
     {
         bool reach = true;
@@ -304,6 +331,25 @@ static int self_test() {
         draw_scene();
         g.state = was;
         snap("11-view-" + std::to_string(n++));
+    }
+    for (int map = 1; map < MAP_COUNT; map++) { // the other maps
+        save.map = map; to_menu();
+        for (int i = 0; i < 400; i++) frame_();
+        snap("14-map" + std::to_string(map) + "-menu");
+        const struct { V3 p; float yaw, pitch; } spots[] = {{{-28, 8, -2}, -1.4f, -0.2f}, {{2, 8, 6.5f}, PI, -0.25f}, {{27, 6, 18}, 0.8f, -0.05f}, {{-12, 4, 18}, -0.6f, 0.05f}};
+        int k = 0;
+        for (auto& v : spots) {
+            for (int i = 0; i < 30; i++) frame_();
+            M4 m = euler(v.pitch, v.yaw, 0); g.cam = v.p; g.cam_b = m; g.tany = tanf(0.6f); g.tanx = g.tany * W / H;
+            V3 r = col(m, 0), u = col(m, 1), z = col(m, 2), c = v.p;
+            const float ne = 0.05f, f = 300;
+            view_proj = M4{{1 / g.tanx, 0, 0, 0, 0, 1 / g.tany, 0, 0, 0, 0, (f + ne) / (ne - f), -1, 0, 0, 2 * f * ne / (ne - f), 0}} * M4{{r.x, u.x, z.x, 0, r.y, u.y, z.y, 0, r.z, u.z, z.z, 0, -dot(r, c), -dot(u, c), -dot(z, c), 1}};
+            draw_scene(); snap("14-map" + std::to_string(map) + "-" + std::to_string(k++));
+        }
+        begin(); g.w.countdown = 0;
+        for (int i = 0; i < 500 && g.state == PLAY; i++) { frame_(); if (i % 160 == 150) snap("14-map" + std::to_string(map) + "-play" + std::to_string(i / 160)); }
+        save.map = 0; load_map(0); begin(); g.w.countdown = 0;
+        for (int i = 0; i < 60; i++) frame_();
     }
     if (g.state == PLAY) { g.w.over = true; g.w.winner = ME; g.w.say(E_OVER, ME); react(g.w.events.back()); g.w.events.clear(); }
     for (int i = 0; i < 150; i++) frame_();

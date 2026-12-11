@@ -32,13 +32,6 @@ inline Mesh rod(float r, float z0, float z1, V3 k, int mat, float r2 = -1) { // 
 }
 
 // --- the station ------------------------------------------------------------
-inline std::vector<V3> lamp_spots() {
-    std::vector<V3> l;
-    for (float x : {-23.f, -12.f, 12.f, 23.f}) for (float z : {-8.f, 5.f}) l.push_back({x, 5.4f, z});
-    for (float x : {-15.f, -5.f, 5.f, 15.f}) l.push_back({x, 3.2f, -19.5f});
-    for (float x : {-20.f, 0.f, 10.f, 24.f}) l.push_back({x, 4.6f, 20.5f});
-    return l;
-}
 // Paints one box, working out how enclosed and how lamp-lit each patch of it is.
 inline void bake_box(Mesh& m, const Box& b, const std::vector<V3>& lamps) {
     m.mat = float(b.mat);
@@ -82,9 +75,54 @@ inline void bake_box(Mesh& m, const Box& b, const std::vector<V3>& lamps) {
         }
     }
 }
+inline void dress_traversal(Mesh& m) {
+    using namespace paint;
+    // Trampolines and zip lines
+    for (auto& p : arena.pads) {
+        m.add(of(ring(1.0f, 0.09f, RED, 28, 10), ENAMEL), move(p + V3{0, 0.24f, 0}) * rotX(PI / 2));
+        m.add(of(lathe({{0, 0.2f}, {0.95f, 0.22f}, {0.95f, 0.18f}, {0, 0.18f}}, 28, true, plain(INK)), IRON), move(p));
+        m.add(of(lathe({{0, 0.24f}, {0.4f, 0.235f}}, 24, true, plain(YELLOW)), ENAMEL), move(p));
+        for (int i = 0; i < 6; i++) slab(m, move(p) * rotY(TAU * i / 6) * move({0.98f, 0.12f, 0}), {0.05f, 0.12f, 0.05f}, CREAM, ENAMEL);
+    }
+    for (auto& z : arena.zips) {
+        V3 d = z.b - z.a; float l = len(d); V3 f = d * (1 / l), x = norm(cross({0, 1, 0}, f));
+        slab(m, frame(x, cross(f, x), f, (z.a + z.b) * 0.5f), {0.03f, 0.03f, l / 2}, YELLOW, GLOW);
+        for (V3 e : {z.a, z.b}) { float y = floor_under(e.x, e.z, e.y); slab(m, {e.x, (y + e.y) / 2, e.z}, {0.07f, (e.y - y) / 2, 0.07f}, YELLOW, ENAMEL); m.add(of(ball(0.14f, 1, 8, 12, true, RED), ENAMEL), move(e)); }
+    }
+}
+inline void dress_skyline(Mesh& m) {
+    using namespace paint;
+    for (auto& l : arena.lamps) { // street lamps
+        float y = floor_under(l.x, l.z, l.y);
+        slab(m, {l.x, (y + l.y) / 2, l.z}, {0.06f, (l.y - y) / 2, 0.06f}, INK, IRON);
+        m.add(of(lathe({{0.06f, 0.3f}, {0.34f, 0.05f}, {0.36f, 0}, {0.05f, 0.02f}}, 16, true, plain(BRASSY)), BRASS), move(l));
+        m.add(of(ball(0.17f, 1, 8, 12, true, {1, 0.62f, 0.28f}), GLOW), move(l - V3{0, 0.08f, 0}));
+    }
+    // Neon clock faces on the billboards
+    auto neon = [&](V3 p, float yaw, V3 c) {
+        M4 f = move(p) * rotY(yaw);
+        m.add(of(ring(1.4f, 0.07f, c, 32, 8), GLOW), f);
+        for (int k = 0; k < 12; k++) slab(m, f * rotZ(TAU * k / 12) * move({0, 1.12f, 0}), {k % 3 ? 0.03f : 0.06f, 0.1f, 0.03f}, c, GLOW);
+        slab(m, f * rotZ(0.7f) * move({0, 0.4f, 0}), {0.05f, 0.42f, 0.03f}, c, GLOW); slab(m, f * rotZ(-1.2f) * move({0, 0.55f, 0}), {0.035f, 0.55f, 0.03f}, c, GLOW);
+    };
+    const V3 hot = hex(0xFF5A7A), cool = hex(0x4AD8E8), warm = hex(0xFFC24A);
+    neon({-11.2f, 5.6f, -10.7f}, 0, warm); neon({10.2f, 5.6f, -10.9f}, 0, hot); neon({-14.7f, 4.8f, 7.5f}, PI / 2, cool); neon({11.1f, 6.2f, 8}, -PI / 2, warm); neon({0, 7.2f, 1.7f}, 0, cool);
+    for (V3 p : {V3{0, 4.6f, 7.08f}, {0, 1.7f, 20.06f}}) slab(m, p, {7, 0.05f, 0.04f}, hot, GLOW); // strip lights
+    slab(m, {-8.06f, 4.6f, 0}, {0.04f, 0.05f, 6.6f}, cool, GLOW); slab(m, {8.06f, 4.6f, 0}, {0.04f, 0.05f, 6.6f}, cool, GLOW);
+    m.add(of(tube(0.1f, 2.1f, 1.2f, 20, true, plain(RED)), ENAMEL), move({0, 9.6f, 0})); // water tower roof
+    // The city beyond, and the haze below
+    Rng r(4);
+    for (int i = 0; i < 46; i++) {
+        float a = TAU * i / 46 + r.in(-0.05f, 0.05f), R = r.in(52, 92), h = r.in(16, 46), w = r.in(4, 9);
+        V3 c{cosf(a) * R, 0, sinf(a) * R};
+        slab(m, {c.x, h / 2 - 12, c.z}, {w, h / 2 + 12, w}, mix(hex(0x4A4670), hex(0x7A5078), r.f()), STONE);
+        for (int k = 0; k < 14; k++) { float y = r.in(8, h - 2); if (y > 4) slab(m, {c.x - (c.x > 0 ? w + 0.1f : -w - 0.1f), y, c.z + r.in(-w, w) * 0.8f}, {0.1f, 0.6f, 0.4f}, hex(0xFFC070) * r.in(0.2f, 0.7f), GLOW); }
+    }
+    slab(m, {0, -16, 0}, {140, 0.2f, 140}, hex(0xB0607A) * 0.22f, GLOW);
+}
 inline Mesh make_station() {
     using namespace paint;
-    auto lamps = lamp_spots();
+    const auto& lamps = arena.lamps;
     size_t N = arena.boxes.size();
     std::vector<Mesh> parts(N);
     std::vector<std::thread> crew;
@@ -95,6 +133,8 @@ inline Mesh make_station() {
     for (auto& p : parts) m.v.insert(m.v.end(), p.v.begin(), p.v.end());
 
     // Decoration. None of it can be bumped into.
+    dress_traversal(m);
+    if (arena.drop) { dress_skyline(m); return m; }
     for (float z : {15.2f, 16.8f}) slab(m, {0, 0.1f, z}, {30, 0.08f, 0.06f}, hex(0x8C8F94), BRASS);
     for (float x = -29.5f; x < 30; x += 1) slab(m, {x, 0.02f, 16}, {0.14f, 0.05f, 1.3f}, OAK * 0.5f, WOOD);
     for (float z : {13.8f, 18.2f}) slab(m, {0, 0.905f, z}, {30, 0.01f, 0.16f}, CREAM, ENAMEL);
@@ -119,7 +159,7 @@ inline Mesh make_station() {
     }
     for (int i = 3; i <= 15; i += 3) { float a = PI * i / 18; slab(m, {0, 10.5f + sinf(a) * 7, -cosf(a) * 22}, {30, 0.12f, 0.12f}, rib, IRON); }
     // Lamps: a brass hood over a warm globe, on a rod
-    for (auto& l : lamps) {
+    for (auto& l : arena.lamps) {
         float up = l.z < -15 ? 0.4f : l.z > 15 ? 0.4f : 7.5f;
         slab(m, l + V3{0, up / 2 + 0.15f, 0}, {0.025f, up / 2, 0.025f}, INK, IRON);
         m.add(of(lathe({{0.06f, 0.35f}, {0.34f, 0.05f}, {0.36f, 0}, {0.05f, 0.02f}}, 16, true, plain(BRASSY)), BRASS), move(l));
@@ -142,18 +182,6 @@ inline Mesh make_station() {
     // Hanging banners in each corner's colour
     const struct { float x, z; V3 c; } flags[] = {{-24, -14, GREEN}, {-24, 2, GREEN}, {24, -14, YELLOW}, {24, 2, YELLOW}, {-12, -18, RED}, {12, -18, RED}, {-12, 10, BLUE}, {12, 10, BLUE}};
     for (auto& f : flags) { slab(m, {f.x, 9.2f, f.z}, {0.03f, 1.5f, 0.75f}, f.c, WOOD); slab(m, {f.x, 9.2f, f.z}, {0.04f, 1.1f, 0.16f}, CREAM, WOOD); slab(m, {f.x, 10.75f, f.z}, {0.06f, 0.06f, 0.9f}, BRASSY, BRASS); }
-    // Trampolines and zip lines
-    for (auto& p : arena.pads) {
-        m.add(of(ring(1.0f, 0.09f, RED, 28, 10), ENAMEL), move(p + V3{0, 0.24f, 0}) * rotX(PI / 2));
-        m.add(of(lathe({{0, 0.2f}, {0.95f, 0.22f}, {0.95f, 0.18f}, {0, 0.18f}}, 28, true, plain(INK)), IRON), move(p));
-        m.add(of(lathe({{0, 0.24f}, {0.4f, 0.235f}}, 24, true, plain(YELLOW)), ENAMEL), move(p));
-        for (int i = 0; i < 6; i++) slab(m, move(p) * rotY(TAU * i / 6) * move({0.98f, 0.12f, 0}), {0.05f, 0.12f, 0.05f}, CREAM, ENAMEL);
-    }
-    for (auto& z : arena.zips) {
-        V3 d = z.b - z.a; float l = len(d); V3 f = d * (1 / l), x = norm(cross({0, 1, 0}, f));
-        slab(m, frame(x, cross(f, x), f, (z.a + z.b) * 0.5f), {0.03f, 0.03f, l / 2}, YELLOW, GLOW);
-        for (V3 e : {z.a, z.b}) { float y = floor_under(e.x, e.z, e.y); slab(m, {e.x, (y + e.y) / 2, e.z}, {0.07f, (e.y - y) / 2, 0.07f}, YELLOW, ENAMEL); m.add(of(ball(0.14f, 1, 8, 12, true, RED), ENAMEL), move(e)); }
-    }
     // Railings along the gallery and footbridge
     for (float x = -19.5f; x < 20; x += 1) slab(m, {x, 4.96f, -16.6f}, {0.06f, 0.06f, 0.06f}, BRASSY, BRASS);
     // Goods on the workshop shelves and market counters

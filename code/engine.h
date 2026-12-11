@@ -1,6 +1,7 @@
 // Window, input, graphics targets, text and buttons.
 #pragma once
 #include "core.h"
+#include <map>
 #include "audio.h"
 #include "shaders.h"
 
@@ -145,7 +146,22 @@ static void make_target(Target& t, int w, int h) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
 }
 
-struct Save { float volume = 0.7f, sens = 1; int full = 1, high = 1, bots = 1, glove = 0, style = 0, wins = 0, games = 0, best = 0, xp = 0, keys = 0; float fov = 103, tilt = 1, music = 0.6f, shake = 0.6f, fx = 1; } save;
+struct Save {
+    float volume = 0.7f, music = 0.6f, sens = 1, fov = 103, tilt = 1, shake = 0.6f, fx = 1;
+    int full = 1, high = 1, keys = 0, bots = 1, mode = 0, map = 0;
+    int glove = 0, style = 0, paint = 0, trail = 0, finisher = 0, title = 0;
+    int xp = 0, games = 0, wins = 0, best = 0, kills = 0, deaths = 0, rewinds = 0, stomps = 0, smashes = 0, parries = 0, steals = 0, hazards = 0, streak = 0, with[4] = {};
+    std::string name = "Player";
+} save;
+static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, where it lives, smallest, largest
+    Save& s = save;
+    f("volume", 0, &s.volume, 0, 1); f("music", 0, &s.music, 0, 1); f("sens", 0, &s.sens, 0.2f, 3); f("fov", 0, &s.fov, 80, 125); f("tilt", 0, &s.tilt, 0, 1.5f); f("shake", 0, &s.shake, 0, 1); f("fx", 0, &s.fx, 0, 1);
+    f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 1);
+    f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 5); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 4); f("finisher", &s.finisher, 0, 0, 3); f("title", &s.title, 0, 0, 20);
+    f("xp", &s.xp, 0, 0, 1e8f); f("games", &s.games, 0, 0, 1e8f); f("wins", &s.wins, 0, 0, 1e8f); f("best", &s.best, 0, 0, 1e4f); f("kills", &s.kills, 0, 0, 1e8f); f("deaths", &s.deaths, 0, 0, 1e8f);
+    f("rewinds", &s.rewinds, 0, 0, 1e8f); f("stomps", &s.stomps, 0, 0, 1e8f); f("smashes", &s.smashes, 0, 0, 1e8f); f("parries", &s.parries, 0, 0, 1e8f); f("steals", &s.steals, 0, 0, 1e8f); f("hazards", &s.hazards, 0, 0, 1e8f); f("streak", &s.streak, 0, 0, 1e4f);
+    f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
+}
 static std::string save_path() {
     char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
     std::string d = std::string(a ? a : ".") + "\\Rewinders";
@@ -155,20 +171,28 @@ static std::string save_path() {
 }
 static void load_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "r")) return;
-    Save s;
-    int got = fscanf_s(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f %f %f %f", &s.volume, &s.sens, &s.full, &s.high, &s.bots, &s.glove, &s.style, &s.wins, &s.games, &s.best, &s.xp, &s.keys, &s.fov, &s.tilt, &s.music, &s.shake, &s.fx);
-    if (got >= 10) { // older saves hold fewer numbers
-        if (got < 17) s.keys = 0;
-        s.music = clampf(s.music, 0, 1); s.shake = clampf(s.shake, 0, 1); s.fx = clampf(s.fx, 0, 1);
-        s.volume = clampf(s.volume, 0, 1); s.sens = clampf(s.sens, 0.2f, 3);
-        s.bots = std::clamp(s.bots, 0, 2); s.glove = std::clamp(s.glove, 0, 3); s.style = std::clamp(s.style, 0, 2); s.xp = std::max(0, s.xp); s.fov = clampf(s.fov, 80, 125); s.tilt = clampf(s.tilt, 0, 1.5f);
-        save = s;
-    }
+    char key[32], val[64];
+    std::map<std::string, std::string> got;
+    int c = fgetc(f); ungetc(c, f);
+    if (c >= '0' && c <= '9') { // the first version was a bare row of numbers
+        static const char* old[17] = {"volume", "sens", "full", "high", "bots", "glove", "style", "wins", "games", "best", "xp", "-", "fov", "tilt", "music", "shake", "fx"};
+        for (auto k : old) if (fscanf_s(f, "%63s", val, 64) == 1) got[k] = val;
+    } else while (fscanf_s(f, "%31s %63[^\n]", key, 32, val, 64) == 2) got[key] = val;
     fclose(f);
+    each_number([&](const char* k, int* n, float* x, float lo, float hi) {
+        auto it = got.find(k);
+        if (it == got.end()) return;
+        float v = (float)atof(it->second.c_str());
+        if (!std::isfinite(v)) return;
+        v = clampf(v, lo, hi);
+        if (n) *n = int(v); else *x = v;
+    });
+    if (got.count("name")) save.name = got["name"].substr(0, 12);
 }
 static void write_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
-    fprintf(f, "%f %f %d %d %d %d %d %d %d %d %d %d %f %f %f %f %f\n", save.volume, save.sens, save.full, save.high, save.bots, save.glove, save.style, save.wins, save.games, save.best, save.xp, save.keys, save.fov, save.tilt, save.music, save.shake, save.fx);
+    each_number([&](const char* k, int* n, float* x, float, float) { n ? fprintf(f, "%s %d\n", k, *n) : fprintf(f, "%s %g\n", k, *x); });
+    fprintf(f, "name %s\n", save.name.c_str());
     fclose(f);
 }
 

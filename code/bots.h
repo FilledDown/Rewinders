@@ -13,7 +13,7 @@ inline Input World::think(int i) {
         b.scan = 0.15f;
         int best = -1; float bs = 1e9f;
         for (int j = 0; j < PLAYERS; j++) {
-            if (j == i || !pl[j].alive) continue;
+            if (!foe(i, j) || !pl[j].alive) continue;
             V3 d = pl[j].eye() - V3{0, 0.4f, 0} - eye;
             float l = len(d);
             bool aware = dot(norm(d), facing(p.yaw, 0)) > 0.25f || l < 6 || (p.hurt_by == j && p.hurt_t < 1) || j == b.target;
@@ -27,7 +27,7 @@ inline Input World::think(int i) {
     if ((b.strafe_t -= TICK) <= 0) { b.strafe_t = rng.in(0.35f, 1.0f); b.strafe = rng.f() < 0.5f ? -1.f : 1.f; }
     V3 go; // where to walk, in the world
     float want_yaw = p.yaw, want_pitch = 0;
-    bool follow = true;
+    bool follow = true, leap = false;
     b.guard -= TICK; b.hold -= TICK; b.hit_t -= TICK;
     if (b.target >= 0 && pl[b.target].alive) {
         const Player& t = pl[b.target];
@@ -58,7 +58,7 @@ inline Input World::think(int i) {
         if ((b.prey >= 0 && !pl[b.prey].alive) || b.prey_t <= 0 || len(p.p - b.roam) < 2) {
             b.prey = -1; b.prey_t = 2.5f; b.roam = arena.nodes[rng.below((int)arena.nodes.size())].p;
             float bd = 1e9f;
-            for (int j = 0; j < PLAYERS; j++) if (j != i && pl[j].alive) { float d = len(pl[j].p - p.p); if (d > EARSHOT && p.clock > WARN) continue; d *= rng.in(0.8f, 1.2f); if (d < bd) { bd = d; b.prey = j; } }
+            for (int j = 0; j < PLAYERS; j++) if (foe(i, j) && pl[j].alive) { float d = len(pl[j].p - p.p); if (d > EARSHOT && p.clock > WARN) continue; d *= rng.in(0.8f, 1.2f); if (d < bd) { bd = d; b.prey = j; } }
             b.repath = 0;
         }
         if ((b.repath -= TICK) <= 0) { b.repath = rng.in(0.6f, 0.9f); b.path = find_path(p.p, b.target >= 0 ? pl[b.target].p : b.prey >= 0 ? pl[b.prey].p : b.roam, train_soon()); b.at = 0; }
@@ -69,6 +69,7 @@ inline Input World::think(int i) {
         if (b.at < b.path.size()) {
             V3 d = arena.nodes[b.path[b.at]].p - p.p;
             go = norm({d.x, 0, d.z});
+            if (b.at > 0) { V3 hop = arena.nodes[b.path[b.at]].p - arena.nodes[b.path[b.at - 1]].p; leap = hypotf(hop.x, hop.z) > 1.6f; }
             if (d.y > STEP && p.ground && hypotf(d.x, d.z) < 1.4f) c.jump = true;
             if (b.target < 0) {
                 V3 look = arena.nodes[b.path[std::min(b.at + 3, b.path.size() - 1)]].p - p.p;
@@ -79,7 +80,18 @@ inline Input World::think(int i) {
     }
     if (p.slide > 0) c.slide = true;
     if (p.k.rising) c.jump = true;
+    if (!p.ground && leap) c.jump = true;
     if (train_soon() && p.p.z > 13.3f && p.p.z < 18.7f && p.p.y < 0.9f) go = {0, 0, p.p.z < 16 ? -1.f : 1.f};
+    if (arena.drop && !leap) { // look where you are going, and brake before the edge
+        auto edge = [&](V3 d, float far_) { V3 a = p.p + norm({d.x, 0, d.z}) * far_; return floor_under(a.x, a.z, p.p.y + 0.6f) < p.p.y - 4; };
+        float sp = hypotf(p.v.x, p.v.z);
+        if (sp > 1 && edge(p.v, 0.5f + sp * 0.11f)) { go = norm({-p.v.x, 0, -p.v.z}); c.jump = c.slide = false; b.repath = 0; }
+        else if (len(go) > 0.1f && edge(go, 1)) { go = go * -0.7f; b.strafe = -b.strafe; c.slide = false; }
+        if (sp > 4 && edge(p.v, sp * 0.75f)) { if (p.ground && !p.k.rising) c.jump = false; if (!p.ground) c.slide = false; }
+    } else if (leap && p.ground) {
+        V3 a = p.p + norm(go) * 0.9f;
+        if (floor_under(a.x, a.z, p.p.y + 0.6f) < p.p.y - 1.5f) c.jump = true;
+    }
     b.stuck_t += TICK;
     if (b.stuck_t > 0.8f) {
         if (len(p.p - b.stuck_p) < 0.7f) { c.jump = true; b.strafe = -b.strafe; b.repath = 0; V3 q = norm({go.z * b.strafe, 0, -go.x * b.strafe}); p.v += q * 3.f; }

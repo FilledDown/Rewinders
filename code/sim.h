@@ -6,16 +6,16 @@
 // --- fighting: what can stop you ---------------------------------------------
 enum { PUNCH, HOOK, SMASH, KICK, TACKLE, STOMP, SLAM, BY_TRAIN, BY_CLOCK, HOWS };
 // back: damage times this when you hit the key on their back. steal: seconds you take off their clock doing it.
-struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; };
+struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; int chain; }; // chain: hits in a combo
 inline const Glove GLOVES[4] = {
-    {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f},
-    {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f},
-    {"hammers", "slow and huge. send people flying into walls.", 23, 39, 60, 0.45f, 2.8f, 1.7f, 1.3f, 2.5f, 0.65f},
-    {"pinchers", "quick claws. made for stealing time from behind.", 12, 21, 36, 0.25f, 2.6f, 0.5f, 1.8f, 5.0f, 0.70f},
+    {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f, 3},
+    {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f, 3},
+    {"hammers", "slow and huge. send people flying into walls.", 23, 39, 60, 0.45f, 2.8f, 1.7f, 1.3f, 2.5f, 0.65f, 2},
+    {"pinchers", "quick claws. made for stealing time from behind.", 12, 21, 36, 0.25f, 2.6f, 0.5f, 1.8f, 5.0f, 0.70f, 4},
 };
 constexpr float PARRY = 0.2f, CHARGE = 0.6f, KICK_WAIT = 1.4f;
 
-#include "arena.h"
+#include "maps.h"
 
 // --- players ---------------------------------------------------------------
 struct Input { float x = 0, z = 0, yaw = 0, pitch = 0; bool fire = false, jump = false, slide = false, rewind = false, kick = false, block = false; };
@@ -30,7 +30,7 @@ struct Parkour {
     V3 from, to, vel, wall, last_wall, touch, dash; // wall: which way the wall you are running on faces
     bool climbing = false, rising = false;   // rising: still holding the jump that got you here
 };
-struct Player {
+struct Body { // everything about a player that can be sent over a network as it is
     V3 p, v;
     float yaw = 0, pitch = 0, hp = 100, clock = LIFE, age = 0, dead_t = 0;
     bool alive = false, ground = false, started = false, low = false, out = false;
@@ -39,23 +39,25 @@ struct Player {
     bool struck = false, queued = false; // struck: this swing has already done its damage
     float act_t = 0, since = 9, charge = 0, guard = -1, guard_cd = 0, stun = 0, kick_cd = 0, knock_t = 9, hit_t = 9, tackle_cd = 0;
     float rewind_cd = 0, rewinding = -1, since_rewind = 9;
-    std::vector<Past> past;
     Parkour k;
     Input was;
     int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
-    int hurt_by = -1, style = 0;
-    std::string name;
+    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0;
+    bool slam = false; // diving hammers first
+    char name[16] = "";
     // How long the current swing lasts, and when in it the hit lands
     float swing() const { float g = GLOVES[glove].gap; return act == JABBING ? g : act == HOOKING ? g * 1.5f : act == SMASHING ? 0.5f : act == KICKING ? 0.42f : 0; }
     float impact() const { return act == SMASHING ? 0.08f : act == KICKING ? 0.12f : swing() * 0.33f; }
     float tall() const { return low ? LOW : TALL; }
     V3 eye() const { return p + V3{0, low ? 1.0f : 1.62f, 0}; }
 };
+static_assert(std::is_trivially_copyable_v<Body>);
+struct Player : Body { std::vector<Past> past; };
 inline V3 facing(float yaw, float pitch) { return {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)}; }
 inline float wrap(float a) { while (a > PI) a -= TAU; while (a < -PI) a += TAU; return a; }
 
-enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP, E_DASH, E_LAUNCH };
+enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP, E_DASH, E_LAUNCH, E_SHOCK, E_GRAB };
 struct Event { int type, a = -1, b = -1, n = 0; V3 p, q; float x = 0; };
 struct Brain { // what a bot is thinking
     int target = -1, prey = -1;
@@ -65,23 +67,27 @@ struct Brain { // what a bot is thinking
     size_t at = 0;
 };
 
-struct World {
+struct Match { // the rest of what a network needs to know
+    float time = 0, left = 300, countdown = 3, train_x = 1e6f, over_t = 0;
+    bool over = false, overtime = false, final_wind = false;
+    int winner = -1, kills_by[HOWS] = {}, last_out = -1, mode = 0;
+};
+struct World : Match {
     Player pl[PLAYERS];
     Brain brain[PLAYERS];
     std::vector<Event> events;
-    float time = 0, left = MATCH, countdown = 3, train_x = 1e6f, over_t = 0;
-    bool over = false, overtime = false, final_wind = false;
-    int winner = -1, kills_by[HOWS] = {}, last_out = -1;
     Rng rng{1};
     struct Harm { int to, from, how; float n; };
     std::vector<Harm> harms;
 
-    void begin(uint32_t seed, float skill) {
+    void begin(uint32_t seed, float skill, int mode_ = 0) {
         *this = World{};
+        mode = mode_; left = rule().secs;
         rng = Rng(seed);
         static const char* names[PLAYERS] = {"You", "Bobbin", "Sprocket", "Mabel", "Tock", "Pip", "Ludo", "Flint"};
         for (int i = 0; i < PLAYERS; i++) {
-            pl[i].name = names[i];
+            strcpy_s(pl[i].name, names[i]);
+            pl[i].colour = i; pl[i].lives = rule().lives; pl[i].finisher = rng.below(4);
             pl[i].glove = i ? rng.below(4) : 0;
             pl[i].style = i % 3;
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
@@ -89,11 +95,14 @@ struct World {
         for (int i = 0; i < PLAYERS; i++) spawn(i);
     }
     void say(int type, int a = -1, int b = -1, V3 p = {}, V3 q = {}, int n = 0, float x = 0) { events.push_back({type, a, b, n, p, q, x}); }
+    const Mode& rule() const { return MODES[mode]; }
+    bool foe(int a, int b) const { return a != b && !(rule().teams && a % 2 == b % 2); }
+    int team_kills(int t) const { int n = 0; for (int i = t; i < PLAYERS; i += 2) n += pl[i].kills; return n; }
     float cap() const { return final_wind || overtime ? FINAL_LIFE : LIFE; }
 
     // --- the train: five seconds of crossing at the end of every 45
     float train_phase() const { return fmodf(time, 45); }
-    bool train_soon() const { return train_phase() > 36.5f; }
+    bool train_soon() const { return arena.train && train_phase() > 36.5f; }
     Box train() const { return {{train_x - 12, 0.2f, 14.6f}, {train_x + 12, 3.6f, 17.4f}, {}, 0}; }
     float ray(V3 o, V3 d, float reach) const {
         float t = wall_ray(o, d, reach);
@@ -122,13 +131,13 @@ struct World {
         float best = -1e9f; V3 at = arena.spawns[0];
         for (auto& s : arena.spawns) {
             float score = rng.in(0, 8), near_ = 30;
-            for (int j = 0; j < PLAYERS; j++) if (j != i && pl[j].alive) { near_ = std::min(near_, len(pl[j].p - s)); if (sees(pl[j].eye(), s + V3{0, 1, 0})) score -= 5; }
+            for (int j = 0; j < PLAYERS; j++) if (foe(i, j) && pl[j].alive) { near_ = std::min(near_, len(pl[j].p - s)); if (sees(pl[j].eye(), s + V3{0, 1, 0})) score -= 5; }
             if (score + near_ > best) { best = score + near_; at = s; }
         }
         p.p = at; p.v = {};
         p.yaw = atan2f(at.x, at.z); p.pitch = 0;
         p.hp = 100; p.clock = cap(); p.age = 0; p.alive = true; p.started = false; p.ground = true; p.low = false;
-        p.slide = p.slide_cd = p.stun = p.kick_cd = p.guard_cd = p.tackle_cd = p.charge = p.rewind_cd = 0; p.act = IDLE; p.guard = -1; p.queued = false;
+        p.slide = p.slide_cd = p.stun = p.kick_cd = p.guard_cd = p.tackle_cd = p.charge = p.rewind_cd = 0; p.act = IDLE; p.guard = -1; p.queued = p.slam = false;
         p.rewinding = -1; p.since_rewind = p.hurt_t = p.hit_t = p.knock_t = p.since = 9; p.knock_by = -1; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
         p.past.clear(); p.k = {};
         memset(p.dealt, 0, sizeof p.dealt);
@@ -140,9 +149,10 @@ struct World {
         if (!p.alive) return;
         p.alive = false; p.dead_t = 0; p.deaths++;
         last_out = i;
+        if (rule().lives && --p.lives <= 0) p.out = true;
         kills_by[how]++;
         if (how == BY_CLOCK) p.timeouts++;
-        if (from == i) from = -1;
+        if (from >= 0 && !foe(i, from)) from = -1;
         bool rewound = false;
         if (from >= 0) {
             Player& k = pl[from];
@@ -153,9 +163,10 @@ struct World {
             k.clock = cap();
             k.k.dash_cd = 0;
             k.hp = std::min(100.f, k.hp + 50);
+            if (rule().teams) for (int j = from % 2; j < PLAYERS; j += 2) if (j != from && pl[j].alive) pl[j].clock = std::min(cap(), pl[j].clock + 3);
             if (k.streak == 3 || k.streak == 5 || k.streak == 8) say(E_STREAK, from, -1, k.p, {}, k.streak);
         }
-        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { pl[j].clock = std::min(cap(), pl[j].clock + 6); say(E_ASSIST, j, i); }
+        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { pl[j].clock = std::min(cap(), pl[j].clock + 4); say(E_ASSIST, j, i); }
         for (auto& q : pl) q.dealt[i] = 0;
         say(E_KILL, i, from, p.p, p.v, how, rewound ? 1.f : 0.f);
     }
@@ -178,6 +189,7 @@ struct World {
     void shove(int j, int by, V3 d, float knock, float stun);
     void fight(int i, const Input& c);
     void collide();
+    void shock(int i, float reach, float dmg);
 
     void act(int i, const Input& c) {
         Player& p = pl[i];
@@ -199,7 +211,8 @@ struct World {
         }
         if (c.rewind && !p.was.rewind) {
             if (p.clock > REWIND_COST + 1 && p.rewind_cd <= 0 && p.past.size() > 30) {
-                p.clock -= REWIND_COST; p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.stun = p.charge = 0; p.act = IDLE; p.guard = -1; p.k = {};
+                if (rule().clock) p.clock -= REWIND_COST;
+                p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.stun = p.charge = 0; p.act = IDLE; p.guard = -1; p.k = {};
                 say(E_REWIND, i, -1, p.p, p.past[0].p);
             } else say(E_DRY, i, -1, p.p);
         }
@@ -225,11 +238,12 @@ struct World {
         collide();
         // Train
         float phase = train_phase(), was = fmodf(time - TICK + 45, 45);
-        if (phase >= 37.5f && was < 37.5f) say(E_HORN, -1, -1, {0, 2, 16});
+        if (arena.train && phase >= 37.5f && was < 37.5f) say(E_HORN, -1, -1, {0, 2, 16});
         float way = int(time / 45) % 2 ? -1.f : 1.f;
-        train_x = phase >= 40 ? way * (-48 + (phase - 40) / 5 * 96) : 1e6f;
+        train_x = arena.train && phase >= 40 ? way * (-48 + (phase - 40) / 5 * 96) : 1e6f;
         Box t = train();
         for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && touches(t, pl[i].p, pl[i].tall())) die(i, pl[i].hurt_t < 3 ? pl[i].hurt_by : -1, BY_TRAIN);
+        if (arena.drop) for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && pl[i].p.y < -7) die(i, pl[i].hurt_t < 4 ? pl[i].hurt_by : -1, BY_TRAIN);
         // Everyone's hits land at once, so two players can kill each other
         for (auto& q : harms) {
             Player& v = pl[q.to];
@@ -248,7 +262,7 @@ struct World {
         for (int i = 0; i < PLAYERS; i++) {
             Player& p = pl[i];
             if (p.alive && p.started) {
-                p.clock = std::min(p.clock, cap()) - TICK;
+                if (rule().clock) p.clock = std::min(p.clock, cap()) - TICK;
                 if (p.clock <= 0) die(i, -1, BY_CLOCK);
             } else if (!p.alive && !p.out) {
                 p.dead_t += TICK;
@@ -256,17 +270,30 @@ struct World {
             }
         }
         left -= TICK;
-        if (!final_wind && left < FINAL) { final_wind = true; say(E_FINAL); }
+        if (!final_wind && rule().clock && !rule().lives && left < FINAL) { final_wind = true; say(E_FINAL); }
         // Is it over?
+        auto finish = [&](int who) { over = true; winner = who; say(E_OVER, who); };
+        auto best_of = [&](int first, int hop) { int b = first; for (int i = first; i < PLAYERS; i += hop) if (pl[i].lives * 1000 + pl[i].kills > pl[b].lives * 1000 + pl[b].kills) b = i; return b; };
+        if (rule().lives) {
+            int running = 0, who = last_out;
+            for (int i = 0; i < PLAYERS; i++) if (!pl[i].out) { running++; who = i; }
+            if (running <= 1) finish(std::max(who, 0)); else if (left <= 0) finish(best_of(0, 1));
+            return;
+        }
+        if (rule().teams) {
+            int a = team_kills(0), b = team_kills(1);
+            if (a != b && (std::max(a, b) >= rule().goal || left <= 0)) finish(best_of(a > b ? 0 : 1, 2));
+            left = std::max(left, 0.f); // level at the end: next kill wins
+            return;
+        }
         int top = 0, tied = 0;
         for (auto& p : pl) top = std::max(top, p.kills);
         for (auto& p : pl) tied += p.kills == top;
-        auto finish = [&](int who) { over = true; winner = who; say(E_OVER, who); };
         if (overtime) {
             int standing = 0, who = last_out;
             for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && !pl[i].out) { standing++; who = i; }
             if (standing <= 1) finish(who);
-        } else if (top >= GOAL || left <= 0) {
+        } else if (top >= rule().goal || left <= 0) {
             if (tied == 1) { for (int i = 0; i < PLAYERS; i++) if (pl[i].kills == top) finish(i); }
             else { // tied: one life each, ten seconds, last one running wins
                 overtime = true; left = 0;

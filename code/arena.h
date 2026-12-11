@@ -11,7 +11,13 @@ inline const V3 CREAM = hex(0xF3E7CF), INK = hex(0x22201D), RED = hex(0xD6402B),
 }
 struct Node { V3 p; std::vector<std::pair<int, float>> next; };
 struct Zip { V3 a, b; };
+struct Sky { V3 sun, light, top, horizon, ambient, bounce; float fog; };
 struct Arena {
+    const char* name = "";
+    bool train = false, drop = false; // drop: there is a long way to fall
+    float tallest = 6;                // bots don't climb above this
+    Sky sky;
+    std::vector<V3> lamps;
     std::vector<Box> boxes;
     std::vector<V3> pads; // trampolines
     std::vector<Zip> zips;
@@ -60,7 +66,7 @@ inline void build_nav() {
         c.clear();
         float x = cx - HX + 0.5f, z = cz - HZ + 0.5f;
         for (auto& b : arena.boxes) {
-            if (x < b.lo.x || x > b.hi.x || z < b.lo.z || z > b.hi.z || b.hi.y > 6) continue;
+            if (x < b.lo.x || x > b.hi.x || z < b.lo.z || z > b.hi.z || b.hi.y > arena.tallest) continue;
             if (blocked({x, b.hi.y + STEP, z}, TALL - STEP)) continue;
             bool dup = false;
             for (int n : c) dup |= fabsf(arena.nodes[n].p.y - b.hi.y) < 0.3f;
@@ -82,6 +88,23 @@ inline void build_nav() {
                 if (blocked(mid, TALL - STEP)) continue;
                 float far_ = sqrtf(float(dx * dx + dz * dz));
                 arena.nodes[a].next.push_back({b, far_ + (up > STEP ? 1.5f : 0) + (up < -1 ? 0.5f : 0)});
+            }
+        }
+    if (!arena.drop) return;
+    // Gaps worth jumping
+    auto floor_near = [&](int cx, int cz, float y) { for (int n : arena.column[cz * 60 + cx]) if (arena.nodes[n].p.y > y - 4 && arena.nodes[n].p.y < y + 1.5f) return n; return -1; };
+    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) for (int a : arena.column[cz * 60 + cx])
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            if (!dx == !dz) continue;
+            V3 p = arena.nodes[a].p;
+            for (int k = 1; k <= 5; k++) {
+                int nx = cx + dx * k, nz = cz + dz * k;
+                if (nx < 0 || nz < 0 || nx >= 60 || nz >= 44) break;
+                int n = floor_near(nx, nz, p.y);
+                if (n < 0) continue;
+                V3 q = arena.nodes[n].p;
+                if (k > 1 && q.y < p.y + 0.8f && wall_ray(p + V3{0, 1.4f, 0}, norm(q - p), len(q - p)) >= len(q - p) - 0.1f) arena.nodes[a].next.push_back({n, k + 3.f});
+                break;
             }
         }
 }
@@ -127,104 +150,7 @@ inline std::vector<int> find_path(V3 from, V3 to, bool avoid_track) {
     return path;
 }
 inline float floor_under(float x, float z, float y) {
-    float top = 0;
+    float top = arena.drop ? -40.f : 0.f;
     for (auto& b : arena.boxes) if (x >= b.lo.x && x <= b.hi.x && z >= b.lo.z && z <= b.hi.z && b.hi.y <= y + 0.01f) top = std::max(top, b.hi.y);
     return top;
 }
-
-inline void build_arena() { // Terminus: x is west to east, z is north to south
-    using namespace paint;
-    arena.boxes.clear();
-    auto add = [&](float x0, float y0, float z0, float x1, float y1, float z1, V3 c, int m) { arena.boxes.push_back({{x0, y0, z0}, {x1, y1, z1}, c, m}); };
-    // Floors
-    add(-30, -1, -22, 30, 0, -14, mix(CREAM, RED, 0.55f), TILE);
-    add(-30, -1, -14, -16, 0, 10.5f, mix(CREAM, GREEN, 0.7f), TILE);
-    add(-16, -1, -14, 16, 0, 10.5f, CREAM, TILE);
-    add(16, -1, -14, 30, 0, 10.5f, mix(CREAM, YELLOW, 0.8f), TILE);
-    add(-30, -1, 10.5f, 30, 0.9f, 14, mix(CREAM, BLUE, 0.6f), TILE);
-    add(-30, -1, 14, 30, 0, 18, DARK * 0.9f, STONE);
-    add(-30, -1, 18, 30, 0.9f, 22, mix(CREAM, BLUE, 0.6f), TILE);
-    // Outer walls
-    add(-31, -1, -23, 31, 13, -22, RED, WALL);
-    add(-31, -1, 22, 31, 9, 23, BLUE, WALL);
-    add(-31, -1, -22, -30, 11, 22, GREEN, WALL);
-    add(30, -1, -22, 31, 11, 22, YELLOW, WALL);
-
-    // North: the high gallery under the clock, with stairs at both ends
-    add(-20, 3.6f, -22, 20, 4, -16.5f, OAK, WOOD);
-    for (float x : {-18.f, -12.f, -6.f, 6.f, 12.f, 18.f}) add(x - 0.3f, 0, -17.3f, x + 0.3f, 3.6f, -16.7f, RED, ENAMEL);
-    for (auto [a, b] : {std::pair{-20.f, -14.f}, {-10.f, -3.f}, {3.f, 10.f}, {14.f, 20.f}}) add(a, 4, -16.7f, b, 4.9f, -16.5f, CREAM, ENAMEL);
-    for (int i = 0; i < 16; i++) for (float s : {-1.f, 1.f}) {
-        float a = s * (28 - i * 0.5f), b = s * (27.5f - i * 0.5f);
-        add(std::min(a, b), 0, -22, std::max(a, b), 0.25f * (i + 1), -18.5f, SAND, STONE);
-    }
-    // The grand stair from the gallery down to the concourse
-    for (int i = 0; i < 8; i++) add(-2.2f, 3.4f - i * 0.2f, -16.5f + i * 1.3125f, 2.2f, 3.8f - i * 0.2f, -15.1875f + i * 1.3125f, SAND, STONE);
-    for (float x : {-10.f, 9.f}) add(x, 0, -12.5f, x + 1, 1.3f, -9.5f, OAK, WOOD); // luggage below
-
-    // Centre: the raised concourse, with a tunnel through it
-    add(-9, 0, -6, -1.6f, 2.25f, 6, SAND, STONE);
-    add(1.6f, 0, -6, 9, 2.25f, 6, SAND, STONE);
-    add(-1.6f, 2.05f, -6, 1.6f, 2.25f, 6, SAND, STONE);
-    add(-9, 2.25f, -6, 9, 2.4f, 6, mix(CREAM, RED, 0.25f), TILE);
-    add(-1.3f, 2.4f, -1.3f, 1.3f, 5.2f, 1.3f, RED, ENAMEL); // kiosk
-    for (int i = 0; i < 10; i++) {
-        float h = 0.24f * (i + 1), r = 13.8f - i * 0.48f;
-        add(-r, 0, -3, -r + 0.48f, h, 3, SAND, STONE);
-        add(r - 0.48f, 0, -3, r, h, 3, SAND, STONE);
-        add(4, 0, 10.4f - i * 0.44f - 0.44f, 8, h, 10.4f - i * 0.44f, SAND, STONE);
-    }
-    add(-9, 2.4f, -6, -4.5f, 3.3f, -5.75f, CREAM, ENAMEL);
-    add(4.5f, 2.4f, -6, 9, 3.3f, -5.75f, CREAM, ENAMEL);
-    add(-4.5f, 2.4f, 5.75f, 2.5f, 3.3f, 6, CREAM, ENAMEL);
-    add(-6.5f, 2.4f, 2, -4, 3.2f, 2.7f, OAK, WOOD);
-    add(4, 2.4f, -2.7f, 6.5f, 3.2f, -2, OAK, WOOD);
-    add(-8, 0, 6, -6.8f, 1.2f, 7.2f, OAK, WOOD);
-    add(6.8f, 0, -7.2f, 8, 1.2f, -6, OAK, WOOD);
-
-    // West: the workshop, all tight corners
-    for (auto [a, b] : {std::pair{-14.f, -10.f}, {-7.f, -2.f}, {2.f, 6.f}}) add(-16.2f, 0, a, -15.8f, 3.4f, b, GREEN, WALL);
-    add(-30, 0, -14.2f, -26, 3.4f, -13.8f, GREEN, WALL);
-    add(-22, 0, -14.2f, -16.2f, 3.4f, -13.8f, GREEN, WALL);
-    add(-24, 0, -10, -23.2f, 2.6f, -3, OAK, WOOD);
-    add(-21.5f, 0, -6, -18, 2.6f, -5.2f, OAK, WOOD);
-    add(-28, 0, 0, -25, 1, 1.2f, OAK, WOOD);
-    add(-22, 0, 2.5f, -19, 1.4f, 5.5f, DARK, IRON);
-    add(-28.5f, 0, 5, -25.5f, 2.4f, 5.8f, OAK, WOOD);
-    add(-29.5f, 0, -8, -28, 1.2f, -6.5f, OAK, WOOD);
-
-    // East: market stalls. Counter, then roof, then the next roof.
-    for (auto [x, z] : {std::pair{20.5f, -10.f}, {26.f, -5.5f}, {20.5f, -1.f}, {26.f, 3.5f}, {20.5f, 7.5f}}) {
-        add(x - 2, 0, z - 1.25f, x + 2, 1, z - 0.6f, OAK, WOOD);
-        add(x - 2, 2.4f, z - 1.25f, x + 2, 2.6f, z + 1.25f, fmodf(x, 1) > 0.1f ? RED : YELLOW, ENAMEL);
-        for (float sx : {-1.93f, 1.93f}) for (float sz : {-1.18f, 1.18f}) add(x + sx - 0.07f, 0, z + sz - 0.07f, x + sx + 0.07f, 2.4f, z + sz + 0.07f, BRASSY, BRASS);
-        add(x + 0.6f, 0, z + 0.2f, x + 1.6f, 0.9f, z + 1.2f, OAK, WOOD);
-    }
-    for (float z : {-12.f, -5.5f, 5.5f, 9.f}) add(15.6f, 0, z - 0.4f, 16.4f, 5, z + 0.4f, YELLOW, ENAMEL);
-
-    // South: the platforms, a footbridge over the track, and a signal box
-    for (int i = 0; i < 14; i++) {
-        float x = -7.9f - i * 0.4f, h = 0.9f + (i + 1) * 3.4f / 14;
-        add(x - 0.4f, h - 0.3f, 11, x, h, 13, DARK, IRON);
-        add(-21.6f + i * 0.4f, h - 0.3f, 18.6f, -21.2f + i * 0.4f, h, 20.5f, DARK, IRON);
-    }
-    add(-16, 4, 11, -13.5f, 4.3f, 20.5f, DARK, IRON);
-    add(-16, 4.3f, 11, -15.88f, 5.2f, 18.5f, BLUE, ENAMEL);
-    add(-13.62f, 4.3f, 13.1f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
-    add(-16, 4.3f, 20.4f, -13.5f, 5.2f, 20.5f, BLUE, ENAMEL);
-    add(14, 0.9f, 19, 20, 3.7f, 22, BLUE, ENAMEL);
-    add(12.6f, 0.9f, 20.2f, 14, 2.2f, 21.6f, OAK, WOOD);
-    for (float x : {-26.f, -4.f, 8.f, 26.f}) add(x - 0.35f, 0.9f, 20.6f, x + 0.35f, 5, 21.3f, CREAM, ENAMEL);
-    add(-1, 0.9f, 20, 5, 1.7f, 20.6f, OAK, WOOD);
-    add(-25, 0.9f, 11.2f, -22.6f, 2.2f, 12.4f, OAK, WOOD);
-    add(12, 0.9f, 11.3f, 14, 2.1f, 12.5f, OAK, WOOD);
-    add(22, 0.9f, 11, 23.2f, 2.3f, 12.2f, OAK, WOOD);
-
-    arena.pads = {{-12.6f, 0, -9.5f}, {12.5f, 0, 7.8f}, {23, 0, -15.6f}};
-    arena.zips = {{{18.5f, 6.5f, -17}, {17, 6.0f, 19.6f}}, {{-18.5f, 6.5f, -17}, {-14.75f, 6.6f, 11.4f}}};
-    arena.spawns.clear();
-    const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
-    for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
-    build_nav();
-}
-

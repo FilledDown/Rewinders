@@ -3,6 +3,7 @@
 #include "sim.h"
 
 inline void World::harm(int to, int from, float n, int how) {
+    if (from >= 0 && to != from && !foe(to, from)) return;
     if (n <= 0 || !pl[to].alive || (!pl[to].started && pl[to].age < 2)) return;
     harms.push_back({to, from, how, n});
 }
@@ -12,7 +13,7 @@ inline int World::in_reach(int i, float reach, float arc) const {
     V3 f = facing(p.yaw, p.pitch), eye = p.eye();
     int best = -1; float bs = 1e9f;
     for (int j = 0; j < PLAYERS; j++) {
-        if (j == i || !pl[j].alive) continue;
+        if (!foe(i, j) || !pl[j].alive) continue;
         V3 d = pl[j].p + V3{0, pl[j].tall() * 0.65f, 0} - eye;
         float l = len(d), a = dot(norm(d), f);
         if (l > reach || (a < arc && l > 0.9f) || a < 0 || !sees(eye, pl[j].eye())) continue;
@@ -25,7 +26,7 @@ inline void World::swing(int i, int act_) {
     const Glove& g = GLOVES[p.glove];
     p.act = act_; p.act_t = 0; p.struck = false; p.charge = act_ == SMASHING ? p.charge : 0;
     // Swings carry you at whoever you are swinging at
-    int j = in_reach(i, g.reach + (act_ == SMASHING ? 3.5f : 1.8f), 0.8f);
+    int j = act_ == SMASHING && p.glove < 2 ? -1 : in_reach(i, g.reach + (act_ == SMASHING ? 3.5f : 1.8f), 0.8f); // springs and cymbals smash from where they stand
     if (j >= 0) {
         V3 d = pl[j].p - p.p; d.y = 0;
         float l = len(d), want = act_ == SMASHING ? 13.f : 8.5f;
@@ -36,7 +37,7 @@ inline void World::swing(int i, int act_) {
 }
 inline void World::land(int i, int j, int how) {
     Player &p = pl[i], &q = pl[j];
-    if (!q.started && q.age < 2) return;
+    if (!foe(i, j) || (!q.started && q.age < 2)) return;
     const Glove& g = GLOVES[p.glove];
     V3 d = q.p - p.p; d.y = 0; d = norm(d);
     float dmg = how == PUNCH ? g.jab : how == HOOK ? g.hook : how == SMASH ? g.smash * lerpf(0.7f, 1, p.charge) : 14;
@@ -90,8 +91,8 @@ inline void World::fight(int i, const Input& c) {
     if (p.act == IDLE) {
         if (press || p.queued) {
             p.queued = false;
-            p.combo = p.since < 0.55f ? (p.combo + 1) % 3 : 0;
-            swing(i, p.combo == 2 ? HOOKING : JABBING);
+            p.combo = p.since < 0.55f ? (p.combo + 1) % g.chain : 0;
+            swing(i, p.combo == g.chain - 1 ? HOOKING : JABBING);
         }
     } else if (p.act == CHARGING) {
         float before = p.charge;
@@ -103,10 +104,25 @@ inline void World::fight(int i, const Input& c) {
         if (!p.struck && p.act_t >= p.impact()) {
             p.struck = true;
             int how = p.act == JABBING ? PUNCH : p.act == HOOKING ? HOOK : p.act == SMASHING ? SMASH : KICK;
-            float reach = how == KICK ? 2.7f : g.reach + (how == SMASH ? 0.6f : 0), arc = how == KICK ? 0.6f : g.arc;
-            if (arc < 0.5f) { // wide gloves hit everyone in front
+            float reach = how == KICK ? 2.7f : how == SMASH && p.glove == 0 ? 7.5f : g.reach + (how == SMASH ? 0.6f : 0), arc = how == KICK ? 0.6f : how == SMASH && p.glove == 0 ? 0.95f : g.arc; // a smashed spring flies
+            if (how == SMASH && p.glove == 1) { // a thunderclap all round you; on the ground it also throws you up
+                shock(i, 4.6f, 26 * p.charge);
+                if (p.ground) { p.v.y = 8.5f; p.ground = false; }
+            } else if (how == SMASH && p.glove == 2) { // slam the ground, or dive at it
+                if (p.ground) shock(i, 3.4f, 40 * p.charge); else { p.slam = true; p.v = {p.v.x * 0.5f, -24, p.v.z * 0.5f}; }
+            } else if (how == SMASH && p.glove == 3) { // grab, and throw them over your shoulder
+                if (int j = in_reach(i, 3.6f, 0.6f); j >= 0) {
+                    land(i, j, how);
+                    Player& q = pl[j];
+                    V3 f{-sinf(p.yaw), 0, -cosf(p.yaw)};
+                    q.v = f * -10.f + V3{0, 7, 0}; q.ground = false;
+                    float s = rule().clock ? std::min(3.f, std::max(0.f, q.clock - 0.2f)) : 0;
+                    q.clock -= s; p.clock = std::min(cap(), p.clock + s);
+                    say(E_GRAB, i, j, q.p, {}, 0, s);
+                }
+            } else if (arc < 0.5f) { // wide gloves hit everyone in front
                 for (int j = 0; j < PLAYERS; j++) {
-                    if (j == i || !pl[j].alive) continue;
+                    if (!foe(i, j) || !pl[j].alive) continue;
                     V3 d = pl[j].p + V3{0, pl[j].tall() * 0.65f, 0} - p.eye();
                     if (len(d) < reach && dot(norm(d), facing(p.yaw, p.pitch)) > arc && sees(p.eye(), pl[j].eye())) land(i, j, how);
                 }
@@ -132,7 +148,7 @@ inline void World::fight(int i, const Input& c) {
 inline void World::collide() {
     for (int i = 0; i < PLAYERS; i++) for (int j = 0; j < PLAYERS; j++) {
         Player &p = pl[i], &q = pl[j];
-        if (i == j || !p.alive || !q.alive || p.rewinding >= 0) continue;
+        if (!foe(i, j) || !p.alive || !q.alive || p.rewinding >= 0) continue;
         V3 d = q.p - p.p;
         float flat = hypotf(d.x, d.z);
         if (p.slide > 0 && p.tackle_cd <= 0 && flat < 1.25f && fabsf(d.y) < 0.9f && hypotf(p.v.x, p.v.z) > 7 && (q.started || q.age > 2)) {
@@ -147,5 +163,19 @@ inline void World::collide() {
             harm(j, i, 42, STOMP);
             shove(j, i, {}, 0, 0.5f);
         }
+    }
+}
+// Hits everyone near you that you can see.
+inline void World::shock(int i, float reach, float dmg) {
+    Player& p = pl[i];
+    say(E_SHOCK, i, -1, p.p, {}, p.glove, reach);
+    for (int j = 0; j < PLAYERS; j++) {
+        Player& q = pl[j];
+        if (!foe(i, j) || !q.alive || (!q.started && q.age < 2)) continue;
+        V3 d = q.p - p.p;
+        if (len(d) > reach || !sees(p.eye(), q.eye())) continue;
+        d.y = 0; p.hit_t = 0;
+        harm(j, i, dmg * lerpf(1, 0.6f, len(d) / reach), SMASH);
+        shove(j, i, norm(d), 9 * GLOVES[p.glove].knock, 0.45f);
     }
 }
