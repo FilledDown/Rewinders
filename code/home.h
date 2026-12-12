@@ -212,6 +212,8 @@ static void page_home(float t) {
     if (big_button("practice", 48, 368, 380, 66, "PRACTICE", 30, {0.93f, 0.92f, 0.88f})) open_setup(SETUP_PRACTICE);
     if (big_button("friends", 48, 448, 380, 56, "WITH FRIENDS", 24, {0.55f, 0.57f, 0.62f})) open_setup(SETUP_FRIENDS);
     if (button("quit", 48, VH - 70, 160, 40, "Quit game", 16, false)) running = false;
+    ink(SMALL, 222, VH - 58, 13, std::string("v") + VERSION, SOFT);
+    if (updates::update_out() && big_button("update", 48, VH - 132, 380, 50, "UPDATE TO " + up(updates::latest) + " - DOWNLOAD", 19)) open_url(RELEASES); // a newer release is out
     reveal(from, t - 0.2f, 1);
     // bottom right card: 1v1, today's mode, daily job, news, discord. auto slides
     // TODO: first slot is for events later
@@ -253,8 +255,8 @@ static void page_home(float t) {
         if (clicked(over)) { if (claim) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         break;
     case AD_NEWS:
-        ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.5", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "BETTER MAPS", WHITE);
-        para(tx, ty + 62, 14, w - 36, "More cover on Terminus and Skyline, resolution fixed. Click for the full notes.", SOFT);
+        ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.6", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "ALWAYS ONLINE", WHITE);
+        para(tx, ty + 62, 14, w - 36, "Find Match reaches people anywhere now, and the game tells you when there's an update. Click for the full notes.", SOFT);
         if (clicked(over)) g.tab = 1;
         break;
     case AD_DISCORD:
@@ -350,6 +352,7 @@ static void page_profile(float t) {
 // --- the Community page ---
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"December 2026", "1.6  ALWAYS ONLINE", {"Find Match and 1v1 can now find people anywhere, not just on your network, through an always-on matchmaker.", "The game tells you when a new version is out, with a button to grab it. Turn it off in Settings if you want.", "Forgot your name or password? There's a button for that on the sign in screen now.", "Your version shows at the bottom of Home, handy for bug reports.", "", ""}},
     {"December 2026", "1.5  BETTER MAPS", {"Terminus got benches, a newsstand, trolleys, ticket gates and departure boards. More to fight around.", "Skyline got low walls along the roof edges, plus vents, skylights and lights over the plaza.", "Rolling is rare now: slide just before you land and about 1 time in 20 you roll.", "Resolution actually changes the picture in fullscreen.", "Effects don't float around in the menus anymore.", ""}},
     {"December 2026", "1.4  1V1", {"1v1 is here as a limited-time mode. Hit Play 1v1 on the right of Home.", "It finds whoever else is looking, from any league. Nobody on? You get a bot, and a real player takes its place if they join.", "An arrow always points at your opponent in 1v1, the maps are big for two.", "The Discord is up. Button's on Home and on Community.", "", ""}},
     {"December 2026", "1.3  TIME IS THE SCORE", {"Every hit takes time off them and puts it on you. The scoreboard counts seconds now, not kills.", "A kill takes whatever they had left. Hunt the full clocks.", "A podium for the top 3 after every match, then the full results.", "Change any key in Settings. Proper video settings too, and F11 for fullscreen.", "Fixed blocking sometimes not working. Holding slide doesn't chain slides anymore.", "One window per account, so you can't join your own match twice."}},
@@ -422,7 +425,7 @@ static void page_friends_list(float t) {
         const std::string n = friends::list[k];
         ui_rect(lx, y, lw, 40, {1, 1, 1, 0.05f}); ui_rect(lx, y, 3, 40, GREEN);
         ink(SMALL, lx + 16, y + 10, 18, n, WHITE);
-        if (button("ffind" + n, lx + lw - 214, y + 4, 120, 32, "Find rooms", 14, true)) { find_who = n; g.tab = 0; open_setup(SETUP_FRIENDS); found_rooms.clear(); chosen_room = -1; room_asked = true; if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), n.c_str(), now()); }
+        if (button("ffind" + n, lx + lw - 214, y + 4, 120, 32, "Find rooms", 14, true)) { find_who = n; g.tab = 0; open_setup(SETUP_FRIENDS); found_rooms.clear(); chosen_room = -1; room_asked = true; if (const std::string sv = match_server(); !sv.empty()) guest.ask_rooms(sv.c_str(), n.c_str(), now()); }
         if (button("fdrop" + n, lx + lw - 86, y + 4, 80, 32, "Remove", 14, false)) { friends::drop(n); break; }
         y += 46;
     }

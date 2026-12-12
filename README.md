@@ -51,7 +51,7 @@ Your style also decides your league, and Find Match only puts you with people in
 
 **With friends:** one person hosts from With Friends. On the same network everyone else just sees it and clicks it. Over the internet the host has to forward **UDP 27020** on their router and friends type in the host's IP. Windows will probably ask about the firewall the first time, say yes.
 
-**Matchmaking over the internet:** someone has to run `Rewinders.exe --lobby` on a PC everyone can reach (UDP 27021), then players put that address in Online > Match server. There's no public one running yet.
+**Matchmaking over the internet:** Find Match and Play 1v1 go through a small always-on matchmaker server. The game reads its address from `server.txt` in this repo when it starts. Setting one up takes about 10 minutes, see [server/README.md](server/README.md). You can also run `Rewinders.exe --lobby` on any PC everyone can reach (UDP 27021) and type its address into With Friends > Match server.
 
 The host is the authority on everything, so a guest can't give themselves kills or time.
 
@@ -91,7 +91,9 @@ To rebuild them run `blender --background --python art/build.py`, then rebuild t
 | `code/effects.h`, `effects_draw.h` | Trails, shards, the clock faces |
 | `code/hud.h`, `screens.h`, `home.h`, `shop.h` | HUD and menus |
 | `code/maps.h`, `models.h` | The three maps and the train |
-| `code/net.h` | Online play and the matchmaker |
+| `code/net.h`, `lobby.h` | Online play, and the matchmaker (lobby.h also builds on linux for the server) |
+| `code/updates.h` | The update check and `server.txt` lookup on startup |
+| `server/` | The always-on matchmaker for linux, and its setup script |
 | `code/shaders.h` | Lighting and post processing |
 | `code/audio.h` | Sound mixing |
 | `code/accounts.h`, `friends.h`, `avatar.h` | Local accounts, friends list, profile pictures |

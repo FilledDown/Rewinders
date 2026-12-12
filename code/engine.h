@@ -119,6 +119,7 @@ struct Save {
     float scale = 1, bright = 1;
     int bind[ACTS][2] = {};
     Save() { memcpy(bind, ACT_KEYS, sizeof bind); }
+    int updates = 1; // check github for a new version on startup
     int vsync = 1, cap = 0, show_fps = 0, aa = 2, shadows = 3, glow = 1, sunrays = 1, win = 0; // cap -> FRAME_CAPS, aa -> 2^aa samples, win -> WIN_SIZES
     int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, findable = 1, streamer = 0, anon = 0, pics = 1,
          // privacy: friends can find your rooms by name; hide others' names; hide yours online
@@ -148,7 +149,7 @@ static void each_number(const std::function<void(const char*, int*, float*, floa
 // video settings. NOT in each_number because the seal covers that list and old saves would look edited
 static void each_video(const std::function<void(const char*, int*, float*, float, float)>& f) {
     Save& s = save;
-    f("vsync", &s.vsync, 0, 0, 1); f("cap", &s.cap, 0, 0, 5); f("show_fps", &s.show_fps, 0, 0, 1); f("aa", &s.aa, 0, 0, 3); f("shadows", &s.shadows, 0, 0, 3); f("glow", &s.glow, 0, 0, 1); f("sunrays", &s.sunrays, 0, 0, 1); f("win", &s.win, 0, 0, 4);
+    f("vsync", &s.vsync, 0, 0, 1); f("cap", &s.cap, 0, 0, 5); f("show_fps", &s.show_fps, 0, 0, 1); f("aa", &s.aa, 0, 0, 3); f("shadows", &s.shadows, 0, 0, 3); f("glow", &s.glow, 0, 0, 1); f("sunrays", &s.sunrays, 0, 0, 1); f("win", &s.win, 0, 0, 4); f("updates", &s.updates, 0, 0, 1);
     static char names[ACTS][2][8];
     for (int a = 0; a < ACTS; a++) for (int k = 0; k < 2; k++) { snprintf(names[a][k], 8, "key%d%c", a, k ? 'b' : 'a'); f(names[a][k], &s.bind[a][k], 0, 0, 255); }
 }

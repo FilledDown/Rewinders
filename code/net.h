@@ -2,18 +2,13 @@
 // UDP, some packets get lost and that's fine
 #pragma once
 #include "sim.h"
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "lobby.h" // packets the matchmaker shares, and the matchmaker itself
 #include <deque>
-#pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E07; // bump this whenever a packet struct changes
-constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
+constexpr int TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24; // MAGIC and the ports are in lobby.h
 constexpr double GONE = 8; // seconds of silence = disconnected
-enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK, PIC };
 
-struct Head { uint32_t magic = MAGIC, kind = 0; };
 struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0, aura = 0, skin = 0; char name[16] = ""; };
 struct Hello : Head { Look_ look; uint32_t key = 0; };
 struct Welcome : Head { int slot = 0; };
@@ -21,13 +16,9 @@ struct Press { float x, z, yaw, pitch; uint32_t buttons; };
 struct Inputs : Head { uint32_t newest = 0; int glove = 0; Press in[KEEP]; };
 struct State : Head { uint32_t id = 0, acked = 0; int map = 0; Match match; Body body[PLAYERS]; };
 struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
-struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0, tier = -1; char room[24] = ""; uint8_t locked = 0, findable = 1; }; // -1 = friends room
-struct Ask : Head { char who[16] = ""; };
 constexpr int PIC_BYTES = 32 * 32 * 3;
 struct Pic : Head { int slot = 0; uint8_t px[PIC_BYTES]; };
 inline uint8_t pics[PLAYERS][PIC_BYTES]; inline bool pic_new[PLAYERS]; // pictures waiting to be shown
-struct Pick : Head { uint32_t ip = 0, port = 0; };
-struct Rooms : Head { int count = 0; struct { Here what; uint32_t ip, port; } r[8]; };
 // passwords never go over the wire as-is, both sides hash with the room name
 inline uint32_t room_key(const std::string& password, const char* room) {
     if (password.empty()) return 0;
@@ -35,10 +26,7 @@ inline uint32_t room_key(const std::string& password, const char* room) {
     for (const char* s : {room, "/rewinders/", password.c_str()}) for (; *s; s++) { h ^= (uint8_t)*s; h *= 16777619u; }
     return h ? h : 1;
 }
-inline bool same_name(const char* a, const char* b) { for (; *a && *b; a++, b++) if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false; return !*a && !*b; }
 inline void clean_room(char* r, size_t room) { r[room - 1] = 0; for (char* c = r; *c; c++) if (!name_char(*c) && *c != ' ' && *c != '\'') *c = ' '; }
-struct Find : Head { int tier = 0, mode = 0; }; // -2 = any league (LTMs)
-struct Found : Head { uint32_t ip = 0, port = 0; };
 
 inline float sane(float v, float lo, float hi) { return std::isfinite(v) ? clampf(v, lo, hi) : 0; }
 inline Press pack(const Input& c) { return {c.x, c.z, c.yaw, c.pitch, uint32_t(int(c.fire) | int(c.jump) << 1 | int(c.slide) << 2 | int(c.rewind) << 3 | int(c.kick) << 4 | int(c.block) << 5 | int(c.power) << 6)}; }
@@ -81,10 +69,7 @@ struct Socket {
         return 0;
     }
 };
-inline bool same(const sockaddr_in& a, const sockaddr_in& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
-alignas(16) inline char buffer[65536]; // max UDP size. state went over 8KB once and guests silently stopped getting it
 static_assert(sizeof(State) < 8192 && sizeof(Events) < 8192);
-template <class T> inline const T* as(int n) { return n == (int)sizeof(T) ? (const T*)buffer : nullptr; } // exact size only
 
 // --- the one running the match ---
 struct Host {
@@ -100,7 +85,7 @@ struct Host {
     sockaddr_in lobby{}; double told = -9;
     bool open(bool local = false) { tier = -1; lobby = {}; return sock.open(PORT, local); }
     void list(const char* server, int tier_) { tier = tier_; lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {}; }
-    Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); strcpy_s(h.room, room); h.mode = mode; h.map = map; h.people = 1 + (int)peers.size(); h.tier = tier; h.locked = key != 0; h.findable = findable; return h; }
+    Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); strcpy_s(h.room, room); h.mode = mode; h.map = map; h.seats = MODES[std::clamp(mode, 0, MODE_COUNT - 1)].seats; h.people = 1 + (int)peers.size(); h.tier = tier; h.locked = key != 0; h.findable = findable; return h; }
     void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) {
@@ -320,40 +305,6 @@ struct Finder {
         std::erase_if(games, [&](const Game& g_) { return now - g_.heard > 4; });
     }
     void close() { sock.close(); games.clear(); }
-};
-// --- the matchmaker ---
-// run with --lobby on a PC everyone can reach. hosts list themselves by league, players get sent to one.
-// never sees any fighting
-struct Lobby {
-    struct Row { sockaddr_in at; Here what; double heard; };
-    Socket sock;
-    std::vector<Row> rows;
-    void step(double now) {
-        sockaddr_in from;
-        while (int n = sock.get(buffer, sizeof buffer, from)) {
-            uint32_t kind = ((Head*)buffer)->kind;
-            if (auto* h = as<Here>(n); h && kind == OPEN) {
-                Row* row = nullptr;
-                for (auto& r : rows) if (same(r.at, from)) row = &r;
-                if (!row && rows.size() < 2000) { rows.push_back({from}); row = &rows.back(); }
-                if (row) { row->what = *h; row->heard = now; row->what.name[15] = 0; row->what.room[23] = 0; }
-            } else if (auto* q = as<Ask>(n); q && kind == ASK) {
-                char who[16]; memcpy(who, q->who, 15); who[15] = 0;
-                Rooms out;
-                for (auto& r : rows) if (r.what.tier < 0 && r.what.findable && same_name(r.what.name, who) && out.count < 8) { out.r[out.count].what = r.what; out.r[out.count].ip = r.at.sin_addr.s_addr; out.r[out.count].port = r.at.sin_port; out.count++; }
-                sock.send(out, ROOMS, from);
-            } else if (auto* p = as<Pick>(n); p && kind == PICK) {
-                for (auto& r : rows) if (r.at.sin_addr.s_addr == p->ip && r.at.sin_port == p->port) { Found to; to.ip = r.at.sin_addr.s_addr; to.port = r.at.sin_port; sock.send(to, FOUND, from); Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, r.at); }
-            } else if (auto* f = as<Find>(n); f && kind == FIND) {
-                Row* best = nullptr;
-                for (auto& r : rows) if (r.what.mode == f->mode && (f->tier == -2 ? r.what.tier >= 0 : r.what.tier == f->tier) && r.what.people < MODES[std::clamp(r.what.mode, 0, MODE_COUNT - 1)].seats && (!best || r.what.people > best->what.people)) best = &r;
-                if (!best) continue;
-                Found to; to.ip = best->at.sin_addr.s_addr; to.port = best->at.sin_port; sock.send(to, FOUND, from);
-                Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, best->at);
-            }
-        }
-        std::erase_if(rows, [&](const Row& r) { return now - r.heard > 7; });
-    }
 };
 // LAN address (the connect() trick sends nothing)
 inline std::string my_address() {

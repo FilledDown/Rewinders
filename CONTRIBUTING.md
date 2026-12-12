@@ -39,7 +39,9 @@ If you add a feature, add a check for it in `code/selftest.h`. Most checks are a
 - `code/sim.h` and the files it pulls in (`movement.h`, `combat.h`, `bots.h`, `arena.h`, `rules.h`) are the game itself. **No graphics, sound or input in there.** `World::step` only takes one `Input` per player and runs at a fixed 60 ticks a second. That's what lets the host run the match for everyone online, so keep it that way.
 - `code/rules.h` holds the gameplay numbers. Balance changes go there.
 - Everything else is the client: drawing, menus, sound, input.
-- `code/net.h` is online play. The host runs the sim and guests only send inputs. **If you change any struct that goes over the network (including `Body` in sim.h), bump `MAGIC` at the top of net.h** so old and new versions don't try to talk to each other.
+- `code/net.h` is online play. The host runs the sim and guests only send inputs. **If you change any struct that goes over the network (including `Body` in sim.h), bump `MAGIC` in `code/lobby.h`** so old and new versions don't try to talk to each other.
+- `code/lobby.h` is the matchmaker and the packets it shares with the game. It also builds on linux for the always-on server (`server/`), so keep game code and Windows-only stuff out of it. A GitHub Action builds it on Ubuntu whenever it changes.
+- Releases: bump `VERSION` in `code/updates.h`, then tag the release `vX.Y`. The game compares the two to tell players an update is out.
 
 ## Code style
 

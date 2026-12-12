@@ -4,7 +4,10 @@
 #include "models.h"
 #include "rig.h"
 #include "net.h"
+#include "updates.h"
 #include <map>
+// your own match server if you set one in Settings, otherwise the always-on one from server.txt
+static std::string match_server() { return !save.server.empty() ? save.server : updates::ready ? updates::server : std::string(); }
 
 enum State { MENU, PLAY, PAUSE, OVER };
 struct Bit { V3 p, v, c; float t, life, size, grav; };
@@ -124,7 +127,7 @@ static void host_match() {
     strncpy_s(host.room, ranked ? "" : (next_room.empty() ? online_name() + "'s room" : next_room).c_str(), _TRUNCATE);
     memcpy(host.mine, avatar::little, sizeof host.mine); host.have_mine = !avatar::big.empty(); host.host_slot = ME;
     host.key = ranked ? 0 : next_key; host.findable = !ranked && save.findable; next_room.clear(); next_key = 0; // ranked never has a password
-    if (!save.server.empty()) host.list(save.server.c_str(), ranked ? best_tier() : -1);
+    if (const std::string sv = match_server(); !sv.empty()) host.list(sv.c_str(), ranked ? best_tier() : -1);
     online = HOSTING;
     set_fullscreen(save.full);
     begin();
@@ -814,6 +817,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     account = steam::on ? "steam_" + std::to_string(steam::id % 100000000000ull) : testing ? "tester" : accounts::remembered();
     if (!testing && !accounts::claim(account)) { account.clear(); login_error = "That account is already playing in another window."; }
     load_save();
+    if (!testing && save.updates) updates::start(); // newest version + matchmaker address, in the background
     if (steam::on) save.name = clean_name(steam::name, "Player");
     build_arena(save.map);
     open_window(save.full != 0);

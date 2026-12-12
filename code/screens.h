@@ -184,7 +184,7 @@ static float para(float x, float y, float px, float w, const std::string& s, Col
     return y;
 }
 static float searching = -1;
-static void find_match() { if (save.name.empty()) save.name = "Player"; searching = 0; net_note.clear(); if (!save.server.empty()) guest.seek(save.server.c_str(), ltm_on ? -2 : best_tier(), now(), false, match_mode()); }
+static void find_match() { if (save.name.empty()) save.name = "Player"; searching = 0; net_note.clear(); if (const std::string sv = match_server(); !sv.empty()) guest.seek(sv.c_str(), ltm_on ? -2 : best_tier(), now(), false, match_mode()); }
 // --- styles ---
 constexpr int REEL = 48, REEL_WIN = 42;
 constexpr float REEL_TIME = 4.6f;
@@ -521,11 +521,11 @@ static void page_friends(float t) {
     const bool can = find_who.size() >= 2;
     if (button("fgo", rx + rw - 118, 236, 118, 38, "Search", 17, true, can) || (can && typing == "fwho" && hit[VK_RETURN])) {
         found_rooms.clear(); chosen_room = -1; room_asked = true; typing.clear();
-        if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), find_who.c_str(), now());
+        if (const std::string sv = match_server(); !sv.empty()) guest.ask_rooms(sv.c_str(), find_who.c_str(), now());
     }
     for (size_t k = 0, x = 0; k < friends::list.size() && x < 5; k++, x++) if (chip("fq" + std::to_string(k), rx + x * 118.f, 280, 112, friends::list[k], find_who == friends::list[k])) {
-        find_who = friends::list[k]; found_rooms.clear(); chosen_room = -1; room_asked = true; if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), find_who.c_str(), now()); }
-    if (room_asked && !save.server.empty() && !room_going) guest.rooms_heard(found_rooms);
+        find_who = friends::list[k]; found_rooms.clear(); chosen_room = -1; room_asked = true; if (const std::string sv = match_server(); !sv.empty()) guest.ask_rooms(sv.c_str(), find_who.c_str(), now()); }
+    if (room_asked && !match_server().empty() && !room_going) guest.rooms_heard(found_rooms);
     { static float waited = 0;
         if (!room_going) waited = 0; else if (guest.seeking && guest.found(now())) { room_going = false; become_guest(); } else if ((waited += ui_dt) > 6) { room_going = false; guest.close(); net_note = "Couldn't reach that room. Is it still open?"; } }
     // results: from the match server, and from your own network
@@ -533,7 +533,7 @@ static void page_friends(float t) {
     for (auto& r : found_rooms) list.push_back({r.first, ""});
     for (auto& it : finder.games) if (it.what.tier < 0 && (find_who.empty() || net::same_name(it.what.name, find_who.c_str()))) list.push_back({it.what, it.ip});
     y = friends::list.empty() ? 290.f : 324.f;
-    if (list.empty()) para(rx, y, 14, rw, room_asked ? (save.server.empty() ? "No rooms by that name on your network. To find friends anywhere, set a match server below." : "No rooms by that name yet. They have to be hosting, and have Friends can find my rooms switched on.") : "Rooms on your network show up here. Search a name to find a friend's.", SOFT);
+    if (list.empty()) para(rx, y, 14, rw, room_asked ? (match_server().empty() ? "No rooms by that name on your network. To find friends anywhere, set a match server below." : "No rooms by that name yet. They have to be hosting, and have Friends can find my rooms switched on.") : "Rooms on your network show up here. Search a name to find a friend's.", SOFT);
     for (size_t k = 0; k < list.size() && k < 6; k++) {
         const auto& h = list[k].first; const int id = list[k].second.empty() ? int(k) : 1000 + int(k);
         const std::string title = *h.room ? std::string(h.room) : std::string(h.name) + "'s room";
@@ -556,7 +556,7 @@ static void page_friends(float t) {
     reveal(from, t, 2, 26);
     // the match server and plain addresses, for when nothing else works
     static std::string address;
-    ink(SMALL, rx, 560, 14, "MATCH SERVER", SOFT); text_box("server", rx + 130, 552, 200, save.server, 15, "none: this network only", true);
+    ink(SMALL, rx, 560, 14, "MATCH SERVER", SOFT); text_box("server", rx + 130, 552, 200, save.server, 15, updates::ready && !updates::server.empty() ? "default server" : "none: this network only", true);
     ink(SMALL, rx, 606, 14, "JOIN BY ADDRESS", SOFT); text_box("address", rx + 130, 598, 200, address, 15, "192.168.1.20", true);
     if (button("join", rx + 344, 598, rw - 344, 38, "Join", 17, false, online == OFFLINE)) { searching = -1; guest.close(); join_match(address, net::room_key(join_pass, "")); }
     ink(SMALL, rx, 648, 13, "Your address: " + net_address + ". To host over the internet, forward UDP port 27020.", SOFT);
@@ -619,7 +619,7 @@ static void page_settings(float t) {
     if (settings_tab == 0) {
         slider("s5", x, y, w, "Mouse speed", save.sens, 0.2f, 3, pct(save.sens)); slider("s6", x, y, w, "Field of view", save.fov, 80, 125, std::to_string(int(save.fov + 0.5f)));
         slider("s7", x, y, w, "Camera lean", save.tilt, 0, 1.5f, pct(save.tilt)); slider("s9", x, y, w, "Screen shake", save.shake, 0, 1, pct(save.shake));
-        flip("s10", "Hints while you play", save.hints); flip("s3", "Show keys on screen", save.keys);
+        flip("s10", "Hints while you play", save.hints); flip("s3", "Show keys on screen", save.keys); flip("s14", "Check for updates on startup", save.updates);
     } else if (settings_tab == 1) {
         auto pick = [&](const char* id, float px, float pw, const char* name, int& v, int n, const std::string& shown) { bool c = row(id, px, y, pw, name, shown, false, 44); if (c) { v = (v + 1) % n; write_save(); } return c; };
         ink(SMALL, x, y, 14, "DISPLAY", SOFT); y += 24;

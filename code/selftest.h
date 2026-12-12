@@ -446,6 +446,9 @@ static int self_test() {
     { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
       const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
       check(refused && free_, "an account can't be signed in twice on one PC"); }
+    check(updates::newer("v1.10", "1.6") && !updates::newer("v1.6", "1.6") && updates::newer("1.6.1", "1.6") && !updates::newer("v1.5.9", "1.6")
+          && updates::tag_from("{\"url\": \"x\", \"tag_name\": \"v1.7\", \"name\": \"y\"}") == "v1.7" && updates::tag_from("{\"message\": \"Not Found\"}").empty()
+          && updates::ip_from("203.0.113.7\n") == "203.0.113.7" && updates::ip_from("<html>404</html>").empty() && updates::ip_from("999.1.1.1").empty(), "the update check reads versions and the server address right");
     for (int t = 0; t < 6; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
     settings_tab = 1; g.tab = 5; for (int i = 0; i < 60; i++) frame_(); snap("02-video"); settings_tab = 0;
     settings_tab = 3; for (int i = 0; i < 60; i++) frame_(); snap("02-controls"); settings_tab = 0;
