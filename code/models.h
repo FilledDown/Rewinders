@@ -164,6 +164,22 @@ inline void dress_skyline(Mesh& m) {
         for (int k = 0; k < 14; k++) { float y = r.in(8, h - 2); if (y > 4) slab(m, {c.x - (c.x > 0 ? w + 0.1f : -w - 0.1f), y, c.z + r.in(-w, w) * 0.8f}, {0.1f, 0.6f, 0.4f}, hex(0xFFC070) * r.in(0.2f, 0.7f), GLOW); }
     }
     slab(m, {0, -16, 0}, {140, 0.2f, 140}, hex(0xB0607A) * 0.22f, GLOW);
+    // roof clutter: antennas on the AC units, vent pipes, skylights, string lights over the plaza
+    for (auto& b : arena.boxes) {
+        const V3 s = b.hi - b.lo, c = (b.lo + b.hi) * 0.5f;
+        if (b.mat != IRON || fabsf(s.y - 1.1f) > 0.05f) continue; // the AC units
+        slab(m, {c.x, b.hi.y + 0.02f, c.z}, {s.x / 2 - 0.15f, 0.02f, s.z / 2 - 0.15f}, INK, IRON); // fan grille
+        m.add(of(ring(0.32f, 0.04f, hex(0x8A8E96), 16, 6), IRON), move({c.x, b.hi.y + 0.05f, c.z}) * rotX(PI / 2));
+        if (int(fabsf(c.x * 3 + c.z)) % 3 == 0) { slab(m, {b.lo.x + 0.2f, b.hi.y + 0.9f, b.lo.z + 0.2f}, {0.03f, 0.9f, 0.03f}, hex(0x9A9EA6), IRON); slab(m, {b.lo.x + 0.2f, b.hi.y + 1.6f, b.lo.z + 0.2f}, {0.35f, 0.02f, 0.02f}, hex(0x9A9EA6), IRON); m.add(of(ball(0.05f, 1, 6, 8, true, {1, 0.2f, 0.15f}), GLOW), move({b.lo.x + 0.2f, b.hi.y + 1.82f, b.lo.z + 0.2f})); }
+    }
+    const float vents[][3] = {{-20, 3, -18}, {-16.5f, 3, -12}, {-27, 1, 5}, {-20, 1, 18}, {20, 2, -15}, {27, 2, -11}, {17, 4, 2}, {27, 4, 16}, {-6, 0, 18.5f}, {6, 0, 13.5f}, {-2, 1, -18.5f}};
+    for (auto& v : vents) { m.add(of(tube(0.14f, 0.14f, 0.9f, 10, true, plain(hex(0x8A8E96))), IRON), move({v[0], v[1] + 0.45f, v[2]})); m.add(of(lathe({{0, 0.22f}, {0.26f, 0.06f}, {0.26f, 0}}, 10, true, plain(hex(0x6A6E76))), IRON), move({v[0], v[1] + 0.92f, v[2]})); }
+    const float skylights[][4] = {{-24, 3, -10, 0}, {21, 2, -16, 1}, {22, 4, 9, 0}, {-23, 1, 14, 1}, {-1, 0, 15.5f, 0}};
+    for (auto& k : skylights) { const V3 at{k[0], k[1] + 0.03f, k[2]}; const V3 h = k[3] > 0 ? V3{1.4f, 0.02f, 0.9f} : V3{0.9f, 0.02f, 1.4f}; slab(m, at, h + V3{0.12f, 0.03f, 0.12f}, INK, IRON); slab(m, at + V3{0, 0.03f, 0}, h, hex(0xFFC27A) * 0.5f, GLOW); }
+    for (int line = 0; line < 2; line++) for (int i = 0; i <= 24; i++) { // two strings of bulbs across the plaza, sagging a little
+        const float f = i / 24.f, x = -7.5f + f * 15, z = line ? 6.2f - f * 12.4f : -6.2f + f * 12.4f, y = 8.6f - sinf(f * PI) * 0.9f;
+        m.add(of(ball(0.06f, 1, 6, 8, true, i % 3 == 0 ? V3{1, 0.45f, 0.6f} : i % 3 == 1 ? V3{1, 0.8f, 0.35f} : V3{0.35f, 0.9f, 1}), GLOW), move({x, y, z}));
+    }
 }
 inline Mesh make_station() {
     using namespace paint;
@@ -226,7 +242,16 @@ inline Mesh make_station() {
         for (int k = 0; k < 12; k++) slab(m, f * rotZ(TAU * k / 12) * move({0, 0.45f, 0.07f}), {0.02f, 0.06f, 0.01f}, INK, ENAMEL);
         slab(m, f * rotZ(0.9f) * move({0, 0.14f, 0.075f}), {0.03f, 0.18f, 0.01f}, INK, ENAMEL); slab(m, f * rotZ(-0.6f) * move({0, 0.2f, 0.08f}), {0.02f, 0.24f, 0.01f}, RED, ENAMEL);
     }
-    // hanging banners in each corner's colour
+    // posters on the walls and departure boards under the gallery
+    const V3 poster[5] = {hex(0xD94A3A), hex(0x2F5DA8), hex(0xE0B020), hex(0x3E8A5A), hex(0x8A4AA8)};
+    int pn = 0;
+    for (float x = -26; x <= 26; x += 6.5f) { if (fabsf(x) < 3) continue; const V3 c = poster[pn++ % 5]; slab(m, {x, 2.2f, 21.97f}, {0.75f, 1.0f, 0.02f}, CREAM, ENAMEL); slab(m, {x, 2.25f, 21.94f}, {0.65f, 0.88f, 0.02f}, c, ENAMEL); slab(m, {x, 2.65f, 21.92f}, {0.5f, 0.12f, 0.01f}, CREAM, ENAMEL); }
+    for (float z : {-10.f, -2.f, 6.f}) for (float s : {-1.f, 1.f}) { const V3 c = poster[pn++ % 5]; slab(m, {s * 29.97f, 3.8f, z}, {0.02f, 1.0f, 0.75f}, CREAM, ENAMEL); slab(m, {s * 29.94f, 3.85f, z}, {0.02f, 0.88f, 0.65f}, c, ENAMEL); }
+    for (float x : {-10.f, 10.f}) {
+        slab(m, {x, 7.0f, -16.55f}, {1.6f, 0.55f, 0.08f}, hex(0x101114), IRON);
+        for (int r = 0; r < 4; r++) slab(m, {x - 0.25f, 7.32f - r * 0.2f, -16.46f}, {1.15f, 0.05f, 0.01f}, hex(0xFFB030) * (r ? 0.55f : 0.9f), GLOW);
+        for (float s : {-1.f, 1.f}) slab(m, {x + s * 1.3f, 8.6f, -16.55f}, {0.02f, 1.05f, 0.02f}, INK, IRON);
+    }
     // light strips
     for (float s : {-1.f, 1.f}) { slab(m, {0, 2.36f, s * 6.02f}, {9, 0.03f, 0.03f}, VOLT, GLOW); slab(m, {s * 9.02f, 2.36f, 0}, {0.03f, 0.03f, 6}, VOLT, GLOW); }
     slab(m, {0, 3.75f, -16.46f}, {20, 0.04f, 0.03f}, HOT, GLOW);

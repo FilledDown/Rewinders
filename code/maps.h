@@ -114,6 +114,13 @@ inline void build_terminus() {
     for (auto [x, z] : {std::pair{-5.f, -10.f}, {5.f, -9.5f}, {-14.6f, -5.f}, {14.6f, 5.2f}, {-14.6f, 5.2f}, {14.6f, -5.f}}) add(x - 0.4f, 0, z - 0.4f, x + 0.4f, 3.6f, z + 0.4f, RED, ENAMEL);
     for (auto [x, z] : {std::pair{-13.f, -7.6f}, {13.5f, -11.f}, {-4.f, 8.4f}, {0.f, -12.5f}}) add(x - 0.75f, 0, z - 0.75f, x + 0.75f, 1.2f, z + 0.75f, OAK, WOOD);
     add(-1, 0, 8.3f, 2, 1, 8.8f, CREAM, ENAMEL);
+    // waiting room stuff: benches, a newsstand, trolleys, ticket gates. keeps the x = -12 lane clear, the self test runs there
+    for (auto [x0, z0, x1, z1] : {std::tuple{-8.5f, -12.6f, -6.2f, -12.f}, {5.8f, -8.7f, 8.2f, -8.1f}}) add(x0, 0, z0, x1, 0.5f, z1, OAK, WOOD);
+    add(11, 0, -3.2f, 13, 2.3f, -1, GREEN, ENAMEL); add(10.7f, 2.3f, -3.5f, 13.3f, 2.45f, -0.7f, CREAM, ENAMEL);
+    for (auto [x, z] : {std::pair{4.3f, -12.8f}, {-2.8f, 9.6f}}) add(x - 0.8f, 0, z - 0.4f, x + 0.8f, 1, z + 0.4f, DARK, IRON);
+    for (float x : {-8.5f, -7.f, -5.5f, 9.5f, 11.f, 12.5f, 14.f}) add(x - 0.4f, 0, 9.6f, x + 0.4f, 1.1f, 9.9f, CREAM, ENAMEL);
+    add(-8.6f, 4, -20.2f, -7.4f, 5.2f, -19, OAK, WOOD); add(7.4f, 4, -21.2f, 8.6f, 5.2f, -20, OAK, WOOD);
+    for (auto [x0, y, z0] : {std::tuple{-9.5f, 0.9f, 20.8f}, {21.5f, 0.9f, 20.8f}, {16.f, 0.9f, 11.2f}}) add(x0, y, z0, x0 + 2.4f, y + 0.5f, z0 + 0.6f, OAK, WOOD);
     arena.stage = {0.6f, 0.9f, 12.4f};
     const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
     for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
@@ -157,6 +164,24 @@ inline void build_skyline() {
     for (auto [x0, z0, x1, z1, y] : {std::tuple{-8.f, 6.7f, -2.f, 7.f, 5.f}, {2.f, 6.7f, 8.f, 7.f, 5.f}, {-8.f, -7.f, -1.f, -6.7f, 5.f}, {1.f, -7.f, 6.f, -6.7f, 5.f}, {14.f, 1.f, 14.3f, 9.f, 4.f}, {-14.3f, -14.f, -14.f, -7.f, 3.f}}) add(x0, y, z0, x1, y + 0.8f, z1, CREAM, ENAMEL);
     for (auto [x, z, y] : {std::tuple{-23.f, 9.5f, 1.f}, {21.f, -9.f, 2.f}, {14.6f, -15.f, 2.f}, {22.f, 17.f, 4.f}, {17.f, 11.f, 4.f}, {-22.f, -7.6f, 3.f}, {-27.f, -11.f, 3.f}, {4.f, 15.5f, 0.f}, {-8.f, 14.f, 0.f}, {3.f, -15.f, 1.f}})
         add(x - 1.1f, y, z - 0.8f, x + 1.1f, y + 1.1f, z + 0.8f, DARK, IRON);
+    // low parapets along the roof edges: cover, and fewer people falling. gaps every few metres and at every plank crossing
+    {
+        const float roofs[6][5] = {{-29, -20, -14, -5, 3}, {-29, 0, -17, 20, 1}, {12, -20, 29, -6, 2}, {14, -1, 29, 20, 4}, {-11, 12, 9, 20, 0}, {-9, -20, 7, -12, 1}};
+        const float crossings[18][2] = {{-14, -16}, {-9, -16}, {7, -16}, {12, -16}, {-14, -5.8f}, {-8, -5.8f}, {12, -6.2f}, {8, -6.2f}, {-23, -5}, {-23, 0}, {24, -6}, {24, -1}, {-17, 16}, {-11, 16}, {9, 16}, {14, 16}, {0, 12}, {0, 7}};
+        for (auto& r : roofs) for (int side = 0; side < 4; side++) {
+            const bool along_x = side < 2; const float from = along_x ? r[0] : r[1], to = along_x ? r[2] : r[3];
+            for (float a = from + 1; a + 3 <= to - 0.5f; a += 5.5f) {
+                const float b = a + 3, mid = (a + b) / 2;
+                const float ex = along_x ? mid : (side == 2 ? r[0] : r[2]), ez = along_x ? (side == 0 ? r[1] : r[3]) : mid;
+                bool near_crossing = false;
+                for (auto& c : crossings) near_crossing |= fabsf(c[0] - ex) < (along_x ? 3.2f : 1.5f) && fabsf(c[1] - ez) < (along_x ? 1.5f : 3.2f);
+                if (near_crossing) continue;
+                const float y = r[4];
+                if (along_x) { const float z = side == 0 ? r[1] : r[3] - 0.3f; add(a, y, z, b, y + 0.55f, z + 0.3f, tar, STONE); }
+                else { const float x = side == 2 ? r[0] : r[2] - 0.3f; add(x, y, a, x + 0.3f, y + 0.55f, b, tar, STONE); }
+            }
+        }
+    }
     arena.stage = {-5, 5, 0.6f};
     arena.pads = {{6.5f, 0, 14}, {-27, 1, 2}, {-7, 1, -14}, {14, 2, -18.5f}};
     arena.zips = {{{27, 8.6f, 18}, {-20, 5.4f, 18.6f}}, {{0, 11.2f, 0}, {-26, 6.2f, -7}}, {{0, 11.2f, 0.5f}, {27, 7.0f, -9}}};
