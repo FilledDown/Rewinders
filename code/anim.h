@@ -432,6 +432,11 @@ static void set_camera(float dt) {
         const float way = arena.drop ? -1.f : 1.f; // on the rooftops the sun is behind you, so look the other way
         c = stage.at + V3{stage.side * way, 1.35f + 0.02f * sinf(g.time * 0.5f), stage.dist * way};
         yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = g.state == OVER && !g.over_page ? -0.02f : -0.10f; want = 0.62f; // the podium sits lower, under the title
+        static float lx = 0, ly = 0; // in the menus the camera leans after the mouse a little, slow and heavy, so the station feels like a place
+        const bool follow = g.state == MENU && W > 0 && H > 0;
+        lx = lerpf(lx, follow ? clampf(mx / W - 0.5f, -0.5f, 0.5f) : 0.f, ease(2.2f, dt)); ly = lerpf(ly, follow ? clampf(my / H - 0.5f, -0.5f, 0.5f) : 0.f, ease(2.2f, dt));
+        c.x += way * lx * 0.5f; c.y -= ly * 0.25f;
+        yaw += lx * 0.07f; pitch += ly * 0.04f; // and turns back toward the fighter, so it's a parallax, not a pan
     }
     g.fov = playing() ? lerpf(g.fov, want, ease(9, dt)) : want;
     g.tany = tanf(g.fov / 2); g.tanx = g.tany * W / H;

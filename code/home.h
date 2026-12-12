@@ -191,47 +191,6 @@ static void draw_sign_in(float t) {
     reveal(from, t, 0, 0);
 }
 // --- home --------------------------------------------------------------------------------------
-// The ad on the right of Home: slides between the limited-time mode, the Discord and what's new.
-// Later this is where events go. For now the LTM is 1v1: whoever else is looking, or a bot if nobody is.
-static void home_ad(float t) {
-    static int slide = 0; static float since = 0;
-    const float w = 300, h = 250, x = VW - 48 - w, y = 250;
-    const bool over = hover(x, y, w, h), looking = ltm_on && searching >= 0;
-    since += ui_dt;
-    if (!over && !looking && since > 6) { slide = (slide + 1) % 3; since = 0; } // waits while you're reading it
-    size_t from = ui.size();
-    static const Col EDGE[3] = {{1, 0.35f, 0.3f}, {0.45f, 0.5f, 1}, {0.5f, 0.7f, 1}};
-    card_back(x, y, w, h, warmth("ad", over) * 0.5f, EDGE[slide]);
-    const float f = smooth(0, 0.3f, since), dx = (1 - f) * 24; // each slide eases in from the right
-    const size_t body = ui.size();
-    if (slide == 0) {
-        sticker(x + 16, y - 10, "LIMITED TIME", EDGE[0], -0.05f);
-        ui_image(x + 6, y + 30, 120, 120, PIC_FACE + save.style); ui_image(x + w - 126, y + 30, 120, 120, PIC_FACE + (save.style + 3 + today()) % FIGHTER_COUNT);
-        ink(BIG, x + w / 2, y + 66, 34, "VS", WHITE, 1);
-        ink(BIG, x + 18, y + 150, 34, "1V1", WHITE); ink(SMALL, x + 18, y + 188, 13, "You and one other person. Nobody on? A bot.", SOFT);
-        if (looking) {
-            ui_slice(x + 30, y + 225, 8, 11, g.time * 5, g.time * 5 + 4, ACCENT);
-            ink(SMALL, x + 48, y + 214, 15, "Looking" + std::string(1 + int(searching * 2) % 3, '.'), WHITE);
-            if (button("adstop", x + w - 106, y + 208, 90, 32, "Cancel", 15, false)) { searching = -1; guest.close(); finder.close(); ltm_on = false; }
-        } else if (big_button("adplay", x + 18, y + 206, w - 36, 36, "PLAY 1V1", 20, EDGE[0])) { ltm_on = true; find_match(); audio::play(audio::OPEN, 0.6f); }
-    } else if (slide == 1) {
-        ink(SMALL, x + 18, y + 20, 13, "COMMUNITY", EDGE[1]); ink(BIG, x + 18, y + 40, 34, "JOIN THE DISCORD", WHITE);
-        para(x + 18, y + 90, 15, w - 36, "Find people to play with, post your best rewind kills, tell us what's broken.", SOFT);
-        if (big_button("addisc", x + 18, y + 206, w - 36, 36, "JOIN", 20, EDGE[1], *DISCORD)) open_url(DISCORD);
-    } else {
-        ink(SMALL, x + 18, y + 20, 13, "HOW IT WORKS", EDGE[2]); ink(BIG, x + 18, y + 40, 34, "TIME IS THE SCORE", WHITE);
-        para(x + 18, y + 90, 15, w - 36, "Every hit steals seconds. A kill takes their whole clock. And a podium at the end.", SOFT);
-        if (big_button("adnews", x + 18, y + 206, w - 36, 36, "WHAT'S NEW", 20, EDGE[2])) g.tab = 1;
-    }
-    for (size_t v = body; v < ui.size(); v++) { ui[v].x += dx; ui[v].a *= f; }
-    for (int k = 0; k < 3; k++) { // dots: which slide, and click to jump
-        const float px = x + w / 2 - 24 + k * 24, py = y + h + 14;
-        const bool on = hover(px - 8, py - 8, 16, 16);
-        disc(px, py, k == slide ? 5.f : 3.5f, k == slide ? EDGE[k] : Col{1, 1, 1, on ? 0.6f : 0.3f});
-        if (clicked(on) && !looking) { slide = k; since = 0; }
-    }
-    reveal(from, t - 0.35f, 2, 26);
-}
 static void page_home(float t) {
     daily_check();
     logo(48, 116, 9.5f, t);
@@ -246,33 +205,65 @@ static void page_home(float t) {
     if (big_button("friends", 48, 448, 380, 56, "WITH FRIENDS", 24, {0.55f, 0.57f, 0.62f})) open_setup(SETUP_FRIENDS);
     if (button("quit", 48, VH - 70, 160, 40, "Quit game", 16, false)) running = false;
     reveal(from, t - 0.2f, 1);
-    home_ad(t);
-    // Today: the featured mode, the daily job, and what's new. Click any to go there.
-    const float y = VH - 168, w = 254, gap = 14;
-    float x = VW - 48 - (w * 3 + gap * 2);
-    for (int k = 0; k < 3; k++, x += w + gap) {
-        from = ui.size();
-        const bool over = hover(x, y, w, 120);
-        if (over && warm["today" + std::to_string(k)] < 0.05f) audio::play(audio::HOVER, 0.3f);
-        const float a = warmth("today" + std::to_string(k), over), yy = y - 6 * a;
-        card_back(x, yy, w, 120, a, k == 0 ? Col{1, 0.78f, 0.24f} : k == 1 ? ACCENT : Col{0.5f, 0.7f, 1});
-        if (k == 0) { // featured mode
-            ui_image(x + w - 112, yy + 6, 108, 108, PIC_MODE + featured_mode());
-            ink(SMALL, x + 14, yy + 14, 13, "TODAY'S MODE", {1, 0.78f, 0.24f}); ink(BIG, x + 14, yy + 34, 24, up(MODES[featured_mode()].name), WHITE); ink(SMALL, x + 14, yy + 88, 14, "+50% coins all day", SOFT);
-            if (clicked(over)) { save.mode = featured_mode(); write_save(); open_setup(SETUP_FIND); }
-        } else if (k == 1) { // the daily job
-            const Daily& d = daily(); const int got = daily_got(); const bool ready = got >= d.need && !save.day_done;
-            ink(SMALL, x + 14, yy + 14, 13, save.day_done ? "DAILY JOB: DONE" : "DAILY JOB", ACCENT); para(x + 14, yy + 34, 17, w - 28, d.what, WHITE);
-            meter(x + 14, yy + 92, w - 100, float(got) / d.need); ink(SMALL, x + w - 14, yy + 84, 15, std::to_string(got) + "/" + std::to_string(d.need), SOFT, 2);
-            coin(x + w - 66, yy + 22, 7); ink(SMALL, x + w - 14, yy + 13, 15, "+" + std::to_string(DAILY_COINS), WHITE, 2);
-            if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
-            if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
-        } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.4", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "1V1 IS HERE", WHITE); para(x + 14, yy + 68, 14, w - 28, "A limited-time mode. Play it from the right.", SOFT);
-            if (clicked(over)) g.tab = 1;
-        }
-        reveal(from, t - 0.3f, k, 26);
+    // Bottom right: one card that slides through the limited-time mode, today's mode, the daily job, what's new and the Discord.
+    // Later the first slide is where events go. Clicking a slide does its thing; the dots jump between them.
+    enum { AD_LTM, AD_TODAY, AD_JOB, AD_NEWS, AD_DISCORD, ADS };
+    static int slide = 0; static float since = 0;
+    const float w = 430, h = 150, x = VW - 48 - w, y = VH - 48 - h;
+    const bool over = hover(x, y, w, h), looking = ltm_on && searching >= 0;
+    const Daily& d = daily(); const int got = daily_got(); const bool claim = got >= d.need && !save.day_done;
+    since += ui_dt;
+    if (!over && !looking && since > 6) { slide = (slide + 1) % ADS; since = 0; } // holds still while you're reading it
+    static const Col EDGE[ADS] = {{1, 0.35f, 0.3f}, {1, 0.78f, 0.24f}, ACCENT, {0.5f, 0.7f, 1}, {0.45f, 0.5f, 1}};
+    from = ui.size();
+    card_back(x, y - 4 * warmth("ad", over), w, h, warmth("ad", over), EDGE[slide]);
+    const size_t body = ui.size();
+    const float f = smooth(0, 0.3f, since), tx = x + 18, ty = y + 16;
+    switch (slide) {
+    case AD_LTM:
+        sticker(x + 14, y - 12, "LIMITED TIME", EDGE[slide], -0.05f);
+        ui_image(x + w - 222, y + 10, 104, 104, PIC_FACE + save.style); ui_image(x + w - 112, y + 10, 104, 104, PIC_FACE + (save.style + 3 + today()) % FIGHTER_COUNT);
+        ink(BIG, x + w - 115, y + 48, 24, "VS", WHITE, 1);
+        ink(BIG, tx, ty + 6, 40, "1V1", WHITE); para(tx, ty + 54, 13, 175, "You vs one person. Nobody on? You get a bot.", SOFT);
+        if (looking) {
+            ui_slice(tx + 10, y + h - 26, 8, 11, g.time * 5, g.time * 5 + 4, ACCENT);
+            ink(SMALL, tx + 28, y + h - 37, 15, "Looking" + std::string(1 + int(searching * 2) % 3, '.'), WHITE);
+            if (button("adstop", tx + 120, y + h - 44, 84, 30, "Cancel", 14, false)) { searching = -1; guest.close(); finder.close(); ltm_on = false; }
+        } else if (big_button("adplay", tx, y + h - 46, 180, 34, "PLAY 1V1", 19, EDGE[slide])) { ltm_on = true; find_match(); audio::play(audio::OPEN, 0.6f); }
+        break;
+    case AD_TODAY:
+        ui_image(x + w - 140, y + 4, 136, 136, PIC_MODE + featured_mode());
+        ink(SMALL, tx, ty, 13, "TODAY'S MODE", EDGE[slide]); ink(BIG, tx, ty + 20, 30, up(MODES[featured_mode()].name), WHITE);
+        para(tx, ty + 62, 14, w - 180, "+50% coins all day. Click to play it.", SOFT);
+        if (clicked(over)) { save.mode = featured_mode(); write_save(); open_setup(SETUP_FIND); }
+        break;
+    case AD_JOB:
+        ink(SMALL, tx, ty, 13, save.day_done ? "DAILY JOB: DONE" : "DAILY JOB", EDGE[slide]); para(tx, ty + 22, 19, w - 130, d.what, WHITE);
+        coin(x + w - 70, ty + 8, 7); ink(SMALL, x + w - 18, ty, 15, "+" + std::to_string(DAILY_COINS), WHITE, 2);
+        meter(tx, y + h - 26, w - 110, float(got) / d.need); ink(SMALL, x + w - 18, y + h - 36, 15, std::to_string(got) + "/" + std::to_string(d.need), SOFT, 2);
+        if (claim) sticker(x + w - 110, y - 12, "CLAIM IT", ACCENT, -0.06f);
+        if (clicked(over)) { if (claim) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
+        break;
+    case AD_NEWS:
+        ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.4", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "1V1 IS HERE", WHITE);
+        para(tx, ty + 62, 14, w - 36, "Plus: every hit steals time, a podium after each match, keys you can change. Click for the full notes.", SOFT);
+        if (clicked(over)) g.tab = 1;
+        break;
+    case AD_DISCORD:
+        ink(SMALL, tx, ty, 13, "COMMUNITY", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "JOIN THE DISCORD", WHITE);
+        para(tx, ty + 62, 14, w - 36, "Find people to play with, post your best rewind kills, tell us what's broken.", SOFT);
+        if (clicked(over)) open_url(DISCORD);
+        break;
     }
+    for (size_t v = body; v < ui.size(); v++) { ui[v].x += (1 - f) * 24; ui[v].a *= f; } // each slide eases in from the right
+    for (int k = 0; k < ADS; k++) { // the dots
+        const float px = x + w / 2 - (ADS - 1) * 11 + k * 22, py = y + h + 16;
+        const bool on = hover(px - 9, py - 9, 18, 18);
+        disc(px, py, k == slide ? 5.f : 3.5f, k == slide ? EDGE[k] : Col{1, 1, 1, on ? 0.6f : 0.3f});
+        if (clicked(on) && !looking) { slide = k; since = 0; }
+    }
+    if (claim && slide != AD_JOB) disc(x + w / 2 - (ADS - 1) * 11 + AD_JOB * 22 + 7, y + h + 10, 3, ACCENT); // a little nudge on the job's dot
+    reveal(from, t - 0.3f, 2, 26);
 }
 
 // --- your profile: who you are, your numbers, and who can see what ---------------------------------
