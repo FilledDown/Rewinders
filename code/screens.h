@@ -7,6 +7,7 @@ static Col blend(Col a, Col b, float t) { return {lerpf(a.r, b.r, t), lerpf(a.g,
 
 // --- shapes and controls -------------------------------------------------------------
 static float ui_dt;
+static float radio_from = 0, radio_to = 0; // the gap in the top bar between the tabs and your name, worked out as they're drawn
 static std::map<std::string, float> warm; // how far each control's hover animation has got
 static std::string dragging;
 static bool hover(float x, float y, float w, float h) {
@@ -686,6 +687,7 @@ static void draw_menus() {
             if (clicked(over)) pick_ = i;
             x += w + 22;
         }
+        radio_from = x + 8;
         line_x = lerpf(line_x, want_x, ease(16, ui_dt)); line_w = lerpf(line_w, want_w, ease(16, ui_dt)); // the underline glides between tabs
         if (menu || g.tab) ui_rect(line_x, 62, line_w, 3, ACCENT);
         int lv = level();
@@ -695,6 +697,7 @@ static void draw_menus() {
             ink(SMALL, VW - 48, 28, 21, cash, WHITE, 2); coin(cx_ + 8, 41, 10);
             const float pw = std::max(text_w(SMALL, 16, save.name), text_w(SMALL, 12, sub)) + 50, px_ = cx_ - 22 - pw;
             const bool over = hover(px_, 16, pw, 52); const float a = warmth("profile", over);
+            radio_to = px_ - 12;
             ui_rect(px_, 16, pw, 52, {1, 1, 1, 0.04f + 0.08f * a}); if (g.page == "Profile") ui_rect(px_, 66, pw, 2, ACCENT);
             ui_avatar(px_ + 8, 24, 28, avatar::MINE);
             ink(SMALL, px_ + 40, 22, 16, save.name, blend(SOFT, WHITE, 0.6f + 0.4f * a)); ink(SMALL, px_ + 40, 44, 12, sub, save.rolls ? ACCENT : SOFT);
@@ -770,6 +773,44 @@ static void draw_keys(float x, float y) { // x is the right edge
 }
 #include "hud.h"
 
+// --- the radio: what's playing. In a match it slides up bottom left when a song starts; in the menus it lives in the top bar.
+// With your own music, N or a click skips to the next song.
+static void draw_radio() {
+    static const char* TRACK[audio::LOOPS][2] = {{"", ""}, {"Electric City (part two)", "Tsorthan Grove"}, {"Final Hour", "isaiah658"}, {"", ""}, {"", ""}, {"8-bit Bossa", "Joth"}, {"Electric City (part one)", "Tsorthan Grove"}};
+    const bool yours = audio::use_mine && !audio::mine.empty();
+    std::string title, by; int key;
+    if (yours) { const int k = audio::song_now; key = 1000 + audio::song_serial; title = k >= 0 && k < (int)audio::mine_names.size() ? audio::mine_names[k] : "..."; by = "Your music  -  " + std::to_string(std::max(0, k) + 1) + " of " + std::to_string(audio::mine.size()); }
+    else { int best = -1; float most = 0.02f; for (int k : {audio::MENU_, audio::MUSIC, audio::RUSH, audio::SHOP}) if (audio::loop_goal[k] > most) { most = audio::loop_goal[k]; best = k; } if (best < 0) return; key = best; title = TRACK[best][0]; by = TRACK[best][1]; }
+    static int shown = -1; static float since = 99;
+    if (key != shown) { shown = key; since = 0; }
+    since += ui_dt;
+    if (yours && (hit['N'] && typing.empty())) { audio::skip_song = true; audio::play(audio::CLICK, 0.5f); }
+    auto record = [&](float x, float y, float r) { // a spinning record
+        disc(x, y, r, {0.05f, 0.05f, 0.06f}); for (float k : {0.85f, 0.7f, 0.55f}) ui_slice(x, y, r * k - 0.6f, r * k, 0, TAU, {1, 1, 1, 0.08f});
+        disc(x, y, r * 0.32f, ACCENT); const float a = g.time * 4; ui_line(x, y, x + sinf(a) * r * 0.3f, y - cosf(a) * r * 0.3f, 2, LINE);
+    };
+    if (g.state == MENU) { // a little radio in the top bar, always there
+        if (radio_to - radio_from < 120) return; // no room in a narrow window
+        const float x = std::max(radio_from, radio_to - 196), y = 26;
+        const bool over = hover(x - 6, 16, 190, 52);
+        record(x + 14, y + 16, 14);
+        ink(SMALL, x + 36, y + 2, 11, yours ? (over ? "CLICK FOR NEXT" : "YOUR RADIO") : "NOW PLAYING", over && yours ? ACCENT : SOFT);
+        std::string t = title; while (t.size() > 3 && text_w(SMALL, 14, t) > 140) t = t.substr(0, t.size() - 4) + "...";
+        ink(SMALL, x + 36, y + 18, 14, t, WHITE);
+        if (yours && clicked(over)) audio::skip_song = true;
+        return;
+    }
+    if (g.state != PLAY) return;
+    const float in = smooth(0, 0.4f, since) * (1 - smooth(5.5f, 6.5f, since)); // up for six seconds
+    if (in < 0.01f) return;
+    size_t from = ui.size();
+    const float w = std::max(280.f, std::max(text_w(SMALL, 17, title), text_w(SMALL, 13, by) + 70) + 130), x = 30, y = VH - 104 + (1 - in) * 40;
+    ui_rect(x, y, w, 70, {0.03f, 0.03f, 0.035f, 0.82f}); ui_rect(x, y, 3, 70, ACCENT);
+    record(x + 38, y + 35, 25);
+    ink(SMALL, x + 74, y + 10, 12, "NOW PLAYING", ACCENT); ink(SMALL, x + 74, y + 26, 17, title, WHITE); ink(SMALL, x + 74, y + 48, 13, by + (yours && audio::mine.size() > 1 ? "   N: next" : ""), SOFT);
+    for (int k = 0; k < 5; k++) { const float h = 4 + 10 * fabsf(sinf(g.time * (5 + k * 1.3f) + k)); ui_rect(x + w - 40 + k * 6, y + 44 - h, 4, h, fade(ACCENT, 0.7f)); } // a little level meter
+    ui_xform(from, x, y + 35, 1, 0, in);
+}
 static void flush_ui();
 static void draw_ui(float dt) {
     VW = VH * W / H;
@@ -777,6 +818,7 @@ static void draw_ui(float dt) {
     ui_dt = dt;
     if (g.state == PLAY) draw_hud();
     draw_menus();
+    if (!account.empty()) draw_radio();
     flush_ui();
 }
 static void flush_ui() {

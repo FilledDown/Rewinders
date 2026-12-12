@@ -108,6 +108,14 @@ static int self_test() {
         check(up_ && yes && !no && ntohs(same_.host.sin_port) == net::PORT, "the matchmaker only sends you to your own league");
         h.close(); lobby.sock.close(); same_.close(); other.close();
     }
+    { // a mode with no clock has no rewinding and no time to steal
+        World w; w.begin(5, 0.5f, 3); w.countdown = 0; for (int k = 1; k < PLAYERS; k++) { w.pl[k].alive = false; w.pl[k].out = true; }
+        Input in[PLAYERS]; place(w, 0, {-12, 0.01f, 8}); w.pl[0].alive = true; w.time = 1;
+        for (int i = 0; i < 90; i++) { in[0].z = 1; w.step(in); }
+        const float before = w.pl[0].clock; in[0] = {}; in[0].rewind = true; for (int i = 0; i < 30; i++) w.step(in);
+        bool rewound = false; for (auto& e : w.events) rewound |= e.type == E_REWIND;
+        check(!w.rule().clock && !rewound && w.pl[0].rewinding < 0 && w.pl[0].clock == before, "Free for All has no rewind and no time to gain");
+    }
     { // hand to hand
         World w = quiet(9);
         Input in[PLAYERS];

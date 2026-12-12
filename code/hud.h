@@ -176,15 +176,15 @@ static void draw_hud() {
         disc(cx, cy, 3.6f, {0, 0, 0, 0.5f}); disc(cx, cy, 2.2f, can ? ACCENT : WHITE);
         if (p.act == CHARGING && p.charge > 0.12f) ui_slice(cx, cy, 17, 19.5f, 0, TAU * p.charge, p.charge >= 1 ? ACCENT : WHITE);
         if (p.guard >= 0) ui_slice(cx, cy, 17, 19.5f, -0.8f, 0.8f, p.guard < PARRY ? ACCENT : WHITE);
-        if (p.stun > 0) soft(SMALL, cx, cy + 40, 15, "Stunned: Q to rewind out", WHITE, 1); // below the bar, clear of the messages above
+        if (p.stun > 0) soft(SMALL, cx, cy + 74, 15, w.rule().clock ? "Stunned: Q to rewind out" : "Stunned", WHITE, 1); // below the bar, clear of the messages above
         if (g.hitmark > 0) for (int k = 0; k < 4; k++) { float a = PI / 4 + k * PI / 2, r = 9 + 5 * g.hitmark; ui_line(cx + cosf(a) * r, cy + sinf(a) * r, cx + cosf(a) * (r + 9), cy + sinf(a) * (r + 9), 2.5f, fade(WHITE, g.hitmark)); }
     }
-    if (p.clock < WARN) { // points at the nearest enemy
+    if (w.rule().clock && p.clock < WARN) { // points at the nearest enemy
         int best = -1; float bd = 1e9f;
         for (int i = 0; i < PLAYERS; i++) if (w.foe(ME, i) && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
-    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, shown_name(g.look) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
+    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 58, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 58, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 38, 13, shown_name(g.look) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); } // below the attack bar, never on it
     { // the attack bar, like Minecraft's: it fills after each swing; once it passes the mark the next hit is clean
         const float r = p.ready, a = linger("cool", r < 1, 0.2f);
         if (a > 0.02f && p.alive) {
@@ -207,7 +207,7 @@ static void draw_hud() {
         soft(SMALL, cx - 124, y + 36, 24, std::to_string(int(ceilf(p.hp))), fade(c, hp), 2);
         ui_rect(cx - 204, y + 72, 80, 3, {0, 0, 0, 0.35f * hp}); ui_rect(cx - 124 - 80 * clampf(p.hp / p.most_hp(), 0, 1), y + 72, 80 * clampf(p.hp / p.most_hp(), 0, 1), 3, fade(c, hp));
     }
-    const struct { const char* name; float f; } waits[4] = {{p.gift().power ? "F" : "", p.gift().power ? std::max(0.f, p.power_cd / p.gift().wait) : 0.f}, {"Dash", p.k.dash_cd / (DASH_WAIT * p.gift().dash)}, {"Rewind", p.rewind_cd / REWIND_WAIT}, {"Kick", p.kick_cd / KICK_WAIT}};
+    const struct { const char* name; float f; } waits[4] = {{p.gift().power ? "F" : "", p.gift().power ? std::max(0.f, p.power_cd / p.gift().wait) : 0.f}, {"Dash", p.k.dash_cd / (DASH_WAIT * p.gift().dash)}, {w.rule().clock ? "Rewind" : "", w.rule().clock ? p.rewind_cd / REWIND_WAIT : 0.f}, {"Kick", p.kick_cd / KICK_WAIT}};
     float x = cx + 124;
     for (auto& q : waits) {
         float a = linger(std::string("w") + q.name, *q.name == 'F' || q.f > 0, 0.25f); // your power always shows

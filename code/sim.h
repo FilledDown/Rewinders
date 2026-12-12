@@ -192,10 +192,10 @@ struct World : Match {
             k.clock = cap();
             k.k.dash_cd = 0;
             k.hp = std::min(k.most_hp(), k.hp + 50);
-            if (rule().teams) for (int j = from % 2; j < PLAYERS; j += 2) if (j != from && pl[j].alive) pl[j].clock = std::min(cap(), pl[j].clock + 3);
+            if (rule().teams && rule().clock) for (int j = from % 2; j < PLAYERS; j += 2) if (j != from && pl[j].alive) pl[j].clock = std::min(cap(), pl[j].clock + 3);
             if (k.streak == 3 || k.streak == 5 || k.streak == 8) say(E_STREAK, from, -1, k.p, {}, k.streak);
         }
-        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { pl[j].clock = std::min(cap(), pl[j].clock + 4); say(E_ASSIST, j, i); }
+        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { if (rule().clock) pl[j].clock = std::min(cap(), pl[j].clock + 4); say(E_ASSIST, j, i); }
         for (auto& q : pl) q.dealt[i] = 0;
         say(E_KILL, i, from, p.p, p.v, how, rewound ? 1.f : 0.f);
     }
@@ -242,9 +242,9 @@ struct World : Match {
             p.was = c;
             return;
         }
-        if (c.rewind && !p.was.rewind) {
+        if (c.rewind && !p.was.rewind && rule().clock) { // rewinding spends time, so modes without a clock don't have it
             if (p.clock > REWIND_COST + 1 && p.rewind_cd <= 0 && p.past.size() > 30) {
-                if (rule().clock) p.clock -= REWIND_COST;
+                p.clock -= REWIND_COST;
                 p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.stun = p.charge = 0; p.act = IDLE; p.guard = -1; p.k = {};
                 say(E_REWIND, i, -1, p.p, p.past[0].p);
                 echoes.push_back({i, 0, p.tape}); // your past self stays, and does it all again

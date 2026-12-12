@@ -121,8 +121,9 @@ static void animate(float dt) {
             if (fresh) { f.hands.last = f.rig; f.hands.start(o, 0.04f); }
             else if (again) f.hands.start(o, 0.07f);
             f.hands.go(o, dt);
-            float w = f.fists * f.fists * (3 - 2 * f.fists), legs = w * (1 - smooth(0.5f, 3, sp)) * (p.ground ? 1 : 0);
-            for (int b = 0; b < BONES; b++) pose.q[b] = slerp(pose.q[b], o.q[b], b == HIPS ? std::max(legs, w * 0.4f) : is_leg(b) ? legs : w);
+            const bool spinning = k.roll_t < 0.46f || p.act >= RUSHING; // the body is flipping or flying: the fists may move the arms, never the hips or legs
+            float w = f.fists * f.fists * (3 - 2 * f.fists), legs = spinning ? 0.f : w * (1 - smooth(0.5f, 3, sp)) * (p.ground ? 1 : 0);
+            for (int b = 0; b < BONES; b++) pose.q[b] = slerp(pose.q[b], o.q[b], b == HIPS ? (spinning ? 0.f : std::max(legs, w * 0.4f)) : is_leg(b) || (spinning && (b == BELLY || b == CHEST)) ? legs : w);
             pose.loc = mix(pose.loc, o.loc, legs);
         }
         f.rig = pose;

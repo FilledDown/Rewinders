@@ -52,7 +52,7 @@ inline void World::land(int i, int j, int how) {
     if (q.guard >= 0 && front) {
         if (how != KICK && q.guard < PARRY) { // caught it: they reel, you gain time
             p.stun = 0.8f; p.act = IDLE; p.v = d * -7.f; p.hit_t = 9;
-            q.clock = std::min(cap(), q.clock + 1); q.guard_cd = 0;
+            if (rule().clock) q.clock = std::min(cap(), q.clock + 1); q.guard_cd = 0;
             say(E_PARRY, j, i, q.p);
             return;
         }
@@ -67,9 +67,11 @@ inline void World::land(int i, int j, int how) {
     }
     if (behind && how != KICK) { // the key
         dmg *= g.back;
-        float s = std::min(g.steal * p.gift().steal, std::max(0.f, q.clock - 0.2f));
-        q.clock -= s; p.clock = std::min(cap(), p.clock + s);
-        say(E_STEAL, i, j, q.p, {}, 0, s);
+        if (rule().clock) { // and, where there's a clock, their time
+            float s = std::min(g.steal * p.gift().steal, std::max(0.f, q.clock - 0.2f));
+            q.clock -= s; p.clock = std::min(cap(), p.clock + s);
+            say(E_STEAL, i, j, q.p, {}, 0, s);
+        }
     }
     if (punch && clean) say(E_RHYTHM, i, j, q.p); // a clean hit: its own sound and spark
     p.hit_t = 0;

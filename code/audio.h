@@ -232,6 +232,9 @@ inline void make_all() {
 
 // --- your own music: .ogg and .mp3 files from a folder, played in turn in the menus and in matches ---------------
 inline std::vector<std::vector<unsigned char>> mine;
+inline std::vector<std::string> mine_names; // what each of your songs is called, from its file name
+inline std::atomic<int> song_now{-1}, song_serial{0}; // which of yours is playing; goes up by one each time a new song starts
+inline std::atomic<bool> skip_song{false}, shuffle{false};
 inline std::atomic<bool> use_mine{false};
 struct Own { int track = -1; stb_vorbis* v = nullptr; drmp3* m = nullptr; int rate = SR, ch = 2; std::vector<float> fifo; double pos = 0; };
 inline Own own;
@@ -239,7 +242,9 @@ inline void own_close() { if (own.v) stb_vorbis_close(own.v); if (own.m) { drmp3
 inline bool own_open(int k) {
     own_close();
     if (mine.empty()) return false;
-    own.track = k % (int)mine.size();
+    own.track = ((k % (int)mine.size()) + (int)mine.size()) % (int)mine.size();
+    if (shuffle && mine.size() > 2 && k != 0) { static Rng r(GetTickCount()); int pick; do pick = r.below((int)mine.size()); while (pick == song_now); own.track = pick; }
+    song_now = own.track; song_serial++;
     const auto& b = mine[own.track];
     if (b.size() > 4 && !memcmp(b.data(), "OggS", 4)) {
         own.v = stb_vorbis_open_memory(b.data(), (int)b.size(), nullptr, nullptr);
@@ -261,6 +266,7 @@ inline int own_raw(float* out, int frames) { // stereo frames at the file's own 
     return got;
 }
 inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate the file is
+    if (skip_song.exchange(false) && !mine.empty()) own_open(own.track + 1); // the radio's Next button
     if (own.track < 0 && !own_open(0)) { std::fill(dst, dst + N * 2, 0.f); return; }
     const double step = double(own.rate) / SR;
     const size_t need = size_t(own.pos + N * step) + 2;
@@ -280,7 +286,7 @@ inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate
 }
 // Reads the folder. Only .ogg and .mp3, at most 40 songs of 60 MB each, so a strange folder can't fill the memory.
 inline int load_mine(const std::wstring& dir) {
-    std::vector<std::vector<unsigned char>> got;
+    std::vector<std::vector<unsigned char>> got; std::vector<std::string> names_;
     for (const wchar_t* ext : {L"\\*.ogg", L"\\*.mp3"}) {
         WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + ext).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
@@ -289,13 +295,18 @@ inline int load_mine(const std::wstring& dir) {
             HANDLE f = CreateFileW((dir + L"\\" + fd.cFileName).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
             if (f == INVALID_HANDLE_VALUE) continue;
             std::vector<unsigned char> b(fd.nFileSizeLow); DWORD n = 0;
-            if (ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr) && n == b.size() && n > 1024) got.push_back(std::move(b));
+            if (ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr) && n == b.size() && n > 1024) {
+                got.push_back(std::move(b));
+                std::string name; for (const wchar_t* c = fd.cFileName; *c && *c != L'.'; c++) name += *c >= 32 && *c < 127 ? char(*c) : '?'; // the file name, plain letters only
+                for (char& c : name) if (c == '_') c = ' ';
+                names_.push_back(name.substr(0, 40));
+            }
             CloseHandle(f);
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
     std::lock_guard<std::mutex> g(lock);
-    own_close(); own.track = -1; mine = std::move(got);
+    own_close(); own.track = -1; mine = std::move(got); mine_names = std::move(names_); song_now = -1;
     return (int)mine.size();
 }
 inline void mix_loop() {

@@ -248,7 +248,7 @@ static void react(const Event& e) {
         ring(e.p + V3{0, 1.2f, 0}, g.cam - e.p, 0.35f, {2.6f, 2.4f, 2}, 0.12f);
         break;
     case E_ECHO: if (online == GUEST) w.echoes.push_back({e.a, 0, w.pl[e.a].tape}); break;
-    case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "Assist"; g.kill_b = "+6 seconds"; save.xp += 5; } break;
+    case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "Assist"; g.kill_b = w.rule().clock ? "+4 seconds" : ""; save.xp += 5; } break;
     case E_STREAK: if (mine) popup(std::to_string(e.n) + " kills in one life", e.n == 3 ? "ON A RUN" : e.n == 5 ? "RELENTLESS" : "UNSTOPPABLE", "", CALM); break;
     case E_HORN: if (playing()) sound(audio::HORN, e.p, 2.2f); break;
     case E_FINAL: if (playing()) { w.overtime ? popup("It's a tie", "LAST ONE RUNNING WINS", "", CALM, 3) : popup("Last 45 seconds", "FINAL 45", "Ten second clocks", HOT, 3); audio::play(audio::GO, 0.8f); } break;
@@ -406,7 +406,7 @@ static void update(float real) {
         const Player& p = w.pl[i];
         if (!p.alive || w.over) continue;
         g.key[i] += dt * (0.4f + p.clock * 0.55f);
-        if (p.started && playing() && (g.tick_at[i] -= dt) <= 0) {
+        if (p.started && playing() && w.rule().clock && (g.tick_at[i] -= dt) <= 0) { // no clock in this mode: no ticking
             g.tick_at[i] = p.clock > WARN ? 1.f : p.clock > 4 ? 0.5f : 0.25f;
             float rate = fmodf(p.clock, 2) < 1 ? 1.f : 0.86f;
             if (i == ME) audio::play(audio::TICK, p.clock > WARN ? 0.16f : 0.5f, rate);
@@ -643,7 +643,7 @@ static void draw_scene() {
     glDisable(GL_BLEND);
     glActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, bloom[0].tex);
     glActiveTexture(GL_TEXTURE0 + 2); glBindTexture(GL_TEXTURE_2D, rays.tex);
-    float low = me_alive() && me.clock < 4 ? 0.5f + 0.2f * sinf(g.time * 12) : 0;
+    float low = me_alive() && g.w.rule().clock && me.clock < 4 ? 0.5f + 0.2f * sinf(g.time * 12) : 0;
     float hurt = me_alive() ? g.hurt * 0.8f + clampf((35 - me.hp) / 35, 0, 1) * 0.25f : 0;
     full_screen(p_final, testing ? shot.fbo : 0, W, H, hdr.tex, 0.02f + g.sepia * 1.1f, hurt, g.sepia, low);
 }

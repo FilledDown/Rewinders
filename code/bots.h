@@ -54,7 +54,7 @@ inline Input World::think(int i) {
         if (p.ground && rng.f() < 0.006f + 0.01f * b.skill) c.jump = true;
         if (!p.ground && l > 4 && rng.f() < 0.04f * b.skill) c.slide = true; // dashes in
         if (p.gift().power && p.power_cd <= 0 && l < 6 && rng.f() < 0.03f * b.skill) c.power = true;
-        if (p.hp < 45 && p.hurt_t < 0.4f && p.clock > 9 && rng.f() < 0.05f * b.skill) c.rewind = true;
+        if (rule().clock && p.hp < 45 && p.hurt_t < 0.4f && p.clock > 9 && rng.f() < 0.05f * b.skill) c.rewind = true;
     }
     if (follow) { // hunt: walk to the nearest ticking you can hear
         b.prey_t -= TICK;
