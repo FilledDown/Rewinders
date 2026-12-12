@@ -29,6 +29,7 @@ static bool in_shop();
 static void squish(int i, float push);
 static void feel_hit(int victim, int by, bool big, float power, bool by_me);
 static void skins_update(float dt);
+static void dress_avatars();
 
 static struct Game {
     State state = MENU;
@@ -48,6 +49,8 @@ static struct Game {
     struct { std::string small_, big, after; Col c; float t = 0, age = 0; } pop;
     float turn_x = 0, turn_y = 0, lean = 0, lean_v = 0, dip = 0, dip_v = 0, kill_pop = 0;
     std::vector<Bit> bits; std::vector<Chunk> chunks; std::vector<Beam> beams; std::vector<Ghost> ghosts; std::vector<Feed> feed; std::vector<Corpse> corpses;
+    int watch = -1; V3 watch_cam; bool watch_snap = true; // who you're watching while dead or out, and where the camera is
+    int combo_n = 0; float combo_t = 9, combo_pop = 0; // your hits in a row, how long since the last, and the pop when it goes up
     float tick_at[PLAYERS] = {}, key[PLAYERS] = {}, land = 0, slow = 0; // slow: a moment of slow motion after you win a fight
     bool tock = false;
 } g;
@@ -77,6 +80,13 @@ static void spray(V3 p, V3 c, int n, float speed, float size, float life, float 
 static void popup(const std::string& small_, const std::string& big, const std::string& after, Col c, float t = 2.2f) { g.pop = {small_, big, after, c, t, 0}; }
 static const Col CALM{1, 1, 1}, HOT{1, 0.36f, 0.29f};
 #include "effects.h"
+#include "avatar.h"
+#include "friends.h"
+static void dress_avatars() { // a picture for everyone in the match: theirs if it arrived, a block face if not
+    if (!p_ui.id) return;
+    for (int i = 0; i < PLAYERS; i++) if (i != ME) avatar::made_up(i, tint(i), i);
+    if (!avatar::big.empty()) avatar::put(ME, avatar::big.data()); else avatar::made_up(ME, tint(ME), 0);
+}
 
 static bool ranked = false; // a match made by the matchmaker
 static int best_tier() { return STYLES_[save.form].tier; } // one style at a time: it decides your league
@@ -95,6 +105,7 @@ static void fresh_match() {
     for (int i = 0; i < PLAYERS; i++) g.was[i] = g.w.pl[i].p;
     g.yaw = g.w.pl[ME].yaw; g.pitch = 0; g.dial = LIFE; g.acc = 0; g.kill_t = g.pop.t = g.hurt = 0; g.count = 4;
     g.w.events.clear();
+    dress_avatars();
 }
 static void begin() { fresh_match(); g.state = PLAY; g.state_t = 0; capture(true); }
 static void find_step(float real);
@@ -109,6 +120,7 @@ static void host_match() {
     if (!host.open(testing)) { net_note = "Port 27020 is busy. Is another match running?"; return; }
     strcpy_s(host.name, online_name().c_str());
     strncpy_s(host.room, ranked ? "" : (next_room.empty() ? online_name() + "'s room" : next_room).c_str(), _TRUNCATE);
+    memcpy(host.mine, avatar::little, sizeof host.mine); host.have_mine = !avatar::big.empty(); host.host_slot = ME;
     host.key = ranked ? 0 : next_key; host.findable = !ranked && save.findable; next_room.clear(); next_key = 0; // a ranked match never has a password
     if (!save.server.empty()) host.list(save.server.c_str(), ranked ? best_tier() : -1); // ranked matches by league; friends' rooms by name
     online = HOSTING;
@@ -117,7 +129,7 @@ static void host_match() {
 }
 static void join_match(const std::string& ip, uint32_t key = 0) {
     if (!guest.open(ip.c_str(), now(), testing)) { net_note = "That address doesn't look right."; return; }
-    guest.key = key;
+    guest.key = key; memcpy(guest.mine, avatar::little, sizeof guest.mine); guest.have_mine = !avatar::big.empty();
     strcpy_s(guest.look.name, online_name().c_str());
     guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura; guest.look.skin = save.skin;
     online = GUEST;
@@ -145,6 +157,8 @@ static void react(const Event& e) {
         if (by_me || mine) audio::play(id, by_me ? 0.95f : 0.8f, rate * rng.in(0.95f, 1.05f)); else sound(id, at, 1, rate);
         feel_hit(e.a, e.b, big, power, by_me);
         for (int s = 0; s < (big ? 9 : 6); s++) { V3 dir = norm(V3{rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}); g.beams.push_back({at + dir * 0.06f, at + dir * (big ? 0.62f : 0.34f) * rng.in(0.6f, 1), {3, 2.6f, 1.8f}, big ? 0.034f : 0.02f, 0.1f, 0.1f}); } // a star where it landed
+        if (by_me) { audio::play(audio::CONFIRM, 0.85f, (big ? 0.85f : 1.f) + 0.06f * w.pl[ME].rhythm); g.combo_n = g.combo_t < 1.1f ? g.combo_n + 1 : 1; g.combo_t = 0; g.combo_pop = 1; }
+        if (mine) audio::play(audio::TAKEN, 0.8f, big ? 0.85f : 1.f);
         if (by_me) { g.hitmark = 1; g.look = e.a; g.look_t = 2; g.hit_kick = power; g.shake = std::max(g.shake, 0.22f + 0.25f * power); g.lean_v += (e.n == PUNCH && w.pl[ME].combo % 2 == 0 ? -0.5f : 0.5f) * power; }
         if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.014f); g.lean_v += rng.in(-1, 1) * (1 + power); g.dip_v -= 0.8f * power; g.shake = std::max(g.shake, 0.3f + 0.25f * power); audio::play(audio::OUCH, 0.4f); }
         break;
@@ -196,6 +210,7 @@ static void react(const Event& e) {
             if (++save.to_roll >= KILLS_PER_ROLL) { save.to_roll = 0; save.rolls++; popup("", "ROLL EARNED", "Spend it on the Styles page", CALM, 2.5f); }
             save.xp += e.x > 0 ? 20 : 10; save.kills++; save.with[w.pl[ME].glove]++; save.rewinds += e.x > 0; save.stomps += e.n == STOMP; save.smashes += e.n == SMASH; save.hazards += e.n == BY_TRAIN; save.streak = std::max(save.streak, w.pl[ME].streak);
         }
+        if (mine) { g.watch = e.b >= 0 && e.b != ME ? e.b : -1; g.watch_snap = true; } // the death cam: follow whoever did it
         if (mine) { save.deaths++; audio::play(audio::STOPPED, 0.8f); g.shake = 0.6f; popup("", "STOPPED", e.n == BY_CLOCK ? "Your clock ran out" : e.n == BY_TRAIN ? arena.drop ? "You fell" : "Hit by a train" : e.b >= 0 ? std::string(shown_name(e.b)) + " got you" : "", HOT, 1.9f); } else sound(audio::STOPPED, e.p, e.n == BY_CLOCK ? 1.f : 0.5f, 1.2f);
         break;
     }
@@ -267,8 +282,9 @@ static void react(const Event& e) {
         mine ? audio::play(audio::SPRING_, 1, 0.85f) : sound(audio::SPRING_, e.p, 1, 0.85f);
         if (mine) { g.rush = 1; g.shake = std::max(g.shake, 0.4f); }
         break;
-    case E_SPAWN: trails[e.a].n = 0; g.was[e.a] = w.pl[e.a].p; if (mine) { g.yaw = w.pl[ME].yaw; g.pitch = 0; g.step_off = 0; g.pop.t = std::min(g.pop.t, 0.25f); g.look_t = 0; } break;
+    case E_SPAWN: if (e.a == ME) g.watch = -1; trails[e.a].n = 0; g.was[e.a] = w.pl[e.a].p; if (mine) { g.yaw = w.pl[ME].yaw; g.pitch = 0; g.step_off = 0; g.pop.t = std::min(g.pop.t, 0.25f); g.look_t = 0; } break;
     case E_OVER:
+        if (playing() && online != OFFLINE) for (int i = 0; i < PLAYERS; i++) if (i != ME && w.pl[i].person) friends::met(w.pl[i].name); // for Played with recently
         if (playing()) {
             g.state = OVER; g.state_t = 0; capture(false);
             bool won = e.a >= 0 && (e.a == ME || (w.rule().teams && e.a % 2 == ME % 2));
@@ -388,6 +404,7 @@ static void update(float real) {
     float dt = g.state == PAUSE && online == OFFLINE ? 0 : g.slow > 0 ? real * 0.3f : real;
     g.slow = std::max(0.f, g.slow - real);
     auto fade = [&](float& x, float rate) { x = toward(x, 0, dt * rate); };
+    g.combo_t += dt; fade(g.combo_pop, 5);
     fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5); fade(g.rush, 4);
     g.step_off *= 1 - ease(14, dt);
     if (dt > 0) { animate(dt); animate_hands(dt); }
@@ -649,6 +666,7 @@ static void draw_scene() {
 static void become_guest() { // the matchmaker found us a host: knock on its door as ourselves
     strcpy_s(guest.look.name, online_name().c_str());
     guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura; guest.look.skin = save.skin;
+    memcpy(guest.mine, avatar::little, sizeof guest.mine); guest.have_mine = !avatar::big.empty();
     online = GUEST; net_note = "Joining...";
 }
 static void find_step(float real) {
@@ -739,9 +757,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         printf("Rewinders matchmaker. Players type this PC's address into Online, Match server.\nUDP port %d. Close this window to stop.\n", net::LOBBY_PORT);
         for (size_t had = 0;; Sleep(5)) { lobby.step(now()); if (lobby.rows.size() != had) { had = lobby.rows.size(); printf("%zu open matches\n", had); } }
     }
+    steam::start(); // started from Steam: your Steam account is your account
+    account = steam::on ? "steam_" + std::to_string(steam::id % 100000000000ull) : testing ? "tester" : accounts::remembered(); // otherwise: whoever signed in here last, unless they logged out
     load_save();
-    steam::start(); // started from Steam: your Steam name is your account
-    if (steam::on) { save.name = clean_name(steam::name, "Player"); save.signed_in = 1; }
+    if (steam::on) save.name = clean_name(steam::name, "Player");
     build_arena(save.map);
     open_window(save.full != 0);
     if (testing) { W = 1600; H = 900; }
@@ -759,6 +778,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     draw_icons(); // every menu picture, drawn once now so the menus open instantly
     for (double begun = now(); running && (!audio::ready || now() - begun < 1.4); ) loading_frame(0.8f + 0.2f * std::min(1.f, float(now() - begun) / 1.4f) * (audio::ready ? 1.f : 0.9f));
     loading_frame(1);
+    avatar::load_mine(); friends::load();
     to_menu();
     double last = now();
     while (running) {
@@ -772,6 +792,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         float dt = clampf(float(t - last), 0.0002f, 0.05f);
         last = t;
         steam::tick();
+        for (int i = 0; i < PLAYERS; i++) if (net::pic_new[i]) { net::pic_new[i] = false; if (save.pics && !save.streamer) avatar::put_little(i, net::pics[i]); } // pictures from other players
         update(dt);
         set_camera(dt);
         draw_scene();

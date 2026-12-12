@@ -90,6 +90,51 @@ inline void dress_traversal(Mesh& m) {
         for (V3 e : {z.a, z.b}) { float y = floor_under(e.x, e.z, e.y); slab(m, {e.x, (y + e.y) / 2, e.z}, {0.07f, (e.y - y) / 2, 0.07f}, YELLOW, ENAMEL); m.add(of(ball(0.14f, 1, 8, 12, true, RED), ENAMEL), move(e)); }
     }
 }
+// The container yard's details: none of it can be bumped into, so it hugs the walls and the floor.
+inline void dress_depot(Mesh& m) {
+    using namespace paint;
+    const V3 dark = hex(0x1C1D21), yellow = hex(0xE0B020), white = hex(0xD8D6CC), wood_ = hex(0x8A6440), steel = hex(0x55595F);
+    for (auto& b : arena.boxes) { // containers: ribs down the long sides, doors and locking bars on the ends
+        const V3 s = b.hi - b.lo; const bool along_x = s.x > s.z;
+        if (b.mat != ENAMEL || s.y < 2 || s.y > 2.4f || std::max(s.x, s.z) < 5.5f || std::min(s.x, s.z) > 2.6f) continue;
+        const V3 c = (b.lo + b.hi) * 0.5f, rib = b.col * 0.72f;
+        const float len_ = along_x ? s.x : s.z, wid = along_x ? s.z : s.x;
+        for (float u = -len_ / 2 + 0.3f; u < len_ / 2 - 0.2f; u += 0.42f) for (float side : {-1.f, 1.f}) {
+            const V3 at = along_x ? V3{c.x + u, c.y, c.z + side * (wid / 2 + 0.02f)} : V3{c.x + side * (wid / 2 + 0.02f), c.y, c.z + u};
+            slab(m, at, along_x ? V3{0.05f, s.y / 2 - 0.08f, 0.025f} : V3{0.025f, s.y / 2 - 0.08f, 0.05f}, rib, ENAMEL);
+        }
+        for (float end : {-1.f, 1.f}) { // the doors
+            const V3 face = along_x ? V3{c.x + end * (len_ / 2 + 0.02f), c.y, c.z} : V3{c.x, c.y, c.z + end * (len_ / 2 + 0.02f)};
+            for (float k : {-0.35f, 0.35f}) { const V3 bar = along_x ? face + V3{0, 0, k * wid} : face + V3{k * wid, 0, 0}; slab(m, bar, V3{0.03f, s.y / 2 - 0.1f, 0.03f}, steel, IRON); }
+            slab(m, face, along_x ? V3{0.02f, s.y / 2 - 0.06f, 0.012f} : V3{0.012f, s.y / 2 - 0.06f, 0.02f}, dark, IRON); // the seam between the doors
+            slab(m, face + V3{0, s.y / 2 - 0.12f, 0}, along_x ? V3{0.025f, 0.05f, wid / 2 - 0.05f} : V3{wid / 2 - 0.05f, 0.05f, 0.025f}, white, ENAMEL); // a painted band with the number
+        }
+    }
+    // Lane markings, dashed, and hatching outside each warehouse door
+    for (float z : {-12.f, 12.f}) for (float x = -36; x < 36; x += 3) slab(m, {x, 0.012f, z}, {0.9f, 0.01f, 0.07f}, yellow, ENAMEL);
+    for (float x : {-13.f, 13.f}) for (float z = -9; z < 10; z += 3) slab(m, {x, 0.012f, z}, {0.07f, 0.01f, 0.9f}, yellow, ENAMEL);
+    for (auto [dx, dz] : {std::pair{0.f, -1.f}, {0.f, 1.f}, {-1.f, 0.f}, {1.f, 0.f}}) for (int k = -3; k <= 3; k++) {
+        const V3 at{dx * 9 + (dz != 0 ? k * 0.55f : dx * 1.6f), 0.013f, dz * 8.6f + (dx != 0 ? k * 0.55f : dz * 0.2f)};
+        slab(m, move(at) * rotY(0.785f), {0.06f, 0.01f, 0.5f}, white, ENAMEL);
+    }
+    // The warehouse: a hazard band round its foot and a lip round the roof
+    for (float s : {-1.f, 1.f}) for (float u = -9.8f; u < 9.8f; u += 0.8f) {
+        const bool door = fabsf(u) < 1.7f; if (door) continue;
+        const V3 col_ = int(floorf(u / 0.8f)) % 2 ? yellow : dark;
+        slab(m, {u + 0.4f, 0.35f, s * 7.23f}, {0.4f, 0.35f, 0.02f}, col_, ENAMEL);
+        if (fabsf(u) < 6.8f) slab(m, {s * 10.23f, 0.35f, u + 0.4f}, {0.02f, 0.35f, 0.4f}, col_, ENAMEL);
+    }
+    for (float s : {-1.f, 1.f}) { slab(m, {0, 6.2f, s * 7.25f}, {10.3f, 0.12f, 0.06f}, yellow, ENAMEL); slab(m, {s * 10.3f, 6.2f, 0}, {0.06f, 0.12f, 7.3f}, yellow, ENAMEL); }
+    // Lamp heads on the poles
+    for (auto& l : arena.lamps) if (l.y > 6.5f) { slab(m, {l.x, l.y + 0.12f, l.z}, {0.45f, 0.08f, 0.18f}, steel, IRON); slab(m, {l.x, l.y + 0.03f, l.z}, {0.38f, 0.02f, 0.13f}, hex(0xFFD49A), GLOW); }
+    // Pallets and barrels along the outer walls
+    for (int i = 0; i < 18; i++) {
+        const float t = i / 18.f * 4; const int side = int(t); const float f = t - side;
+        const V3 at = side == 0 ? V3{-36 + f * 72, 0, -28.4f} : side == 1 ? V3{38.4f, 0, -26 + f * 52} : side == 2 ? V3{36 - f * 72, 0, 28.4f} : V3{-38.4f, 0, 26 - f * 52};
+        if (i % 3 == 0) { for (int k = 0; k < 3; k++) slab(m, at + V3{0, 0.06f + k * 0.13f, 0}, {0.6f, 0.05f, 0.5f}, wood_ * (0.85f + 0.1f * k), WOOD); }
+        else { const V3 bc = i % 2 ? hex(0x2F5DA8) : hex(0xA4442E); m.add(of(tube(0.3f, 0.3f, 0.9f, 10, true, plain(bc)), ENAMEL), move(at + V3{0, 0.45f, 0})); slab(m, at + V3{0, 0.9f, 0}, {0.22f, 0.01f, 0.22f}, bc * 0.6f, IRON); }
+    }
+}
 inline void dress_skyline(Mesh& m) {
     using namespace paint;
     for (auto& l : arena.lamps) { // street lamps
@@ -135,7 +180,7 @@ inline Mesh make_station() {
     // Decoration. None of it can be bumped into.
     dress_traversal(m);
     if (arena.drop) { dress_skyline(m); return m; }
-    if (!arena.train) return m; // the rails and platforms below are Terminus's
+    if (!arena.train) { dress_depot(m); return m; } // the rails and platforms below are Terminus's
     for (float z : {15.2f, 16.8f}) slab(m, {0, 0.1f, z}, {30, 0.08f, 0.06f}, hex(0x8C8F94), BRASS);
     for (float x = -29.5f; x < 30; x += 1) slab(m, {x, 0.02f, 16}, {0.14f, 0.05f, 1.3f}, OAK * 0.5f, WOOD);
     for (float z : {13.8f, 18.2f}) slab(m, {0, 0.905f, z}, {30, 0.01f, 0.16f}, CREAM, ENAMEL);

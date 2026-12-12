@@ -11,7 +11,7 @@ LEAD = {"loc": .7, "hips": .78, "thighL": .75, "thighR": .75, "shinL": .7, "shin
 def arc(a, b):
     z = (0, 0, 0)
     return {k: tuple(x + (y - x) * LEAD.get(k, .5) for x, y in zip(a.get(k, z), b.get(k, z))) for k in set(a) | set(b)}
-def blow(secs, wind, out, after=None, t=(.15, .31, .46, .68), end=STAND):
+def blow(secs, wind, out, after=None, t=(.13, .27, .42, .66), end=STAND):
     """t: when it is wound up, when it lands, how long it hangs, and the follow-through."""
     after = after or ease(out, end, .6)
     return (secs, False, [(0, ease(STAND, wind, .4)), (t[0] * .55 * secs, ease(STAND, wind, .88)), (t[0] * secs, wind), ((t[0] + (t[1] - t[0]) * .55) * secs, arc(wind, out)), (t[1] * secs, out),
@@ -108,7 +108,7 @@ def part(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
 def bend(wind, out):  # halfway through a blow: the fist has moved across and up, but stays close until the arm snaps straight
     w = [.55, .62, .28, .7, .7, .5]
     return tuple(a + (b - a) * (w[i % 6] if i < 12 else .4) for i, (a, b) in enumerate(zip(wind, out)))
-def swing(wind, out, follow=None, t=(.14, .31, .45, .68)):
+def swing(wind, out, follow=None, t=(.12, .26, .42, .66)):  # the fist arrives just before the hit lands (a third of the way in), never after
     follow = follow or part(out, N, .55)
     return (1, False, [(0, part(N, wind, .5)), (t[0], wind), ((t[0] + t[1]) / 2, bend(wind, out)), (t[1], out), (t[2], part(wind, out, 1.05)), (t[3], follow), (t[3] + (1 - t[3]) * .55, part(follow, N, 1.06)), (1, N)])
 def both(x, y, z, roll=40, pole=35, cam=(0, 0, 0)): return fp(hand(-x, y, z, roll, pole), hand(x, y, z, roll, pole), cam)

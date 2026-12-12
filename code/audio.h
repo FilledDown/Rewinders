@@ -11,10 +11,10 @@ namespace audio {
 constexpr int SR = 44100, LOOPS = 7;
 struct Sound { std::vector<float> l, r; };
 enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, SHOP, MENU_, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, DASH_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, CASH, WIN, LOSE, GO,
-    HOVER, COINS, CHIPS, THUD, EPIC, DONE, OPEN, SHUT, OK, NOPE, COUNT };
+    HOVER, COINS, CHIPS, THUD, EPIC, DONE, OPEN, SHUT, OK, NOPE, CONFIRM, TAKEN, COUNT };
 // The names art/sounds.py gives each recording, by Id. Empty: synthesised only.
 inline const char* RECORDED[COUNT] = {"", "MUSIC", "RUSH", "", "", "SHOP", "MENU", "", "PUNCH", "SMASH", "BLOCK", "PARRY", "", "", "", "SWING", "TINK", "", "", "", "", "", "BOOM", "", "LAND", "", "STEP", "DRY", "", "CLICK", "FLAP", "CASH", "WIN", "LOSE", "",
-    "HOVER", "COINS", "CHIPS", "THUD", "EPIC", "DONE", "OPEN", "SHUT", "OK", "NOPE"};
+    "HOVER", "COINS", "CHIPS", "THUD", "EPIC", "DONE", "OPEN", "SHUT", "OK", "NOPE", "", ""};
 inline Sound bank[COUNT];
 inline std::vector<Sound> takes[COUNT]; // recordings: one is picked at random each time
 inline std::atomic<bool> ready{false}, quit{false};
@@ -168,6 +168,9 @@ inline void make_all() {
         level(bank[id], peak);
     };
     auto thump = [](float t, float f, float drop, float fall) { return sine(f * t + drop * (1 - expf(-t * 26))) * expf(-t * fall); };
+    // Hitting and being hit: one family of sound, so you learn it fast. Yours is bright and snaps; theirs on you is lower and duller.
+    one(CONFIRM, 0.2f, 0.55f, 0.05f, [=](float t) { return (sine(1850 * t) + 0.6f * sine(2790 * t)) * expf(-t * 45) + rnd() * expf(-t * 160) * 0.6f + thump(t, 170, 1.5f, 30) * 0.8f; });
+    one(TAKEN, 0.32f, 0.6f, 0.1f, [=](float t) { return thump(t, 72, 2.5f, 14) * 1.3f + (sine(520 * t) + 0.5f * sine(760 * t)) * expf(-t * 30) * 0.35f + rnd() * expf(-t * 40) * 0.25f; });
     one(TICK, 0.12f, 0.5f, 0.1f, [](float t) { return clack(t, 2300) + sine(3900 * t) * expf(-t * 200) * 0.3f; });
     one(PUNCH_, 0.35f, 0.75f, 0.08f, [=](float t) { return thump(t, 105, 2.4f, 20) * 1.3f + rnd() * expf(-t * 55) * 0.7f + (sine(410 * t) + sine(655 * t)) * expf(-t * 26) * 0.25f; });
     one(SMASH_, 1.0f, 0.95f, 0.25f, [=](float t) { float w = 1 + 0.2f * sine(11 * t); return thump(t, 52, 4, 8) * 1.8f + rnd() * expf(-t * 22) * 0.8f + (sine(300 * t) + sine(487 * t)) * expf(-t * 12) * 0.35f + sine(210 * w * t) * expf(-t * 6) * 0.35f; });

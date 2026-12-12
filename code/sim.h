@@ -284,7 +284,7 @@ struct World : Match {
         train_x = arena.train && phase >= 40 ? way * (-48 + (phase - 40) / 5 * 96) : 1e6f;
         Box t = train();
         for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && touches(t, pl[i].p, pl[i].tall())) die(i, pl[i].hurt_t < 3 ? pl[i].hurt_by : -1, BY_TRAIN);
-        if (arena.drop) for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && pl[i].p.y < -7) die(i, pl[i].hurt_t < 4 ? pl[i].hurt_by : -1, BY_TRAIN);
+        for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && pl[i].p.y < (arena.drop ? -7.f : -4.f)) die(i, pl[i].hurt_t < 4 ? pl[i].hurt_by : -1, BY_TRAIN); // off a roof, or somehow out of any map: a fall
         // Everyone's hits land at once, so two players can kill each other
         for (auto& q : harms) {
             Player& v = pl[q.to];
@@ -308,7 +308,7 @@ struct World : Match {
                 if (p.clock <= 0) die(i, -1, BY_CLOCK);
             } else if (!p.alive && !p.out) {
                 p.dead_t += TICK;
-                if (p.dead_t > 2) spawn(i);
+                if (p.dead_t > RESPAWN) spawn(i); // long enough to watch who got you
             }
         }
         left -= TICK;

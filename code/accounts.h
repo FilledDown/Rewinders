@@ -1,0 +1,81 @@
+// Accounts: a username and a password. Made the first time you play, remembered on this PC until you log out.
+// Each account keeps its own progress in %APPDATA%\Rewinders\accounts\<name>\. Passwords are never stored: only a salted
+// PBKDF2-SHA256 hash (100,000 rounds), the same kind of thing websites keep.
+// shortcut: the account list lives on this PC; accounts that follow you to any computer need a server holding this list instead.
+#pragma once
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+
+namespace accounts {
+struct Row { std::string user, salt, hash; };
+inline std::string root() { // %APPDATA%\Rewinders
+    char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
+    std::string d = std::string(a ? a : ".") + "\\Rewinders"; free(a);
+    CreateDirectoryA(d.c_str(), nullptr);
+    return d;
+}
+inline std::string hexs(const unsigned char* p, size_t n) { static const char* H = "0123456789abcdef"; std::string s; for (size_t i = 0; i < n; i++) { s += H[p[i] >> 4]; s += H[p[i] & 15]; } return s; }
+inline std::vector<unsigned char> unhex(const std::string& s) { std::vector<unsigned char> o; for (size_t i = 0; i + 1 < s.size(); i += 2) o.push_back((unsigned char)strtoul(s.substr(i, 2).c_str(), nullptr, 16)); return o; }
+inline std::string derive(const std::string& password, const std::string& salt_hex) {
+    BCRYPT_ALG_HANDLE alg = nullptr; unsigned char out[32] = {};
+    const auto salt = unhex(salt_hex);
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) != 0) return "";
+    const NTSTATUS st = BCryptDeriveKeyPBKDF2(alg, (PUCHAR)password.data(), (ULONG)password.size(), (PUCHAR)salt.data(), (ULONG)salt.size(), 100000, out, sizeof out, 0);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return st == 0 ? hexs(out, sizeof out) : "";
+}
+inline std::string random_hex(size_t n) { std::vector<unsigned char> b(n); BCryptGenRandom(nullptr, b.data(), (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG); return hexs(b.data(), n); }
+inline std::vector<Row> list() {
+    std::vector<Row> rows; FILE* f;
+    if (fopen_s(&f, (root() + "\\accounts.txt").c_str(), "r")) return rows;
+    char u[32], s[64], h[80];
+    while (fscanf_s(f, "%31s %63s %79s", u, 32, s, 64, h, 80) == 3) if (clean_name(u, "") == u) rows.push_back({u, s, h});
+    fclose(f);
+    return rows;
+}
+inline void keep(const std::vector<Row>& rows) {
+    FILE* f; if (fopen_s(&f, (root() + "\\accounts.txt").c_str(), "w")) return;
+    for (auto& r : rows) fprintf(f, "%s %s %s\n", r.user.c_str(), r.salt.c_str(), r.hash.c_str());
+    fclose(f);
+}
+inline bool same(const std::string& a, const std::string& b) { if (a.size() != b.size()) return false; for (size_t i = 0; i < a.size(); i++) if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false; return true; }
+inline const Row* find(const std::vector<Row>& rows, const std::string& user) { for (auto& r : rows) if (same(r.user, user)) return &r; return nullptr; }
+inline std::string folder(const std::string& user) { std::string d = root() + "\\accounts"; CreateDirectoryA(d.c_str(), nullptr); d += "\\" + user; CreateDirectoryA(d.c_str(), nullptr); return d; }
+// Remembering who's signed in on this PC. The token ties it to the account's own hash, so a hand-written file doesn't get you in.
+inline std::string token(const Row& r) { return derive(r.hash, r.salt).substr(0, 32); }
+inline void remember(const Row& r) { FILE* f; if (!fopen_s(&f, (root() + "\\session.txt").c_str(), "w")) { fprintf(f, "%s %s\n", r.user.c_str(), token(r).c_str()); fclose(f); } }
+inline void forget() { DeleteFileA((root() + "\\session.txt").c_str()); }
+inline std::string remembered() {
+    FILE* f; if (fopen_s(&f, (root() + "\\session.txt").c_str(), "r")) return "";
+    char u[32] = "", t[80] = ""; const bool ok = fscanf_s(f, "%31s %79s", u, 32, t, 80) == 2; fclose(f);
+    const auto rows = list(); const Row* r = ok ? find(rows, u) : nullptr;
+    return r && token(*r) == t ? r->user : "";
+}
+// What went wrong, or "" if it worked
+inline std::string create(const std::string& user, const std::string& pass, const std::string& again) {
+    if (user.size() < 3 || user.size() > 12 || clean_name(user, "") != user) return "Names are 3 to 12 letters, digits, _ or -.";
+    if (rude(user)) return "That name isn't allowed.";
+    if (pass.size() < 6) return "Passwords need at least 6 characters.";
+    if (pass != again) return "The passwords don't match.";
+    auto rows = list();
+    if (find(rows, user)) return "That name is taken on this PC.";
+    Row r{user, random_hex(16), ""}; r.hash = derive(pass, r.salt);
+    if (r.hash.empty()) return "Couldn't make the account. Try again.";
+    const bool first = rows.empty();
+    rows.push_back(r); keep(rows);
+    // The very first account inherits the progress from before accounts existed
+    const std::string old = root() + "\\save.txt", mine = folder(user) + "\\save.txt";
+    if (first && GetFileAttributesA(old.c_str()) != INVALID_FILE_ATTRIBUTES) MoveFileA(old.c_str(), mine.c_str());
+    remember(r);
+    return "";
+}
+inline int fails = 0; inline double locked_until = 0;
+inline std::string login(const std::string& user, const std::string& pass, double now) {
+    if (now < locked_until) return "Too many tries. Wait " + std::to_string(int(locked_until - now) + 1) + " seconds.";
+    const auto rows = list(); const Row* r = find(rows, user);
+    const std::string h = r ? derive(pass, r->salt) : derive(pass, "00"); // the same work either way, so timing doesn't tell names apart
+    if (!r || h != r->hash) { if (++fails >= 5) { fails = 0; locked_until = now + 30; } return "Wrong name or password."; }
+    fails = 0; remember(*r);
+    return "";
+}
+} // namespace accounts

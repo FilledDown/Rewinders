@@ -16,7 +16,7 @@ static int self_test() {
     FILE* log; fopen_s(&log, (test_dir + "\\log.txt").c_str(), "w");
     if (!log) return 1;
     bool ok = true;
-    save.signed_in = 1;
+    save.signed_in = 1; avatar::load_mine();
     auto check = [&](bool good, const char* what) { fprintf(log, "%s  %s\n", good ? "ok  " : "FAIL", what); fflush(log); ok &= good; };
 
     // --- rules
@@ -56,8 +56,8 @@ static int self_test() {
         place(w, 0, {-12, 0.01f, 8}); w.pl[0].clock = 0.1f;
         for (int i = 0; i < 12; i++) w.step(none);
         check(!w.pl[0].alive && w.pl[0].timeouts == 1 && w.pl[0].kills == 0, "an empty clock stops you");
-        for (int i = 0; i < 130; i++) w.step(none);
-        check(w.pl[0].alive && w.pl[0].clock > 19, "you wind up again two seconds later");
+        for (int i = 0; i < int(RESPAWN * 60) + 10; i++) w.step(none);
+        check(w.pl[0].alive && w.pl[0].clock > 19, "you wind up again once the death cam is over");
     }
     {
         World w = quiet(4);
@@ -290,7 +290,8 @@ static int self_test() {
         check(heard > 200 && hits > 5, "the guest hears what happens");
         for (int i = 0; i < 400; i++) turn_(true);
         int s = std::max(guest->slot, 0);
-        check(len(hw->pl[s].p - gw->pl[s].p) < 0.5f || !hw->pl[s].alive, "both agree where the guest is");
+        fprintf(log, "      guest at the end: %.2f m apart, alive %d/%d, age %.2f, slot %d, peers %zu, ended %d, states %u/%u, stun %.2f, act %d/%d\n", len(hw->pl[s].p - gw->pl[s].p), hw->pl[s].alive, gw->pl[s].alive, hw->pl[s].age, s, host->peers.size(), guest->ended, guest->state, host->states, hw->pl[s].stun, hw->pl[s].act, gw->pl[s].act);
+        check(len(hw->pl[s].p - gw->pl[s].p) < 0.5f || !hw->pl[s].alive || hw->pl[s].age < 1, "both agree where the guest is"); // just spawned: the guest takes a moment to hear where
         check(hw->pl[s].kills == gw->pl[s].kills && hw->pl[0].kills == gw->pl[0].kills, "both agree on the score");
         gw->pl[s].hp = 9999; gw->pl[s].kills = 500; // a cheat
         for (int i = 0; i < 20; i++) turn_(true);
@@ -391,11 +392,14 @@ static int self_test() {
     snap("01-menu");
     save.kills = 130; save.xp = 900; save.with[0] = 90;
     save.coins = 1240; save.styles = 0x1595; save.form = 8;
-    save.signed_in = 0; for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); save.signed_in = 1;
-    for (int t = 0; t < 7; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); account = "tester";
+    { const std::string a = accounts::derive("hunter2", "00ff00ff"), b = accounts::derive("hunter2", "00ff00ff"), c = accounts::derive("hunter3", "00ff00ff");
+      check(a.size() == 64 && a == b && a != c && a.find("hunter2") == std::string::npos, "passwords are kept only as a salted hash"); }
+    for (int t = 0; t < 6; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
     save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9; // some things owned, so the locker and cards have something in them
     g.tab = 3; for (int k = 0; k < 7; k++) { shop.shelf = k; for (int i = 0; i < 40; i++) frame_(); snap("02-shop" + std::to_string(k)); }
-    shop.shelf = 0; g.tab = 7; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
+    shop.shelf = 0; g.tab = 6; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
+    profile_tab = 1; for (int i = 0; i < 40; i++) frame_(); snap("02-profile1"); profile_tab = 2; friends::list = {"Kilo", "Vex"}; friends::recent = {"Nyx", "Kilo"}; for (int i = 0; i < 40; i++) frame_(); snap("02-profile2"); profile_tab = 0;
     g.tab = 4; for (int i = 0; i < 40; i++) frame_(); snap("02-loadout");
     for (int k = SETUP_FIND; k <= SETUP_FRIENDS; k++) { g.tab = 0; setup = k; setup_t = 0; for (int i = 0; i < 60; i++) frame_(); snap("02-setup" + std::to_string(k)); }
     setup = SETUP_NONE;
@@ -415,7 +419,7 @@ static int self_test() {
         if (p.alive && p.act != was_act && hits < 12 && p.act >= JABBING) { was_act = p.act; hits++; for (int k = 0; k < 5; k++) frame_(); snap("08-hit-" + std::to_string(10 + hits)); }
         if (p.act == IDLE) was_act = IDLE;
         if (p.rewinding > 0.15f && p.rewinding < 0.18f && rewinds < 2) snap("05-rewind-" + std::to_string(rewinds++));
-        if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) snap("06-stopped-" + std::to_string(deaths++));
+        if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) { if (g.watch < 0) for (int j = 1; j < PLAYERS; j++) if (g.w.pl[j].alive) { g.watch = j; g.watch_snap = true; break; } frame_(); snap("06-stopped-" + std::to_string(deaths++)); } // with the death cam on someone
         if (p.alive && p.clock < 5 && p.clock > 4.98f && lows < 2) snap("07-low-" + std::to_string(lows++));
     }
     LARGE_INTEGER a, b, fq;

@@ -203,8 +203,9 @@ inline const char* UI_VS = R"(
 layout(location=0) in vec2 p; layout(location=1) in vec2 t; layout(location=2) in vec4 c;
 uniform vec4 uA; out vec2 uv; out vec4 vc; void main(){ uv=t; vc=c; gl_Position = vec4(p.x/uA.x*2.0-1.0, 1.0-p.y/uA.y*2.0,0,1); })";
 inline const char* UI_FS = R"(
-in vec2 uv; in vec4 vc; out vec4 o; uniform sampler2D uT, uBloom;
+in vec2 uv; in vec4 vc; out vec4 o; uniform sampler2D uT, uBloom, uAva;
 void main(){
+    if(uv.x>=6.0){ o = texture(uAva, uv-vec2(6,0))*vc; return; } // a profile picture
     if(uv.x>=4.0){ o = vec4(texture(uBloom, uv-vec2(4,0)).rgb*vc.rgb, vc.a); return; } // a photo
     if(uv.x>=2.0){ // a 3D picture, with a thick ink outline like a sticker
         vec2 q = uv-vec2(2,0); vec4 t = texture(uBloom,q); float n = t.a;

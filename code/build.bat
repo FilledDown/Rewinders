@@ -9,5 +9,6 @@ if not exist "%OUT%" mkdir "%OUT%"
 rc /nologo /fo "%OUT%\app.res" app.rc || exit /b 1
 cl /nologo /O2 /MT /W0 /DSTB_VORBIS_NO_STDIO /c stb_vorbis.c /Fo"%OUT%\stb_vorbis.obj" || exit /b 1
 cl /nologo /O2 /MT /W0 /c dr_mp3.c /Fo"%OUT%\dr_mp3.obj" || exit /b 1
-cl /nologo /std:c++20 /O2 /fp:fast /MT /W3 /EHsc /utf-8 /DUNICODE /D_UNICODE main.cpp "%OUT%\stb_vorbis.obj" "%OUT%\dr_mp3.obj" "%OUT%\app.res" /Fo"%OUT%\\" /Fe"%EXE%" /link /SUBSYSTEM:WINDOWS /IMPLIB:"%OUT%\Rewinders.lib" opengl32.lib user32.lib gdi32.lib winmm.lib shell32.lib ws2_32.lib || exit /b 1
+cl /nologo /O2 /MT /W0 /c stb_image.c /Fo"%OUT%\stb_image.obj" || exit /b 1
+cl /nologo /std:c++20 /O2 /fp:fast /MT /W3 /EHsc /utf-8 /DUNICODE /D_UNICODE main.cpp "%OUT%\stb_vorbis.obj" "%OUT%\dr_mp3.obj" "%OUT%\stb_image.obj" "%OUT%\app.res" /Fo"%OUT%\\" /Fe"%EXE%" /link /SUBSYSTEM:WINDOWS /IMPLIB:"%OUT%\Rewinders.lib" opengl32.lib user32.lib gdi32.lib winmm.lib shell32.lib ws2_32.lib comdlg32.lib || exit /b 1
 echo Built %EXE%

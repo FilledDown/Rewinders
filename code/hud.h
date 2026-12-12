@@ -75,11 +75,28 @@ static void draw_names() {
         const std::string tag = shown_name(i);
         const float tw = text_w(SMALL, px, tag);
         ui_rect(x - tw / 2 - 8, y - px - 4, tw + 16, px + 9, {0.02f, 0.02f, 0.03f, 0.45f * a}); ui_rect(x - tw / 2 - 8, y + 5, tw + 16, 2, fade(team, a));
-        ink(SMALL, x, y - px - 2, px, tag, fade(w.foe(ME, i) ? WHITE : Col{0.6f, 0.85f, 1}, a), 1);
+        ink(SMALL, x, y - px - 2, px, tag, fade(friends::is(q.name) ? Col{0.45f, 1, 0.55f} : w.foe(ME, i) ? WHITE : Col{0.6f, 0.85f, 1}, a), 1); // friends in green
         if (q.aura) { const float dx = x - tw / 2 - 16, dy = y - px * 0.45f; ui_tri(dx, dy - 6, dx + 6, dy, dx, dy + 6, fade(Col{1, 0.8f, 0.3f}, a)); ui_tri(dx, dy - 6, dx - 6, dy, dx, dy + 6, fade(Col{1, 0.8f, 0.3f}, a)); } // a gold mark: they have drip
     }
 }
 
+// --- watching someone: their picture, name, health, clock and how they're doing, along the bottom ---------------
+static void draw_watch() {
+    const World& w = g.w; const Player& me = w.pl[ME];
+    if (g.watch < 0 || !w.pl[g.watch].alive || (me.alive && !me.out)) return;
+    const Player& q = w.pl[g.watch]; const int i = g.watch;
+    const float pw = 520, px = VW / 2 - pw / 2, py = me.out ? VH - 146 : VH - 262; // above the glove choice while you wait
+    ui_rect(px, py, pw, 96, {0.03f, 0.03f, 0.035f, 0.85f}); ui_rect(px, py, pw, 3, swatch(i));
+    ui_avatar(px + 14, py + 16, 64, i);
+    ink(SMALL, px + 92, py + 12, 13, me.out ? "SPECTATING" : "YOU WERE TAKEN OUT BY", me.out ? SOFT : DANGER);
+    ink(BIG, px + 92, py + 30, 26, shown_name(i), WHITE);
+    ink(SMALL, px + 92, py + 66, 13, std::string(q.gift().name) + " style  -  " + GLOVE_NAMES[q.glove] + (q.streak >= 2 ? "  -  " + std::to_string(q.streak) + " in a row" : ""), TIER_COL[q.form_tier()]);
+    const float hp = clampf(q.hp / q.most_hp(), 0, 1); // their health and their clock
+    ink(SMALL, px + pw - 16, py + 14, 13, "HEALTH " + std::to_string(int(ceilf(q.hp))), SOFT, 2); ui_rect(px + pw - 156, py + 34, 140, 6, {1, 1, 1, 0.12f}); ui_rect(px + pw - 156, py + 34, 140 * hp, 6, hp < 0.35f ? DANGER : ACCENT);
+    if (w.rule().clock) { char b[16]; snprintf(b, sizeof b, "%.1fs", q.clock); ink(SMALL, px + pw - 16, py + 50, 13, std::string("CLOCK ") + b, SOFT, 2); ui_rect(px + pw - 156, py + 70, 140, 6, {1, 1, 1, 0.12f}); ui_rect(px + pw - 156, py + 70, 140 * clampf(q.clock / LIFE, 0, 1), 6, q.clock < WARN ? DANGER : WHITE); }
+    if (me.out) soft(SMALL, VW / 2, py - 28, 15, "Click to watch someone else", SOFT, 1);
+    else { const float left = std::max(0.f, RESPAWN - me.dead_t); char b[24]; snprintf(b, sizeof b, "Back in %.1f", left); soft(SMALL, VW / 2, py - 28, 15, b, WHITE, 1); }
+}
 static void draw_dial(float x, float y, float R) {
     const Player& p = g.w.pl[ME];
     float turn_ = TAU / LIFE, t = clampf(g.dial, 0, LIFE);
@@ -148,8 +165,9 @@ static void draw_hud() {
         return;
     }
     if (!p.alive) {
-        if (p.out) soft(SMALL, cx, VH - 150, 18, w.rule().lives ? "Out of lives. Watching." : "Watching the tie-break", WHITE, 1);
-        else { ui_rect(cx - 60, VH - 124, 120, 3, {1, 1, 1, 0.2f}); ui_rect(cx - 60, VH - 124, 120 * clampf(p.dead_t / 2, 0, 1), 3, WHITE); draw_glove_choice(VH - 90); }
+        if (g.watch >= 0 && w.pl[g.watch].alive) draw_watch();
+        else if (p.out) soft(SMALL, cx, VH - 150, 18, w.rule().lives ? "Out of lives. Watching." : "Watching the tie-break", WHITE, 1);
+        if (!p.out) { ui_rect(cx - 60, 120, 120, 3, {1, 1, 1, 0.2f}); ui_rect(cx - 60, 120, 120 * clampf(p.dead_t / RESPAWN, 0, 1), 3, WHITE); draw_glove_choice(VH - 90); }
         return;
     }
     // Crosshair
@@ -167,15 +185,33 @@ static void draw_hud() {
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
     if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, shown_name(g.look) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
+    { // the timing bar, like a cooldown: red is too early (a mash), green is the sweet spot, the tick is where you are
+        const bool swinging = p.act == JABBING || p.act == HOOKING;
+        const float u = swinging ? clampf(p.act_t / std::max(p.swing(), 0.01f), 0, 1) : 1, a = linger("tbar", swinging || p.winded > 0 || (p.since < 0.55f && p.act == IDLE), 0.3f);
+        if (a > 0.02f && p.alive) {
+            const float bw = 96, bx = cx - bw / 2, by = cy + 54;
+            ui_rect(bx - 2, by - 2, bw + 4, 10, {0, 0, 0, 0.55f * a});
+            ui_rect(bx, by, bw * CHAIN_OPEN, 6, fade(DANGER, 0.55f * a)); ui_rect(bx + bw * CHAIN_OPEN, by, bw * (SWEET_FROM - CHAIN_OPEN), 6, {1, 1, 1, 0.25f * a});
+            ui_rect(bx + bw * SWEET_FROM, by, bw * (SWEET_TO - SWEET_FROM), 6, fade(ACCENT, 0.85f * a)); ui_rect(bx + bw * SWEET_TO, by, bw * (1 - SWEET_TO), 6, {1, 1, 1, 0.25f * a});
+            if (swinging) ui_rect(bx + bw * u - 1.5f, by - 4, 3, 14, fade(WHITE, a));
+            if (p.winded > 0) ui_rect(bx, by, bw, 6, fade(DANGER, clampf(p.winded * 3, 0, 1) * a));
+            for (int k = 0; k < GLOVES[p.glove].chain; k++) { const bool lit = k <= p.combo && (swinging || p.since < 0.55f); ui_rect(bx + k * 14.f, by + 12, 10, 4, fade(lit ? WHITE : Col{1, 1, 1, 0.3f}, a)); } // where you are in the chain
+        }
+    }
+    if (g.combo_n >= 2 && g.combo_t < 1.6f) { // hits in a row, getting bigger
+        size_t from = ui.size(); const float a = clampf((1.6f - g.combo_t) * 3, 0, 1), s = 1 + 0.35f * g.combo_pop;
+        const Col c = g.combo_n >= 5 ? Col{1, 0.55f, 0.2f} : g.combo_n >= 3 ? ACCENT : WHITE;
+        soft(BIG, cx + 70, cy - 30, 34, std::to_string(g.combo_n), fade(c, a)); soft(SMALL, cx + 72 + text_w(BIG, 34, std::to_string(g.combo_n)) + 4, cy - 14, 14, g.combo_n >= 5 ? "HITS!" : "HITS", fade(c, a));
+        ui_xform(from, cx + 80, cy - 12, s, -0.08f * g.combo_pop);
+    }
     { // rhythm: four pips under the crosshair, lit by well-timed hits in a row
         const float a = linger("rhythm", p.rhythm > 0, 0.8f);
         if (a > 0.02f) for (int k = 0; k < RHYTHM_MAX; k++) { const float x = cx - 27 + k * 18, y = cy + 40; const Col c = k < p.rhythm ? ACCENT : Col{1, 1, 1, 0.25f}; ui_tri(x, y - 5, x + 5, y, x, y + 5, fade(c, a)); ui_tri(x, y - 5, x - 5, y, x, y + 5, fade(c, a)); }
-        if (p.winded > 0) soft(SMALL, cx, cy + 34, 13, "winded", fade(DANGER, clampf(p.winded * 4, 0, 1)), 1);
     }
     if (g.kill_t > 0) {
         float a = clampf(g.kill_t * 4, 0, 1);
-        soft(SMALL, cx, cy + 52, 20, g.kill_a, fade(WHITE, a), 1);
-        soft(SMALL, cx, cy + 78, 16, g.kill_b, fade(ACCENT, a), 1);
+        soft(SMALL, cx, cy - 104, 20, g.kill_a, fade(WHITE, a), 1); // above the crosshair, clear of the timing bar and the hints
+        soft(SMALL, cx, cy - 78, 16, g.kill_b, fade(ACCENT, a), 1);
     }
     const float y = VH - 124;
     if (w.rule().clock) draw_dial(cx, VH - 88, 58);

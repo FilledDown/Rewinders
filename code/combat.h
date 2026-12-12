@@ -231,7 +231,7 @@ inline void World::use_power(int i) {
     switch (s.power) {
     case BLINK: {
         V3 d = facing(p.yaw, 0), at = p.p;
-        for (float go = 0.5f; go <= 7; go += 0.5f) { V3 q = p.p + d * go + V3{0, 0.1f, 0}; if (fabsf(q.x) > HX - 0.5f || fabsf(q.z) > HZ - 0.5f || wall_ray(p.eye(), d, go + 0.4f) < go + 0.4f) break; if (!blocked(q, TALL)) at = q; }
+        for (float go = 0.5f; go <= 7; go += 0.5f) { V3 q = p.p + d * go + V3{0, 0.1f, 0}; if (fabsf(q.x) > arena.hx - 0.5f || fabsf(q.z) > arena.hz - 0.5f || wall_ray(p.eye(), d, go + 0.4f) < go + 0.4f) break; if (!blocked(q, TALL)) at = q; }
         p.p = at; p.past.clear(); p.tape.clear();
         break;
     }

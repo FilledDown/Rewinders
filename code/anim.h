@@ -30,6 +30,7 @@ static struct Figure {
     Spring1 coil, lunge, dip, kx, kz, whip, look; // the body behind each blow, getting hit, and the head leading turns
     float stop = 0, yaw_was = 0; // stop: hit-stop, the pose held for a few frames when a blow lands
     bool held = false; // just came out of a hit-stop, so blend out of the frozen pose instead of jumping
+    Rig shown; bool seen = false; // last frame's pose, for the speed limit
     V3 v, fist[2]; // fist: where they last were in the world
     Swoosh trail[2];
 } figures[PLAYERS];
@@ -46,16 +47,16 @@ static Choice whole_body(const Body& p, float idle, float phase) { // which anim
     if (p.rewinding >= 0) return c("rewind", p.rewinding, 0.1f);
     if (p.stun > 0) return c("stun", idle, 0.12f);
     switch (p.act) {
-    case RUSHING: return c("rush", p.act_t, 0.05f);
-    case DIVING: return c("dive", p.act_t, 0.06f);
-    case RISING: return c("riser", p.act_t, 0.05f);
-    case REBOUNDING: return c("ricochet", p.act_t, 0.05f);
-    case PHASING: return c("phase", p.act_t, 0.04f);
+    case RUSHING: return c("rush", p.act_t, 0.08f); // these start from whatever you were doing, so they blend in a touch longer
+    case DIVING: return c("dive", p.act_t, 0.08f);
+    case RISING: return c("riser", p.act_t, 0.09f);
+    case REBOUNDING: return c("ricochet", p.act_t, 0.08f);
+    case PHASING: return c("phase", p.act_t, 0.07f);
     case KICKING: return c("kick", p.act_t, 0.06f);
     case HOOKING: if (p.glove == 1) return at(clip("hook1"), p.act_t / std::max(p.swing(), 0.01f) * clip("hook1").secs, 0.06f); break;
     case SMASHING: if (sp < 14) return at(weapon_clip("smash", p.glove), p.act_t, 0.08f); break;
     }
-    if (k.roll_t < 0.46f) return c("roll", k.roll_t, 0.06f);
+    if (k.roll_t < 0.46f) return c("roll", k.roll_t, 0.09f);
     if (k.move == VAULT) return c("vault", k.t / k.secs * clip("vault").secs, 0.07f);
     if (k.move == MANTLE) return c("mantle", k.t / k.secs * clip("mantle").secs, 0.1f);
     if (k.move == ZIPPING) return c("zip", idle, 0.14f);
@@ -117,7 +118,7 @@ static void animate(float dt) {
         if (f.over && f.fists > 0) {
             if (!fists) f.over_t += dt;
             Rig o = sample(*f.over, f.over_t);
-            if (fresh) { f.hands.last = f.rig; f.hands.start(o, 0.09f); }
+            if (fresh) { f.hands.last = f.rig; f.hands.start(o, 0.04f); }
             else if (again) f.hands.start(o, 0.07f);
             f.hands.go(o, dt);
             float w = f.fists * f.fists * (3 - 2 * f.fists), legs = w * (1 - smooth(0.5f, 3, sp)) * (p.ground ? 1 : 0);
@@ -179,6 +180,13 @@ static void animate(float dt) {
         f.squash_v += ((1 - f.squash) * 260 - f.squash_v * 15) * dt;
         f.squash = clampf(f.squash + f.squash_v * dt, 0.6f, 1.35f);
         for (int n = 0; n < 2; n++) { f.trail[n].add(f.fist[n]); f.trail[n].heat = lerpf(f.trail[n].heat, striking(p) && t > 0.1f && t < 0.6f && (n || p.act != KICKING) ? 1.f : 0.f, ease(26, dt)); }
+        // A speed limit on every joint: no bone turns more than 80 degrees in a frame, whatever the clips and layers ask for
+        if (f.seen && p.age > 0.1f) for (int b = 0; b < BONES; b++) {
+            const float d = fabsf(f.shown.q[b].x * f.rig.q[b].x + f.shown.q[b].y * f.rig.q[b].y + f.shown.q[b].z * f.rig.q[b].z + f.shown.q[b].w * f.rig.q[b].w), ang = 2 * acosf(std::min(1.f, d));
+            const float most = 80 * PI / 180 * std::min(1.f, dt * 60);
+            if (ang > most) f.rig.q[b] = slerp(f.shown.q[b], f.rig.q[b], most / ang);
+        }
+        f.shown = f.rig; f.seen = true;
     }
 }
 
@@ -268,7 +276,7 @@ static void animate_hands(float dt) {
     const Clip* c = &fist_clip_(n);
     Fists want = sample_fists(*c, at);
     if (flip) want = mirrored(want);
-    if (c != h.clip_ || flip != h.flip || (hit_ && p.act_t < h.act_was) || h.held) { if (h.held) melt = 0.07f; h.held = false; for (int i = 0; i < FISTS; i++) h.gap.v[i] = h.now_.v[i] - want.v[i]; h.t = 0; h.secs = melt; }
+    if (c != h.clip_ || flip != h.flip || (hit_ && p.act_t < h.act_was) || h.held) { if (h.held) melt = 0.03f; h.held = false; for (int i = 0; i < FISTS; i++) h.gap.v[i] = h.now_.v[i] - want.v[i]; h.t = 0; h.secs = melt; }
     h.clip_ = c; h.flip = flip; h.act_was = p.act_t;
     h.t = std::min(1.f, h.t + dt / h.secs);
     float left = 1 - h.t * h.t * (3 - 2 * h.t);
@@ -291,7 +299,7 @@ static void feel_hit(int victim, int by, bool big, float power, bool by_me) {
         figures[victim].kx.v += dot(d, V3{cosf(a.yaw), 0, -sinf(a.yaw)}) * k;
         figures[victim].kz.v -= dot(d, V3{-sinf(a.yaw), 0, -cosf(a.yaw)}) * k;
     }
-    if (by_me) { hand_state.stop = stop; hand_state.kick.v += 5 * power; }
+    if (by_me) { hand_state.stop = stop * 0.5f; hand_state.kick.v += 5 * power; } // your own fists barely pause, so the blow never feels late
 }
 static M4 eyes() { M4 m = g.cam_b; m.m[12] = g.cam.x; m.m[13] = g.cam.y; m.m[14] = g.cam.z; return m; }
 template <class F> static void hands(F f) {
@@ -394,6 +402,20 @@ static void set_camera(float dt) {
             want += g.rush * 0.11f - g.hit_kick * 0.06f;
             if (me.act == CHARGING) want -= 0.08f * me.charge;
             if (me.rewinding >= 0) want += 0.25f;
+        } else if (me.out || (g.watch >= 0 && w.pl[g.watch].alive)) { // watching someone: over their shoulder, gliding after them
+            if (me.out && (g.watch < 0 || !w.pl[g.watch].alive || hit[VK_LBUTTON])) { // out for good: watch whoever's left; click for the next
+                for (int k = 1; k <= PLAYERS; k++) { const int j = (std::max(g.watch, 0) + k) % PLAYERS; if (j != ME && w.pl[j].alive) { g.watch = j; g.watch_snap = true; break; } }
+            }
+            if (g.watch >= 0 && w.pl[g.watch].alive) {
+                const Player& q = w.pl[g.watch]; const V3 at = where(g.watch), fwd{-sinf(q.yaw), 0, -cosf(q.yaw)}, side{cosf(q.yaw), 0, -sinf(q.yaw)};
+                const V3 head = at + V3{0, 1.6f, 0}, wantc = head - fwd * 3.0f + side * 0.7f + V3{0, 0.5f, 0};
+                const V3 d = norm(wantc - head); const float room = wall_ray(head, d, len(wantc - head)) - 0.25f;
+                const V3 goal = head + d * std::max(0.6f, room);
+                g.watch_cam = g.watch_snap ? goal : mix(g.watch_cam, goal, ease(8, dt)); g.watch_snap = false;
+                c = g.watch_cam; const V3 look = head + fwd * 2.f - c;
+                yaw = atan2f(-look.x, -look.z); pitch = atan2f(look.y, hypotf(look.x, look.z));
+            } else c = g.cam;
+            g.lean = g.lean_v = g.dip = g.dip_v = 0;
         } else {
             M4 m = euler(pitch, yaw, 0);
             float back = clampf(me.dead_t * 6, 0, 4);

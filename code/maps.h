@@ -17,7 +17,7 @@ inline void steps(float x0, float z0, float y0, float x1, float z1, float y1, fl
 // A grand old railway station on a bright afternoon. x is west to east, z is north to south.
 inline void build_terminus() {
     using namespace paint;
-    arena.name = "Terminus"; arena.train = true; arena.drop = false; arena.tallest = 6;
+    arena.name = "Terminus"; arena.train = true; arena.drop = false; arena.tallest = 6; arena.hx = 30; arena.hz = 22;
     arena.sky = {norm({0.45f, 0.74f, 0.50f}), hex(0x9DB8F0) * 0.75f, hex(0x060A18), hex(0x24375E), hex(0x5A74AC) * 0.62f, hex(0x4A4038) * 0.5f, 0.005f, V3{1.0f, 0.60f, 0.27f} * 2.3f};
     for (float x : {-23.f, -12.f, 12.f, 23.f}) for (float z : {-8.f, 5.f}) arena.lamps.push_back({x, 5.4f, z});
     for (float x : {-15.f, -5.f, 5.f, 15.f}) arena.lamps.push_back({x, 3.2f, -19.5f});
@@ -122,7 +122,7 @@ inline void build_terminus() {
 // Rooftops at dusk. Miss a jump and you fall.
 inline void build_skyline() {
     using namespace paint;
-    arena.name = "Skyline"; arena.train = false; arena.drop = true; arena.tallest = 9.5f;
+    arena.name = "Skyline"; arena.train = false; arena.drop = true; arena.tallest = 9.5f; arena.hx = 30; arena.hz = 22;
     arena.sky = {norm({-0.62f, 0.34f, -0.45f}), hex(0xFF8A5A) * 0.9f, hex(0x141640), hex(0xC0567A), hex(0x8A86D8) * 0.75f, hex(0xA06A88) * 0.6f, 0.006f, V3{1.0f, 0.5f, 0.28f} * 1.6f};
     const V3 slate = hex(0x5B6078), plum = hex(0x7A5570), teal = hex(0x3F6F78), brick = hex(0xA8573F), tar = hex(0x6E6A72);
     // The tall buildings all round
@@ -168,7 +168,7 @@ inline void build_skyline() {
 // A container yard at night: big, but every lane is broken up, so fights happen round corners instead of in a crowd.
 inline void build_depot() {
     using namespace paint;
-    arena.name = "Depot"; arena.train = false; arena.drop = false; arena.tallest = 7;
+    arena.name = "Depot"; arena.train = false; arena.drop = false; arena.tallest = 7; arena.hx = 39; arena.hz = 29;
     arena.sky = {norm({-0.3f, 0.62f, 0.72f}), hex(0xFFB070) * 0.7f, hex(0x05070F), hex(0x1E2A44), hex(0x48607E) * 0.6f, hex(0x3A3028) * 0.5f, 0.007f, V3{1.0f, 0.56f, 0.24f} * 2.4f};
     const V3 concrete = hex(0x6D6A66), rust = hex(0xA4442E), cobalt = hex(0x2F5DA8), mustard = hex(0xC99A2E), teal = hex(0x2E7F7A), grey = hex(0x7C8088), steel = hex(0x55595F);
     const V3 can[5] = {rust, cobalt, mustard, teal, grey};

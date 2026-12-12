@@ -5,6 +5,7 @@
 constexpr int PLAYERS = 8;
 constexpr float TICK = 1 / 60.f, LIFE = 20, FINAL_LIFE = 10, FINAL = 45;
 constexpr float GRAVITY = 20, RUN = 8, FLOW = 3.5f, SLIDE = 11.5f, TOP_SPEED = 16, JOG = 0.62f, SPRINT_UP = 1.1f, JUMP = 7.6f, STEP = 0.55f, CLIMB = 1.65f, VAULT_UP = 1.35f, MANTLE_UP = 2.3f, HARD_FALL = 9.5f, WIDE = 0.4f, TALL = 1.8f, LOW = 1.2f;
+constexpr float RESPAWN = 3; // seconds dead: the death cam watches your killer this long
 constexpr float REWIND_COST = 5, REWIND_TIME = 0.35f, REWIND_BACK = 2.5f, REWIND_WAIT = 4;
 constexpr float EARSHOT = 14, WARN = 8; // how far ticking carries; below WARN seconds you sense the nearest enemy
 constexpr float HX = 40, HZ = 30; // half the biggest arena's size
@@ -34,22 +35,22 @@ enum { NO_POWER, BLINK, QUAKE, CLOAK, UNSTOPPABLE, STASIS, DOUBLE, ZERO_HOUR };
 // Everything is a multiple of normal, except hp and leech. power is what F does, every `wait` seconds.
 struct Style { const char *name, *what; int tier; float dmg, speed, hp, dash, clock, steal, leech; int power; float wait; const char* does; };
 inline const Style STYLES_[] = {
-    {"Street", "No edge yet.", COMMON, 1, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Drifter", "4% faster", COMMON, 1, 1.04f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Scrapper", "5% more damage", COMMON, 1.05f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Tough", "10 more health", COMMON, 1, 1, 10, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Boxer", "10% more damage", RARE, 1.10f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Runner", "8% faster", RARE, 1, 1.08f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Iron", "20 more health", RARE, 1, 1, 20, 1, 1, 1, 0, NO_POWER, 0, ""},
-    {"Pickpocket", "Steals 60% more time", RARE, 1, 1, 0, 1, 1, 1.6f, 0, NO_POWER, 0, ""},
-    {"Volt", "6% faster, dash recharges 30% faster", EPIC, 1, 1.06f, 0, 0.7f, 1, 1, 0, BLINK, 8, "Blink: jump seven metres forward"},
-    {"Quake", "10% more damage", EPIC, 1.10f, 1, 0, 1, 1, 1, 0, QUAKE, 10, "Quake: knock everyone near you flying"},
-    {"Leech", "Heals for a quarter of the damage you do", EPIC, 1, 1, 0, 1, 1, 1, 0.25f, NO_POWER, 0, ""},
-    {"Phantom", "8% faster, 6% more damage", LEGENDARY, 1.06f, 1.08f, 0, 1, 1, 1, 0, CLOAK, 14, "Cloak: almost invisible for three seconds"},
-    {"Titan", "30 more health, 10% more damage", LEGENDARY, 1.10f, 1, 30, 1, 1, 1, 0, UNSTOPPABLE, 14, "Unstoppable: nothing moves or stuns you for three seconds"},
-    {"Chrono", "Your clock runs 20% slower", LEGENDARY, 1, 1.04f, 0, 1, 0.8f, 1, 0, STASIS, 13, "Stasis: slow everyone near you"},
-    {"Paradox", "10% more damage, 6% faster", MYTHIC, 1.10f, 1.06f, 0, 0.85f, 1, 1.3f, 0, DOUBLE, 9, "Double: send out an echo without rewinding"},
-    {"Zero Hour", "8% faster, clock runs 15% slower", MYTHIC, 1.05f, 1.08f, 10, 1, 0.85f, 1, 0, ZERO_HOUR, 15, "Zero Hour: freeze everyone near you"},
+    {"Unset", "A watch nobody has set yet. No edge.", COMMON, 1, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Quickset", "4% faster. Named for the crown that jumps the hour hand.", COMMON, 1, 1.04f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Hard Tick", "5% more damage. A loud, heavy beat.", COMMON, 1.05f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Shockproof", "10 more health. Built to take a knock.", COMMON, 1, 1, 10, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Heavy Movement", "10% more damage. The thickest gears there are.", RARE, 1.10f, 1, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Gaining", "8% faster. A watch that runs fast is gaining.", RARE, 1, 1.08f, 0, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Steel Case", "20 more health. Armour round the works.", RARE, 1, 1, 20, 1, 1, 1, 0, NO_POWER, 0, ""},
+    {"Borrowed Time", "Steals 60% more time from behind.", RARE, 1, 1, 0, 1, 1, 1.6f, 0, NO_POWER, 0, ""},
+    {"Skip", "6% faster, dash recharges 30% faster. A quartz hand skips from second to second.", EPIC, 1, 1.06f, 0, 0.7f, 1, 1, 0, BLINK, 8, "Blink: jump seven metres forward"},
+    {"Grand Strike", "10% more damage. The clock that strikes the hour.", EPIC, 1.10f, 1, 0, 1, 1, 1, 0, QUAKE, 10, "Quake: knock everyone near you flying"},
+    {"Self-Winding", "Heals for a quarter of the damage you do. Powered by your own moving.", EPIC, 1, 1, 0, 1, 1, 1, 0.25f, NO_POWER, 0, ""},
+    {"Skeleton", "8% faster, 6% more damage. A watch you can see straight through.", LEGENDARY, 1.06f, 1.08f, 0, 1, 1, 1, 0, CLOAK, 14, "Cloak: almost invisible for three seconds"},
+    {"Perpetual", "30 more health, 10% more damage. Never needs setting, never stops.", LEGENDARY, 1.10f, 1, 30, 1, 1, 1, 0, UNSTOPPABLE, 14, "Unstoppable: nothing moves or stuns you for three seconds"},
+    {"Slow Beat", "Your clock runs 20% slower. Fewer ticks to the hour.", LEGENDARY, 1, 1.04f, 0, 1, 0.8f, 1, 0, STASIS, 13, "Stasis: slow everyone near you"},
+    {"Split Second", "10% more damage, 6% faster. Two hands, one of them doubles back.", MYTHIC, 1.10f, 1.06f, 0, 0.85f, 1, 1.3f, 0, DOUBLE, 9, "Double: send out an echo without rewinding"},
+    {"Midnight", "8% faster, clock runs 15% slower. The moment every hand stops.", MYTHIC, 1.05f, 1.08f, 10, 1, 0.85f, 1, 0, ZERO_HOUR, 15, "Midnight: freeze everyone near you"},
 };
 constexpr int STYLE_COUNT = 16;
 // Leagues: you are matched by the best style you own. These are how good the bots are when they fill in.

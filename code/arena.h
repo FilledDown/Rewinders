@@ -16,6 +16,7 @@ struct Arena {
     const char* name = "";
     bool train = false, drop = false; // drop: there is a long way to fall
     float tallest = 6;                // bots don't climb above this
+    float hx = 30, hz = 22;            // how far from the middle anyone can go: inside the outer walls
     Sky sky;
     std::vector<V3> lamps;
     std::vector<Box> boxes;

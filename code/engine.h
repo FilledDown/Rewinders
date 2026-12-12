@@ -4,6 +4,7 @@
 #include <map>
 #include "names.h"
 #include "steam.h"
+#include "accounts.h"
 #include "audio.h"
 #include "shaders.h"
 
@@ -135,7 +136,7 @@ static Prog make_prog(const char* vs, const char* fs) {
     auto loc = [&](const char* n) { return glGetUniformLocation(p.id, n); };
     p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.D = loc("uD"); p.mode = loc("uMode"); p.bones = loc("uBones");
     glUseProgram(p.id);
-    glUniform1i(loc("uT"), 0); glUniform1i(loc("uBloom"), 1); glUniform1i(loc("uRays"), 2); glUniform1i(loc("uShadow"), 3);
+    glUniform1i(loc("uT"), 0); glUniform1i(loc("uBloom"), 1); glUniform1i(loc("uRays"), 2); glUniform1i(loc("uShadow"), 3); glUniform1i(loc("uAva"), 4);
     return p;
 }
 struct Target { GLuint fbo = 0, tex = 0; int w = 0, h = 0; };
@@ -152,13 +153,14 @@ static void make_target(Target& t, int w, int h) {
 
 struct Save {
     float volume = 0.7f, music = 0.6f, sens = 1, fov = 103, tilt = 1, shake = 0.6f, fx = 1;
-    int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, findable = 1, streamer = 0, anon = 0, // privacy: friends can find your rooms by name; hide others' names; hide yours online
+    int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, findable = 1, streamer = 0, anon = 0, pics = 1, // pics: show other players' pictures
+         // privacy: friends can find your rooms by name; hide others' names; hide yours online
          bots = 1, mode = 0, map = 0;
     int glove = 0, style = 0, paint = 0, trail = 0, finisher = 0, title = 0;
     int xp = 0, games = 0, wins = 0, best = 0, kills = 0, deaths = 0, rewinds = 0, stomps = 0, smashes = 0, parries = 0, steals = 0, hazards = 0, streak = 0, with[4] = {};
     int coins = 0, rolls = 3, to_roll = 0, form = 0; // to_roll: kills since the last roll
     int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // what you own, one bit each
-    int signed_in = 0, learned = 0; // learned: hints you've shown you know, one bit each
+    int signed_in = 0, learned = 0, name_day = -100; // name_day: when you last changed your name (once a week) // learned: hints you've shown you know, one bit each
     int victory = 0, victories = 1, aura = 0, auras = 1, skin = 0, skins = 1; // skins: glove skins owned, one bit each // auras: drip owned, one bit each // the victory animation you use, and the ones you own
     int day = -1, day_base = 0, day_done = 0; // the daily job: which day, the count it started from, whether it's been paid
     std::string name = "Player", server;
@@ -166,22 +168,17 @@ struct Save {
 static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, where it lives, smallest, largest
     Save& s = save;
     f("volume", 0, &s.volume, 0, 1); f("music", 0, &s.music, 0, 1); f("sens", 0, &s.sens, 0.2f, 3); f("fov", 0, &s.fov, 80, 125); f("tilt", 0, &s.tilt, 0, 1.5f); f("shake", 0, &s.shake, 0, 1); f("fx", 0, &s.fx, 0, 1);
-    f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("hints", &s.hints, 0, 0, 1); f("own_music", &s.own_music, 0, 0, 1); f("findable", &s.findable, 0, 0, 1); f("streamer", &s.streamer, 0, 0, 1); f("anon", &s.anon, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 2);
+    f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("hints", &s.hints, 0, 0, 1); f("own_music", &s.own_music, 0, 0, 1); f("findable", &s.findable, 0, 0, 1); f("streamer", &s.streamer, 0, 0, 1); f("anon", &s.anon, 0, 0, 1); f("pics", &s.pics, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 2);
     f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 9); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 9); f("finisher", &s.finisher, 0, 0, 9); f("victory", &s.victory, 0, 0, 9); f("aura", &s.aura, 0, 0, 9); f("skin", &s.skin, 0, 0, 23); f("title", &s.title, 0, 0, 20);
     f("xp", &s.xp, 0, 0, 1e8f); f("games", &s.games, 0, 0, 1e8f); f("wins", &s.wins, 0, 0, 1e8f); f("best", &s.best, 0, 0, 1e4f); f("kills", &s.kills, 0, 0, 1e8f); f("deaths", &s.deaths, 0, 0, 1e8f);
     f("rewinds", &s.rewinds, 0, 0, 1e8f); f("stomps", &s.stomps, 0, 0, 1e8f); f("smashes", &s.smashes, 0, 0, 1e8f); f("parries", &s.parries, 0, 0, 1e8f); f("steals", &s.steals, 0, 0, 1e8f); f("hazards", &s.hazards, 0, 0, 1e8f); f("streak", &s.streak, 0, 0, 1e4f);
     f("coins", &s.coins, 0, 0, 1e7f); f("rolls", &s.rolls, 0, 0, 1e5f); f("to_roll", &s.to_roll, 0, 0, 9); f("form", &s.form, 0, 0, 15);
-    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("auras", &s.auras, 0, 1, 1023); f("skins", &s.skins, 0, 1, 16777215); f("signed_in", &s.signed_in, 0, 0, 1); f("learned", &s.learned, 0, 0, 1023);
+    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("auras", &s.auras, 0, 1, 1023); f("skins", &s.skins, 0, 1, 16777215); f("signed_in", &s.signed_in, 0, 0, 1); f("name_day", &s.name_day, 0, -100, 1e7f); f("learned", &s.learned, 0, 0, 1023);
     f("day", &s.day, 0, -1, 1e7f); f("day_base", &s.day_base, 0, 0, 1e8f); f("day_done", &s.day_done, 0, 0, 1);
     f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
 }
-static std::string save_path() {
-    char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
-    std::string d = std::string(a ? a : ".") + "\\Rewinders";
-    free(a);
-    CreateDirectoryA(d.c_str(), nullptr);
-    return d + "\\save.txt";
-}
+static std::string account; // who's signed in; empty: nobody, so nothing can be played or saved
+static std::string save_path() { return account.empty() ? "" : accounts::folder(account) + "\\save.txt"; }
 // A seal over every whole number in the save (coins, what you own, your stats), so editing the file by hand is noticed.
 // shortcut: the recipe is in the open-source code, so this stops casual editing, not a determined cheat; that needs accounts on a server.
 static uint32_t save_seal() {
@@ -198,7 +195,8 @@ static std::wstring music_dir() { // where your own songs go
     return d;
 }
 static void load_save() {
-    FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "r")) return;
+    const std::string path = save_path();
+    FILE* f; if (testing || path.empty() || fopen_s(&f, path.c_str(), "r")) return;
     char key[32], val[64];
     std::map<std::string, std::string> got;
     int c = fgetc(f); ungetc(c, f);
@@ -233,7 +231,8 @@ static void load_save() {
     if (got.count("name")) save.name = clean_name(got["name"], "Player");
 }
 static void write_save() {
-    FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
+    const std::string path = save_path();
+    FILE* f; if (testing || path.empty() || fopen_s(&f, path.c_str(), "w")) return;
     each_number([&](const char* k, int* n, float* x, float, float) { n ? fprintf(f, "%s %d\n", k, *n) : fprintf(f, "%s %g\n", k, *x); });
     fprintf(f, "name %s\n", save.name.c_str());
     if (!save.server.empty()) fprintf(f, "server %s\n", save.server.c_str());

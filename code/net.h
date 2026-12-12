@@ -11,7 +11,7 @@ namespace net {
 constexpr uint32_t MAGIC = 0x52574E06; // change the last digits whenever a packet changes shape
 constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
-enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK };
+enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK, PIC };
 
 struct Head { uint32_t magic = MAGIC, kind = 0; };
 struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0, aura = 0, skin = 0; char name[16] = ""; };
@@ -22,7 +22,10 @@ struct Inputs : Head { uint32_t newest = 0; int glove = 0; Press in[KEEP]; };
 struct State : Head { uint32_t id = 0, acked = 0; int map = 0; Match match; Body body[PLAYERS]; };
 struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
 struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0, tier = -1; char room[24] = ""; uint8_t locked = 0, findable = 1; }; // tier: which league, or -1 for a room between friends
-struct Ask : Head { char who[16] = ""; };       // rooms hosted by someone with this name
+struct Ask : Head { char who[16] = ""; };
+constexpr int PIC_BYTES = 32 * 32 * 3;
+struct Pic : Head { int slot = 0; uint8_t px[PIC_BYTES]; }; // a profile picture, 32 by 32
+inline uint8_t pics[PLAYERS][PIC_BYTES]; inline bool pic_new[PLAYERS]; // pictures that have arrived, waiting to go on screen       // rooms hosted by someone with this name
 struct Pick : Head { uint32_t ip = 0, port = 0; }; // take me to this room, and tell its router I'm coming
 struct Rooms : Head { int count = 0; struct { Here what; uint32_t ip, port; } r[8]; };
 // A password never travels as itself: both ends scramble it with the room's name first.
@@ -79,13 +82,14 @@ struct Socket {
     }
 };
 inline bool same(const sockaddr_in& a, const sockaddr_in& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
-alignas(16) inline char buffer[8192];
+alignas(16) inline char buffer[65536]; // as big as a UDP packet can be: the match state outgrew 8 KB once, and guests silently stopped hearing it
 static_assert(sizeof(State) < 8192 && sizeof(Events) < 8192);
 template <class T> inline const T* as(int n) { return n == (int)sizeof(T) ? (const T*)buffer : nullptr; } // only if it is exactly the right size
 
 // --- the one running the match -----------------------------------------------------
 struct Host {
-    struct Peer { sockaddr_in at; int slot; Look_ look; uint32_t newest = 0, used = 0; Press ring[64] = {}; Input last; double heard = 0; };
+    struct Peer { sockaddr_in at; int slot; Look_ look; uint32_t newest = 0, used = 0; Press ring[64] = {}; Input last; double heard = 0; bool pic = false; };
+    uint8_t mine[PIC_BYTES] = {}; bool have_mine = false; uint32_t pic_turn = 0; // the host's own picture, and whose picture goes out next
     Socket sock;
     std::vector<Peer> peers;
     std::deque<Event> recent;
@@ -133,7 +137,8 @@ struct Host {
                 who->look.glove = std::clamp(q->glove, 0, 3);
                 Player& p = w.pl[who->slot];
                 if (!p.alive || w.countdown > 0) p.glove = who->look.glove;
-            } else if (kind == BYE && who) leave(w, size_t(who - peers.data()));
+            } else if (auto* q = as<Pic>(n); q && who && kind == PIC) { memcpy(pics[who->slot], q->px, PIC_BYTES); pic_new[who->slot] = true; who->pic = true; } // only ever into their own slot
+            else if (kind == BYE && who) leave(w, size_t(who - peers.data()));
         }
         for (size_t k = 0; k < peers.size();) if (now - peers[k].heard > GONE) leave(w, k); else k++;
     }
@@ -152,9 +157,17 @@ struct Host {
         Events ev; ev.count = (int)recent.size(); ev.first = events - (uint32_t)recent.size() + 1;
         for (int i = 0; i < ev.count; i++) ev.e[i] = recent[i];
         for (auto& p : peers) { st.acked = p.used; sock.send(st, STATE, p.at); sock.send(ev, EVENTS_, p.at); }
+        if (states % 30 == 0 && !peers.empty()) { // twice a second, one picture goes round to everyone
+            static Pic pic; const uint32_t k = pic_turn++ % (peers.size() + 1);
+            if (k == peers.size()) { if (!have_mine) return; pic.slot = host_slot; memcpy(pic.px, mine, PIC_BYTES); }
+            else { if (!peers[k].pic) return; pic.slot = peers[k].slot; memcpy(pic.px, pics[peers[k].slot], PIC_BYTES); }
+            for (auto& p : peers) sock.send(pic, PIC, p.at);
+        }
     }
+    int host_slot = 0;
 };
 
+static_assert(sizeof(State) < 60000 && sizeof(Rooms) < 60000, "a packet is too big for UDP");
 // --- everyone else --------------------------------------------------------------------
 struct Client {
     Socket sock;
@@ -163,6 +176,7 @@ struct Client {
     int slot = -1, map = 0;
     bool full = false, ended = false, wrong = false;
     uint32_t key = 0; // the password for the room you're knocking on, scrambled
+    uint8_t mine[PIC_BYTES] = {}; bool have_mine = false; double pic_sent = -9;
     uint32_t seq = 0, state = 0, event = 0;
     Input sent[128];
     double heard = 0, asked = 0;
@@ -221,6 +235,7 @@ struct Client {
         return false;
     }
     void receive(World& w, double now) {
+        if (slot >= 0 && have_mine && now - pic_sent > 3) { pic_sent = now; static Pic p; p.slot = slot; memcpy(p.px, mine, PIC_BYTES); sock.send(p, PIC, host); } // yours, to the host, now and then
         sockaddr_in from;
         while (int n = sock.get(buffer, sizeof buffer, from)) {
             if (!same(from, host)) continue;
@@ -230,6 +245,7 @@ struct Client {
             else if (kind == FULL) full = true;
             else if (kind == WRONG) wrong = true;
             else if (kind == BYE) ended = true;
+            else if (auto* q = as<Pic>(n); q && kind == PIC && q->slot >= 0 && q->slot < PLAYERS && q->slot != slot) { memcpy(pics[q->slot], q->px, PIC_BYTES); pic_new[q->slot] = true; }
             else if (auto* q = as<State>(n); q && kind == STATE && slot >= 0 && q->id > state) apply(w, *q);
             else if (auto* q = as<Events>(n); q && kind == EVENTS_ && slot >= 0 && state) {
                 for (int i = 0; i < std::clamp(q->count, 0, EVENTS); i++) {
@@ -238,7 +254,7 @@ struct Client {
                     event = id;
                     Event e = q->e[i];
                     e.a = std::clamp(e.a, -1, PLAYERS - 1); e.b = std::clamp(e.b, -1, PLAYERS - 1); e.n = std::clamp(e.n, 0, HOWS - 1);
-                    if (e.type >= 0 && e.type <= E_ECHO && !own(e)) w.events.push_back(e);
+                    if (e.type >= 0 && e.type <= E_COUNTER && !own(e)) w.events.push_back(e);
                 }
             }
         }

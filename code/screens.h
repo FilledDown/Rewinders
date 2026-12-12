@@ -55,6 +55,11 @@ static void ui_image(float x, float y, float w, float h, int tile, float alpha =
     const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
     for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], 2 + (tile % PIC_COLS + 0.015f + 0.97f * k[0]) / PIC_COLS, (tile / PIC_COLS + 0.015f + 0.97f * (1 - k[1])) / PIC_COLS, 1, 1, 1, alpha});
 }
+static void ui_avatar(float x, float y, float w, int slot, float alpha = 1) { // a profile picture, square, with a thin dark edge
+    ui_rect(x - 2, y - 2, w + 4, w + 4, {0, 0, 0, 0.6f * alpha});
+    const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    for (auto& k : q) ui.push_back({x + w * k[0], y + w * k[1], 6 + (slot + 0.004f + 0.992f * k[0]) / avatar::SLOTS, 0.004f + 0.992f * k[1], 1, 1, 1, alpha});
+}
 static void ui_photo(float x, float y, float w, float h, int map, float bright = 1, float alpha = 1) {
     const float q[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
     for (auto& k : q) ui.push_back({x + w * k[0], y + h * k[1], 4 + (map + k[0]) * 512.f / PIC_SHEET, (PIC_PHOTOS + 288 * (1 - k[1])) / float(PIC_SHEET), bright, bright, bright, alpha});
@@ -252,7 +257,7 @@ static void page_styles(float t) {
         ui_rect(x, yy, 134, 76, {0.05f, 0.05f, 0.06f, 0.72f + 0.2f * a}); if (own) ui_grad(x, yy + 20, 134, 56, fade(k, 0), fade(k, 0.18f + 0.2f * a + (on ? 0.2f : 0)), false);
         ui_rect(x, yy + 73, 134, 3, fade(k, own ? 1 : 0.25f));
         ui_image(x + 62, yy + 2, 74, 74, PIC_STYLE + i, own ? 1.f : 0.22f);
-        ink(BIG, x + 10, yy + 10, 21, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); ink(SMALL, x + 10, yy + 44, 13, on ? "Yours" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, 0.5f));
+        { const float px_ = std::min(21.f, 21 * 116 / std::max(1.f, text_w(BIG, 21, up(q.name)))); ink(BIG, x + 10, yy + 10 + (21 - px_) * 0.5f, px_, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); } // long names shrink to fit ink(SMALL, x + 10, yy + 44, 13, on ? "Yours" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, 0.5f));
         reveal(from, t, i / 3, 26);
         if (over) look = i;
     }
@@ -261,7 +266,11 @@ static void page_styles(float t) {
 }
 
 // --- the shop: looks only, never anything that helps you win ----------------------------------
-static const char* FIGHTERS[FIGHTER_COUNT] = {"Ash", "Circuit", "Oni", "Kitsune", "Revenant", "Bulwark", "Static", "Ronin", "Monarch", "Vandal"};
+// Every fighter is named for a part of a watch, because in this game a watch is your life.
+static const char* FIGHTERS[FIGHTER_COUNT] = {"Ratchet", "Flyback", "Mainspring", "Moonphase", "Pendulum", "Bezel", "Quartz", "Sundial", "Crown", "Lume"};
+static const char* FIGHTER_WHY[FIGHTER_COUNT] = {"A ratchet only turns one way. Never back.", "A stopwatch hand that snaps back to zero and goes again.", "The spring that drives the whole watch. Pure force.",
+    "The dial that shows the moon. Out after dark.", "Swings away, always swings back.", "The steel ring that guards the face.", "Runs on a crystal and a buzz of current.",
+    "The oldest clock: a shadow under the sun.", "The knob you wind a watch with. Sits on top.", "The glow paint on the hands, so you can read them in the dark."};
 static const char* AURAS[AURA_COUNT] = {"None", "Wildfire", "Frostbite", "Halo", "Block Crown", "Orbit", "Storm", "Smoke", "Stardust", "Void Wings"};
 static const char* VICTORIES[VICTORY_COUNT] = {"Cool", "Flex", "Shadowbox", "Clock Check", "Bow", "Taunt", "Point", "Two Step", "Champion", "Kneel"};
 static const char* PAINT_NAMES[PAINT_COUNT] = {"Cobalt", "Acid", "Amber", "Violet", "Ember", "Cyan", "Steel", "Hot pink", "Crimson", "Mint", "Bone", "Gold"};
@@ -405,6 +414,7 @@ static void page_shop(float t) {
     const int price = shop_price(sh.shelf, i, q.cost[i]);
     const bool own = *q.own >> i & 1, on = own && *q.worn == i, can = save.coins >= price;
     ui_grad(VW * 0.45f, VH - 300, VW * 0.55f, 300, {0.02f, 0.02f, 0.03f, 0}, {0.02f, 0.02f, 0.03f, 0.9f}, false);
+    if (sh.shelf == 0) ink(SMALL, VW - 48, 462, 14, FIGHTER_WHY[i], SOFT, 2); // why it's called that
     ink(BIG, VW - 48, 486, 44, up(q.names[i]), WHITE, 2);
     if (own) ink(SMALL, VW - 48, 538, 17, on ? "Wearing it" : "Yours already", SOFT, 2); else { std::string c = thousands(price) + " coins"; ink(SMALL, VW - 48, 538, 18, c, can ? ACCENT : Col{1, 0.45f, 0.4f}, 2); coin(VW - 62 - text_w(SMALL, 18, c), 548, 8); }
     if (big_button("till", VW - 298, 568, 250, 58, on ? "WEARING" : own ? "WEAR IT" : can ? "BUY" : "NOT ENOUGH", 28, ACCENT, !on && (own || can))) {
@@ -511,6 +521,8 @@ static void page_friends(float t) {
         found_rooms.clear(); chosen_room = -1; room_asked = true; typing.clear();
         if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), find_who.c_str(), now());
     }
+    for (size_t k = 0, x = 0; k < friends::list.size() && x < 5; k++, x++) if (chip("fq" + std::to_string(k), rx + x * 118.f, 280, 112, friends::list[k], find_who == friends::list[k])) { // your friends, one click away
+        find_who = friends::list[k]; found_rooms.clear(); chosen_room = -1; room_asked = true; if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), find_who.c_str(), now()); }
     if (room_asked && !save.server.empty() && !room_going) guest.rooms_heard(found_rooms);
     { static float waited = 0; // on our way to a friend's room through the match server
         if (!room_going) waited = 0; else if (guest.seeking && guest.found(now())) { room_going = false; become_guest(); } else if ((waited += ui_dt) > 6) { room_going = false; guest.close(); net_note = "Couldn't reach that room. Is it still open?"; } }
@@ -518,7 +530,7 @@ static void page_friends(float t) {
     std::vector<std::pair<net::Here, std::string>> list; // room, where (an address, or "" for the server's)
     for (auto& r : found_rooms) list.push_back({r.first, ""});
     for (auto& it : finder.games) if (it.what.tier < 0 && (find_who.empty() || net::same_name(it.what.name, find_who.c_str()))) list.push_back({it.what, it.ip});
-    y = 290;
+    y = friends::list.empty() ? 290.f : 324.f;
     if (list.empty()) para(rx, y, 14, rw, room_asked ? (save.server.empty() ? "No rooms by that name on your network. To find friends anywhere, set a match server below." : "No rooms by that name yet. They have to be hosting, and have Friends can find my rooms switched on.") : "Rooms on your network show up here. Search a name to find a friend's.", SOFT);
     for (size_t k = 0; k < list.size() && k < 6; k++) {
         const auto& h = list[k].first; const int id = list[k].second.empty() ? int(k) : 1000 + int(k);
@@ -553,7 +565,6 @@ static void page_progress(float t) {
     size_t from = ui.size();
     float f; const int l = level(&f);
     const int need = (2 * l - 1) * 60, have = int(f * need);
-    ink(BIG, 48, 112, 48, "PROGRESS", WHITE); ink(SMALL, 50, 166, 17, "Every fight you win counts. Click a finished title to wear it by your name.", SOFT);
     reveal(from, t, 0);
     from = ui.size(); // your level, as a big block
     card_back(48, 210, 300, 150, 0.5f, ACCENT);
@@ -638,8 +649,8 @@ static void score_rows(float x, float y, float w) {
         float yy = y + k * 40.f;
         Col c = o[k] == ME ? ACCENT : WHITE;
         rule_(x, yy, w);
-        ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k])); ui_image(x + 36, yy + 2, 36, 36, PIC_FACE + p.style);
-        ink(SMALL, x + 78, yy + 9, 19, shown_name(o[k]), c); ink(SMALL, x + w - 130, yy + 13, 14, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); if (o[k] == ME && save.title) ink(SMALL, x + 88 + text_w(SMALL, 19, p.name), yy + 13, 14, FEATS[save.title - 1].name, SOFT); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
+        ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k])); ui_avatar(x + 38, yy + 5, 30, o[k]);
+        ink(SMALL, x + 78, yy + 9, 19, shown_name(o[k]), c); ink(SMALL, x + w - 100, yy + 13, 13, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
     }
 }
 #include "home.h"
@@ -648,10 +659,10 @@ static void draw_menus() {
     static float open = 0, page_t = 0, line_x = 330, line_w = 40;
     if (g.state != last) { last = g.state; open = 0; g.tab = 0; g.page.clear(); typing.clear(); setup = SETUP_NONE; }
     open += ui_dt; page_t += ui_dt;
-    if (g.state == MENU && (!save.signed_in || profile_open)) { static float since = 0; static bool was = false; if (!was) since = 0; was = true; since += ui_dt; draw_sign_in(since); return; }
+    if (g.state == MENU && account.empty()) { static float since = 0; static bool was = false; if (!was) since = 0; was = true; since += ui_dt; draw_sign_in(since); return; }
     if (g.state == MENU || g.state == PAUSE) {
         const bool menu = g.state == MENU;
-        static const std::vector<std::string> HOME = {"Home", "Community", "Styles", "Shop", "Loadout", "Progress", "Settings", "Profile", "Quit"}, HALT = {"Resume", "Loadout", "Settings", "Leave match"};
+        static const std::vector<std::string> HOME = {"Home", "Community", "Styles", "Shop", "Loadout", "Settings", "Profile"}, HALT = {"Resume", "Loadout", "Settings", "Leave match"};
         const auto& names = menu ? HOME : HALT;
         std::string page = !menu && !g.tab ? "" : names[g.tab];
         const bool staged = page == "Home" || page ==  "Loadout" || page == "Shop" || page == "Styles" || page == "Moves"; // the fighter has the middle to themselves
@@ -660,7 +671,7 @@ static void draw_menus() {
         ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, page == "Shop" ? 0.35f : page == "Moves" ? 0.95f : 0.8f}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(0, VH - 220, VW, 220, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.75f}, false);
         float right = warmth("right", page == "Loadout" || page == "Styles", 10);
         if (right > 0.01f) ui_grad(VW * 0.62f, 84, VW * 0.38f, VH - 84, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.85f * right}, true);
-        if (plain > 0.01f) ui_rect(0, 84, page == "Community" || page == "Settings" || page == "Progress" || page == "Profile" ? VW : 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
+        if (plain > 0.01f) ui_rect(0, 84, page == "Community" || page == "Settings" || page == "Profile" ? VW : 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
         ui_rect(0, 0, VW, 84, {0.03f, 0.03f, 0.035f, 0.78f});
         if (page != "Home" || setup) logo(48, 32, 4.4f, 9, true);
         float x = 296, want_x = x, want_w = 40;
@@ -685,12 +696,12 @@ static void draw_menus() {
             const float pw = std::max(text_w(SMALL, 16, save.name), text_w(SMALL, 12, sub)) + 50, px_ = cx_ - 22 - pw;
             const bool over = hover(px_, 16, pw, 52); const float a = warmth("profile", over);
             ui_rect(px_, 16, pw, 52, {1, 1, 1, 0.04f + 0.08f * a}); if (g.page == "Profile") ui_rect(px_, 66, pw, 2, ACCENT);
-            block(px_ + 10, 30, 18, raw(PAINTS[save.paint]), blend(raw(PAINTS[save.paint]), LINE, 0.5f));
+            ui_avatar(px_ + 8, 24, 28, avatar::MINE);
             ink(SMALL, px_ + 40, 22, 16, save.name, blend(SOFT, WHITE, 0.6f + 0.4f * a)); ink(SMALL, px_ + 40, 44, 12, sub, save.rolls ? ACCENT : SOFT);
             if (clicked(over)) pick_ = int(std::find(HOME.begin(), HOME.end(), "Profile") - HOME.begin());
         }
         if (!menu && (pick_ == 0 || (hit[VK_RETURN] && open > 0.2f))) { g.state = PLAY; capture(true); return; }
-        if (pick_ == (int)names.size() - 1) { if (menu) running = false; else to_menu(); return; }
+        if (!menu && pick_ == (int)names.size() - 1) { to_menu(); return; } // Leave match. Quitting the game is a button on Home.
         if (pick_ >= 0 && (reel.t < 0 || reel.t > REEL_TIME)) { g.tab = pick_; reel.t = -1; if (setup) close_setup(); }
         page = !menu && !g.tab ? "" : names[g.tab];
         if (page != g.page) { g.page = page; page_t = 0; typing.clear(); net_note.clear(); }
@@ -699,7 +710,7 @@ static void draw_menus() {
         g.try_style = save.style; g.try_paint = save.paint;
         size_t from = ui.size();
         if (setup) draw_setup();
-        else if (page == "Home") page_home(page_t); else if (page == "Community") page_community(page_t); else if (page == "Progress") page_progress(page_t); else if (page == "Settings") page_settings(page_t); else if (page == "Profile") page_profile(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
+        else if (page == "Home") page_home(page_t); else if (page == "Community") page_community(page_t); else if (page == "Settings") page_settings(page_t); else if (page == "Profile") page_profile(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
         if (menu) draw_reel();
         if (!menu && page.empty()) { ink(BIG, VW / 2, 300, 44, "PAUSED", WHITE, 1); if (big_button("resume", VW / 2 - 140, 380, 280, 68, "KEEP FIGHTING", 28)) { g.state = PLAY; capture(true); } }
     }
@@ -721,7 +732,7 @@ static void draw_menus() {
             const Player& p = g.w.pl[o[k]];
             float y = 178 + k * 43.f;
             Col c = o[k] == ME ? ACCENT : WHITE;
-            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_image(84, y + 2, 40, 40, PIC_FACE + p.style); ink(SMALL, 130, y + 10, 20, shown_name(o[k]), c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
+            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_avatar(86, y + 5, 32, o[k]); ink(SMALL, 130, y + 10, 20, shown_name(o[k]), c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
             reveal(from, t - 0.3f, k);
         }
         float rx = VW - 328;
@@ -775,6 +786,7 @@ static void flush_ui() {
     glUseProgram(p_ui.id);
     glUniform4f(p_ui.A, VW, VH, 0, 0);
     glActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, icons.tex);
+    avatar::ensure(); glActiveTexture(GL_TEXTURE0 + 4); glBindTexture(GL_TEXTURE_2D, avatar::tex);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, font_tex);
     glBindVertexArray(vao_ui);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_ui);

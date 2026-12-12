@@ -192,7 +192,7 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
             p.p.y = t + 0.0005f; p.ground = true; p.v.y = 0;
         }
     }
-    p.p.x = clampf(p.p.x, -HX + WIDE, HX - WIDE); p.p.z = clampf(p.p.z, -HZ + WIDE, HZ - WIDE);
+    p.p.x = clampf(p.p.x, -arena.hx + WIDE, arena.hx - WIDE); p.p.z = clampf(p.p.z, -arena.hz + WIDE, arena.hz - WIDE); // never past the map's own outer walls
     if (p.ground) for (auto& pad : arena.pads) if (hypotf(p.p.x - pad.x, p.p.z - pad.z) < 1.1f && fabsf(p.p.y - pad.y) < 0.4f) {
         p.v.y = 13; p.ground = land_ = false; p.slide = 0; k.air = 0; k.climb = 0.6f; k.last_wall = {};
         feed(p, 0.1f);

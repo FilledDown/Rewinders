@@ -134,7 +134,7 @@ static void draw_setup() {
     } else {
         const int tier = best_tier();
         ink(SMALL, 600, 584, 14, "YOUR LEAGUE", SOFT); ink(BIG, 600, 604, 34, up(TIER_NAMES[tier]), TIER_COL[tier]);
-        para(600, 648, 14, 290, "Set by the best style you own. Roll for better ones on the Styles page.", SOFT);
+        para(600, 648, 14, 290, "Set by your style. Roll for a rarer one on the Styles page.", SOFT);
         if (searching >= 0) {
             const float spin = g.time * 5;
             ui_slice(VW - 350, 616, 14, 19, spin, spin + 4, ACCENT);
@@ -145,31 +145,46 @@ static void draw_setup() {
     reveal(from, t, 8, 26);
 }
 
-// --- signing in: the name everyone sees over your head ---------------------------------------------
-static bool profile_open = false;
+
+// --- signing in: an account with a password, made the first time, remembered until you log out ----------------
+static int login_mode = -1; // 0: log in, 1: make an account
+static std::string login_user, login_pass, login_again, login_error;
+static void sign_in_as(const std::string& user, bool fresh) { // switches the whole game over to this account's progress
+    account = user; save = Save{}; load_save(); avatar::load_mine(); friends::load();
+    if (fresh) { save.name = user; save.name_day = today() - 7; save.signed_in = 1; write_save(); }
+    login_pass.clear(); login_again.clear(); login_error.clear(); typing.clear();
+    set_fullscreen(save.full); fresh_match(); g.w.countdown = 0; g.tab = 0;
+    audio::play(audio::OK, 0.7f);
+}
+static void log_out() { write_save(); accounts::forget(); account.clear(); save = Save{}; avatar::big.clear(); login_mode = 0; login_user.clear(); g.tab = 0; }
 static void draw_sign_in(float t) {
-    const bool editing = save.signed_in != 0;
-    ui_rect(0, 0, VW, VH, {0.025f, 0.025f, 0.03f, editing ? 0.94f : 1});
+    if (login_mode < 0) login_mode = accounts::list().empty() ? 1 : 0;
+    ui_rect(0, 0, VW, VH, {0.025f, 0.025f, 0.03f, 1});
     for (int k = -4; k < 30; k++) { float sx = k * 70 + fmodf(g.time * 12, 70.f); ui_tri(sx, VH, sx + 26, VH, sx + 326, 0, {1, 1, 1, 0.014f}); ui_tri(sx, VH, sx + 326, 0, sx + 300, 0, {1, 1, 1, 0.014f}); }
-    logo(VW / 2 - 280, 120, 11, editing ? 9 : t);
+    logo(VW / 2 - 280, 96, 11, t);
     size_t from = ui.size();
-    const float w = 560, x = VW / 2 - w / 2, y = 290;
-    card_back(x, y, w, 300, 0.5f, ACCENT);
-    ink(BIG, x + 30, y + 24, 38, editing ? "YOUR PROFILE" : "SIGN IN", WHITE);
-    ink(SMALL, x + 32, y + 72, 16, "Pick the name everyone sees over your head.", SOFT);
-    if (typing.empty() && t < 0.1f) typing = "signname"; // the cursor is already in the box
-    text_box("signname", x + 30, y + 112, w - 60, save.name, 12, "Your name", false);
-    { std::string kept; for (char c : save.name) if (name_char(c) && kept.size() < 12) kept += c; save.name = kept; } // letters, digits, _ and - only
-    const bool bad = rude(save.name), good = save.name.size() >= 3 && !bad;
-    ink(SMALL, x + 32, y + 160, 13, bad ? "That name isn't allowed. Pick another." : good ? std::to_string(save.name.size()) + " of 12 letters, digits, _ or -" : "At least 3 letters", good ? SOFT : Col{1, 0.45f, 0.4f});
-    // a little card of how you'll look to everyone else
-    const Col me = raw(PAINTS[save.paint]);
-    block(x + 32, y + 196, 26, me, blend(me, LINE, 0.5f)); ink(SMALL, x + 74, y + 196, 18, save.name.empty() ? "..." : save.name, WHITE); ink(SMALL, x + 74, y + 218, 13, "Level " + std::to_string(level()) + (save.title ? "   " + std::string(FEATS[save.title - 1].name) : ""), SOFT);
-    const bool go = big_button("signgo", x + w - 230, y + 196, 200, 64, editing ? "SAVE" : "PLAY", 30, ACCENT, good) || (good && hit[VK_RETURN]);
-    para(x, y + 320, 13, w, "Your name and progress are kept on this PC. Online accounts, so they follow you to any computer, come later.", SOFT);
-    if (editing && button("signback", VW - 168, 112, 120, 40, "Back   Esc", 16, false) || (editing && hit[VK_ESCAPE])) { profile_open = false; typing.clear(); }
+    const float w = 560, x = VW / 2 - w / 2, y = 250;
+    card_back(x, y, w, login_mode ? 372 : 316, 0.5f, ACCENT);
+    for (int i = 0; i < 2; i++) if (chip("lmode" + std::to_string(i), x + 30 + i * 150.f, y + 22, 142, i ? "Make an account" : "Log in", login_mode == i)) { login_mode = i; login_error.clear(); typing = "luser"; }
+    if (typing.empty() && t < 0.1f) typing = "luser";
+    ink(SMALL, x + 32, y + 78, 13, "NAME", SOFT);
+    text_box("luser", x + 30, y + 98, w - 60, login_user, 12, "Your name", false);
+    ink(SMALL, x + 32, y + 146, 13, "PASSWORD", SOFT);
+    text_box("lpass", x + 30, y + 166, w - 60, login_pass, 64, login_mode ? "At least 6 characters" : "Your password", false, true);
+    float by = y + 222;
+    if (login_mode) { text_box("lagain", x + 30, y + 214, w - 60, login_again, 64, "The same password again", false, true); by = y + 270; }
+    { std::string kept; for (char c : login_user) if (name_char(c) && kept.size() < 12) kept += c; login_user = kept; }
+    const bool enter = hit[VK_RETURN] && !typing.empty();
+    if (hit[VK_TAB]) typing = typing == "luser" ? "lpass" : typing == "lpass" && login_mode ? "lagain" : "luser";
+    if (big_button("lgo", x + 30, by, w - 60, 64, login_mode ? "MAKE ACCOUNT" : "LOG IN", 28) || enter) {
+        login_error = login_mode ? accounts::create(login_user, login_pass, login_again) : accounts::login(login_user, login_pass, now());
+        if (login_error.empty()) { const auto rows = accounts::list(); const auto* r = accounts::find(rows, login_user); sign_in_as(r ? r->user : login_user, login_mode == 1); return; }
+        audio::play(audio::NOPE, 0.7f);
+    }
+    if (!login_error.empty()) ink(SMALL, x + 32, by + 76, 15, login_error, Col{1, 0.45f, 0.4f});
+    para(x, y + (login_mode ? 396 : 340), 13, w, "Your account lives on this PC: it stays signed in until you log out, and each account keeps its own progress. Your password is never saved, only a scrambled fingerprint of it.", SOFT);
+    if (button("lquit", VW - 168, 24, 120, 40, "Quit game", 16, false)) running = false;
     reveal(from, t, 0, 0);
-    if (go) { save.signed_in = 1; profile_open = false; typing.clear(); write_save(); audio::play(audio::OK, 0.7f); }
 }
 // --- home --------------------------------------------------------------------------------------
 static void page_home(float t) {
@@ -184,6 +199,7 @@ static void page_home(float t) {
     ink(SMALL, 60, 338, 14, std::string(TIER_NAMES[tier]) + " league", TIER_COL[tier]);
     if (big_button("practice", 48, 368, 380, 66, "PRACTICE", 30, {0.93f, 0.92f, 0.88f})) open_setup(SETUP_PRACTICE);
     if (big_button("friends", 48, 448, 380, 56, "WITH FRIENDS", 24, {0.55f, 0.57f, 0.62f})) open_setup(SETUP_FRIENDS);
+    if (button("quit", 48, VH - 70, 160, 40, "Quit game", 16, false)) running = false;
     reveal(from, t - 0.2f, 1);
     // Today: the featured mode, the daily job, and what's new. Click any to go there.
     const float y = VH - 168, w = 254, gap = 14;
@@ -206,7 +222,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.1", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "THE ARMORY", WHITE); para(x + 14, yy + 68, 14, w - 28, "Glove skins, new every day. Rooms with passwords.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.2", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "ACCOUNTS", WHITE); para(x + 14, yy + 68, 14, w - 28, "Passwords, pictures, friends, a death cam.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -214,43 +230,58 @@ static void page_home(float t) {
 }
 
 // --- your profile: who you are, your numbers, and who can see what ---------------------------------
+static int profile_tab = 0;
+static void page_friends_list(float t);
+static void page_progress(float t);
 static void page_profile(float t) {
     size_t from = ui.size();
-    ink(BIG, 48, 112, 48, "PROFILE", WHITE); ink(SMALL, 50, 166, 17, steam::on ? "Signed in with Steam." : "Your account lives on this PC.", SOFT);
+    ink(BIG, 48, 112, 48, "PROFILE", WHITE);
+    static const char* TABS[3] = {"Account", "Progress", "Friends"};
+    for (int i = 0; i < 3; i++) if (chip("ptab" + std::to_string(i), 300 + i * 112.f, 122, 106, TABS[i], profile_tab == i)) profile_tab = i;
     reveal(from, t, 0);
+    if (profile_tab == 1) { page_progress(t); return; }
+    if (profile_tab == 2) { page_friends_list(t); return; }
     // You
     from = ui.size();
     const float lx = 48, lw = 400;
     float f; const int lv = level(&f);
     card_back(lx, 210, lw, 470, 0.5f, ACCENT);
-    const Col me = raw(PAINTS[save.paint]);
-    block(lx + 22, 232, 56, me, blend(me, LINE, 0.5f));
-    ink(BIG, lx + 100, 228, 34, save.name, WHITE);
-    ink(SMALL, lx + 102, 270, 14, save.title ? FEATS[save.title - 1].name : "No title yet", save.title ? Col{1, 0.78f, 0.28f} : SOFT);
-    ink(SMALL, lx + 22, 312, 14, "LEVEL " + std::to_string(lv), ACCENT); meter(lx + 22, 336, lw - 44, f);
+    static std::string pic_note;
+    ui_avatar(lx + 22, 228, 72, avatar::MINE);
+    ink(BIG, lx + 110, 228, 32, save.name, WHITE);
+    ink(SMALL, lx + 112, 268, 14, save.title ? FEATS[save.title - 1].name : "No title yet", save.title ? Col{1, 0.78f, 0.28f} : SOFT);
+    if (button("pic", lx + 110, 292, 150, 30, "Change picture", 14, false)) { const std::wstring file = avatar::choose(); if (!file.empty()) { pic_note = avatar::from_file(file); dress_avatars(); } }
+    if (!avatar::big.empty() && button("picx", lx + 268, 292, 90, 30, "Remove", 14, false)) { avatar::remove_mine(); dress_avatars(); pic_note.clear(); }
+    if (!pic_note.empty()) ink(SMALL, lx + 22, 326, 12, pic_note, Col{1, 0.45f, 0.4f});
+    ink(SMALL, lx + 22, 344, 14, "LEVEL " + std::to_string(lv), ACCENT); meter(lx + 22, 366, lw - 44, f);
     const Style& st = STYLES_[save.form];
-    ink(SMALL, lx + 22, 356, 14, std::string(st.name) + " style, " + TIER_NAMES[st.tier] + " league", TIER_COL[st.tier]);
-    ink(SMALL, lx + 22, 396, 13, "NAME", SOFT);
-    if (steam::on) ink(SMALL, lx + 22, 418, 16, "From your Steam account", WHITE);
+    ink(SMALL, lx + 22, 380, 14, std::string(st.name) + " style, " + TIER_NAMES[st.tier] + " league", TIER_COL[st.tier]);
+    ink(SMALL, lx + 22, 410, 13, "NAME", SOFT);
+    if (steam::on) ink(SMALL, lx + 22, 430, 16, "From your Steam account", WHITE);
     else {
         static std::string draft; static bool fresh = true;
-        if (fresh || typing != "pname") { draft = save.name; fresh = false; }
-        { std::string kept; for (char c : draft) if (name_char(c) && kept.size() < 12) kept += c; draft = kept; }
-        text_box("pname", lx + 22, 414, lw - 150, draft, 12, "Your name", false);
-        const bool bad = rude(draft), good = draft.size() >= 3 && !bad && draft != save.name;
-        if (button("psave", lx + lw - 118, 414, 96, 38, "Save", 16, true, good) || (good && typing == "pname" && hit[VK_RETURN])) { save.name = draft; typing.clear(); write_save(); audio::play(audio::OK, 0.6f); }
-        if (bad) ink(SMALL, lx + 22, 458, 13, "That name isn't allowed.", Col{1, 0.45f, 0.4f});
+        const int wait = 7 - (today() - save.name_day); // a name can change once a week
+        if (wait > 0) { ink(SMALL, lx + 22, 430, 16, save.name, WHITE); ink(SMALL, lx + 22, 454, 13, "You can change it again in " + std::to_string(wait) + (wait == 1 ? " day." : " days."), SOFT); }
+        else {
+            if (fresh || typing != "pname") { draft = save.name; fresh = false; }
+            { std::string kept; for (char c : draft) if (name_char(c) && kept.size() < 12) kept += c; draft = kept; }
+            text_box("pname", lx + 22, 428, lw - 150, draft, 12, "Your name", false);
+            const bool bad = rude(draft), good = draft.size() >= 3 && !bad && draft != save.name;
+            if (button("psave", lx + lw - 118, 428, 96, 38, "Save", 16, true, good) || (good && typing == "pname" && hit[VK_RETURN])) { save.name = draft; save.name_day = today(); typing.clear(); write_save(); audio::play(audio::OK, 0.6f); }
+            ink(SMALL, lx + 22, 472, 13, bad ? "That name isn't allowed." : "You can change your name once a week.", bad ? Col{1, 0.45f, 0.4f} : SOFT);
+        }
     }
-    ink(SMALL, lx + 22, 490, 13, "TITLE", SOFT);
+    ink(SMALL, lx + 22, 500, 13, "TITLE", SOFT);
     std::vector<int> mine_; for (int i = 0; i < FEAT_COUNT; i++) if (earned(i)) mine_.push_back(i + 1);
-    if (mine_.empty()) ink(SMALL, lx + 22, 512, 15, "Earn one on the Progress page.", SOFT);
+    if (mine_.empty()) ink(SMALL, lx + 22, 520, 15, "Earn one on the Progress page.", SOFT);
     else {
         const auto at = std::find(mine_.begin(), mine_.end(), save.title); int k = at == mine_.end() ? -1 : int(at - mine_.begin());
-        if (button("tprev", lx + 22, 508, 40, 36, "<", 18, false)) { k = k <= 0 ? (int)mine_.size() - 1 : k - 1; save.title = mine_[k]; write_save(); }
-        ink(SMALL, lx + lw / 2, 516, 16, k < 0 ? "None" : FEATS[save.title - 1].name, WHITE, 1);
-        if (button("tnext", lx + lw - 62, 508, 40, 36, ">", 18, false)) { k = (k + 1) % (int)mine_.size(); save.title = mine_[k]; write_save(); }
+        if (button("tprev", lx + 22, 518, 40, 36, "<", 18, false)) { k = k <= 0 ? (int)mine_.size() - 1 : k - 1; save.title = mine_[k]; write_save(); }
+        ink(SMALL, lx + lw / 2, 526, 16, k < 0 ? "None" : FEATS[save.title - 1].name, WHITE, 1);
+        if (button("tnext", lx + lw - 62, 518, 40, 36, ">", 18, false)) { k = (k + 1) % (int)mine_.size(); save.title = mine_[k]; write_save(); }
     }
-    if (!steam::on && button("signout", lx + 22, 616, lw - 44, 42, "Sign out", 16, false)) { save.signed_in = 0; write_save(); }
+    ink(SMALL, lx + 22, 580, 13, steam::on ? "Signed in with Steam" : "Account: " + account, SOFT);
+    if (!steam::on && button("signout", lx + 22, 616, lw - 44, 42, "Log out", 16, false)) { log_out(); return; }
     reveal(from, t, 1);
     // Your numbers
     from = ui.size();
@@ -269,16 +300,18 @@ static void page_profile(float t) {
     auto flip = [&](const char* id, const char* name, int& v, const char* says) { if (row(id, rx, y, rw, name, v ? "On" : "Off", v != 0, 44)) { v = !v; write_save(); } y = para(rx + 16, y + 4, 13, rw - 32, says, SOFT) + 10; };
     flip("pv1", "Friends can find my rooms", save.findable, "Your rooms show up when someone searches your name.");
     flip("pv2", "Hide my name online", save.anon, "Everyone else sees you as Player.");
-    flip("pv3", "Streamer mode", save.streamer, "Other people's names are hidden on your screen.");
+    flip("pv3", "Streamer mode", save.streamer, "Other people's names and pictures are hidden on your screen.");
+    flip("pv4", "Show other players' pictures", save.pics, "Turn off to see everyone as a block face.");
     reveal(from, t, 3, 26);
 }
 
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
-    {"13 December 2026", "1.1  THE ARMORY", {"Glove skins: 24 of them, five rarities. The Armory sells six a day, new stock every 24 hours.", "Rooms for friends: give yours a name and a password; friends find it by your name.", "A Profile page: your numbers, your title, and privacy settings.", "One style at a time now, for fairness: a roll replaces it.", "Every shop item has a picture, with its effect running. New finisher and aura effects.", "Sign in with Steam, once the game is on Steam."}},
+    {"14 December 2026", "1.2  ACCOUNTS", {"Accounts with a password, remembered on your PC until you log out.", "Profile pictures, on your profile and in the player list.", "Friends, and a death cam that follows whoever got you.", "A timing bar under the crosshair and a hit counter. New hit sounds.", "Spectate when you're out in Elimination. Depot dressed properly.", "Every fighter and style now named for a part of a watch."}},
+    {"13 December 2026", "1.1  THE ARMORY", {"Glove skins: 24 of them, five rarities. The Armory sells six a day, new stock every 24 hours.", "Rooms for friends: give yours a name and a password; friends find it by your name.", "A Profile page: your numbers, your title, and privacy settings.", "One style at a time now, for fairness: a roll replaces it.", "Every shop item has a picture, with its effect running. New finisher and aura effects.", "Every fighter and style renamed for a part of a watch."}},
     {"12 December 2026", "1.0  RHYTHM", {"Fights are about timing now: click as a punch lands for harder hits; mash and you're winded.", "Misses leave you open. Hit someone mid-swing for a Counter. Jabs interrupt.", "A new map, Depot: a big container yard full of corners.", "You build into a sprint now, and hits land a little easier.", "Drip: ten auras you can spot across the map. Play your own music.", "Rude names are refused, and the save file notices tampering."}},
-    {"12 December 2026", "0.9  READY TO FIGHT", {"Ten of everything in the shop, and Victories: ten animations for when you win.", "Four new fighters: Static, Ronin, Monarch and Vandal.", "Smoother blows: the hips lead, the fist arcs and snaps out, then settles.", "Sign in with your name. Everyone's name floats over their head.", "Hints while you play, until you've got the hang of it.", "C slides. Shift dashes in the air. Settings and Progress, tidied up."}},
+    {"12 December 2026", "0.9  READY TO FIGHT", {"Ten of everything in the shop, and Victories: ten animations for when you win.", "Four new fighters: Quartz, Sundial, Crown and Lume.", "Smoother blows: the hips lead, the fist arcs and snaps out, then settles.", "Sign in with your name. Everyone's name floats over their head.", "Hints while you play, until you've got the hang of it.", "C slides. Shift dashes in the air. Settings and Progress, tidied up."}},
     {"11 December 2026", "0.8  BLOCK PARTY", {"Every fighter rebuilt from blocks, with hit-stop and real sound.", "Find Match and Practice ask what you want to play.", "Daily jobs, a featured mode and a deal every day.", "", "", ""}},
     {"10 December 2026", "0.7  COINS, ROLLS AND STYLES", {"Coins for every fight you win, spent in the shop.", "A roll every ten kills. Sixteen styles, five tiers.", "Leagues: your best style decides who you meet.", "", "", ""}},
     {"10 December 2026", "0.6  NIGHT ARENAS", {"Terminus and Skyline after dark.", "Attacks that change with how you move: rush, dive, riser, ricochet, phase.", "Rewind echoes that repeat your hits.", "", "", ""}},
@@ -289,16 +322,15 @@ static void page_community(float t) {
     ink(BIG, 48, 112, 48, "COMMUNITY", WHITE); ink(SMALL, 50, 166, 17, "What's new, what's on today, and where to find everyone else.", SOFT);
     reveal(from, t, 0);
     float y = 214; // news, newest first
-    for (int n = 0; n < 6; n++) {
+    for (int n = 0; n < 7; n++) {
         from = ui.size();
         const News& e = NEWS[n];
-        int lines = 0; for (auto* l : e.lines) lines += *l ? 1 : 0;
-        const float h = 66 + lines * 22.f;
+        float h = 66; for (auto* l : e.lines) if (*l) { std::string w_ = l; float lw_ = text_w(SMALL, 15, w_); h += 22 * std::max(1.f, ceilf(lw_ / 500)); } // long lines wrap inside the card
         if (y + h > VH - 20) break;
         card_back(48, y, 600, h, n == 0 ? 0.6f : 0, n == 0 ? ACCENT : WHITE);
         ink(SMALL, 66, y + 14, 13, e.when, SOFT); ink(BIG, 66, y + 32, 24, e.title, n == 0 ? ACCENT : WHITE);
         float ly = y + 64;
-        for (auto* l : e.lines) if (*l) { ui_rect(68, ly + 8, 6, 6, n == 0 ? ACCENT : SOFT); ink(SMALL, 84, ly, 15, l, WHITE); ly += 22; }
+        for (auto* l : e.lines) if (*l) { ui_rect(68, ly + 8, 6, 6, n == 0 ? ACCENT : SOFT); ly = para(84, ly, 15, 548, l, WHITE) + 2; }
         if (n == 0) sticker(560, y - 10, "NEW", ACCENT, 0.08f);
         reveal(from, t, n + 1);
         y += h + 16;
@@ -327,5 +359,41 @@ static void page_community(float t) {
     if (big_button("discord", rx, 562, rw / 2 - 7, 56, *DISCORD ? "DISCORD" : "DISCORD SOON", 22, {0.45f, 0.5f, 1}, *DISCORD)) open_url(DISCORD);
     if (big_button("github", rx + rw / 2 + 7, 562, rw / 2 - 7, 56, "THE CODE", 22, {0.93f, 0.92f, 0.88f})) open_url(GITHUB);
     para(rx, 632, 13, rw, "Rewinders is open source. Read it, fix it, make a map for it. Music by Tsorthan Grove, isaiah658 and Joth; sounds by Kenney. All free to share (CC0).", SOFT);
+    reveal(from, t, 2, 26);
+}
+
+static void page_friends_list(float t) {
+    static std::string who, note;
+    size_t from = ui.size();
+    const float lx = 48, lw = 560, rx = VW - 600, rw = 552;
+    ink(SMALL, lx, 192, 13, "ADD A FRIEND", SOFT);
+    text_box("fadd", lx, 214, lw - 130, who, 12, "Their name", false);
+    if (button("faddgo", lx + lw - 118, 214, 118, 38, "Add", 17, true, who.size() >= 3) || (typing == "fadd" && hit[VK_RETURN])) { note = friends::add(who); if (note.empty()) { who.clear(); audio::play(audio::OK, 0.6f); } }
+    if (!note.empty()) ink(SMALL, lx, 258, 13, note, Col{1, 0.45f, 0.4f});
+    ink(SMALL, lx, 284, 13, "FRIENDS (" + std::to_string(friends::list.size()) + ")", SOFT);
+    float y = 306;
+    if (friends::list.empty()) para(lx, y, 14, lw, "No friends yet. Add someone by name, or from the people you've played with.", SOFT);
+    for (size_t k = 0; k < friends::list.size() && y < VH - 60; k++) {
+        const std::string n = friends::list[k];
+        ui_rect(lx, y, lw, 40, {1, 1, 1, 0.05f}); ui_rect(lx, y, 3, 40, GREEN);
+        ink(SMALL, lx + 16, y + 10, 18, n, WHITE);
+        if (button("ffind" + n, lx + lw - 214, y + 4, 120, 32, "Find rooms", 14, true)) { find_who = n; g.tab = 0; open_setup(SETUP_FRIENDS); found_rooms.clear(); chosen_room = -1; room_asked = true; if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), n.c_str(), now()); }
+        if (button("fdrop" + n, lx + lw - 86, y + 4, 80, 32, "Remove", 14, false)) { friends::drop(n); break; }
+        y += 46;
+    }
+    reveal(from, t, 1);
+    from = ui.size();
+    ink(SMALL, rx, 192, 13, "PLAYED WITH RECENTLY", SOFT);
+    y = 214;
+    if (friends::recent.empty()) para(rx, y, 14, rw, "People you meet in online matches show up here.", SOFT);
+    for (size_t k = 0; k < friends::recent.size() && y < VH - 60; k++) {
+        const std::string n = friends::recent[k]; const bool already = friends::is(n);
+        ui_rect(rx, y, rw, 40, {1, 1, 1, 0.05f});
+        ink(SMALL, rx + 16, y + 10, 18, n, already ? GREEN : WHITE);
+        if (already) ink(SMALL, rx + rw - 16, y + 12, 14, "Friend", GREEN, 2);
+        else if (button("frec" + n, rx + rw - 106, y + 4, 100, 32, "Add", 14, true)) { note = friends::add(n); }
+        y += 46;
+    }
+    para(rx, VH - 74, 13, rw, "Friends are kept on this PC. Find their rooms by name; they find yours if Friends can find my rooms is on.", SOFT);
     reveal(from, t, 2, 26);
 }
