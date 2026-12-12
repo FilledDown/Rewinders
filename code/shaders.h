@@ -38,7 +38,7 @@ void main(){
     o = vec4(c,1);
 })";
 
-// Everything solid.
+// solid stuff
 inline const char* SOLID_VS = R"(
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 k;
 layout(location=3) in vec4 r0; layout(location=4) in vec4 r1; layout(location=5) in vec4 r2;
@@ -163,7 +163,7 @@ inline const char* FX_FS = R"(
 in vec4 vc; in vec2 uv; out vec4 o;
 void main(){ if(uv.x>1.5){ o = vc; return; } float r = max(0.0,1.0-dot(uv,uv)); o = vec4(vc.rgb,vc.a*r*r); })";
 
-// After effects
+// post
 inline const char* POST_VS = R"(
 out vec2 uv; void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv = p; gl_Position = vec4(p*2.0-1.0,0,1); })";
 inline const char* DOWN_FS = R"(

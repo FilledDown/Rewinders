@@ -8,15 +8,15 @@
 #include "audio.h"
 #include "shaders.h"
 
-// --- window and input -----------------------------------------------------
+// --- window and input ---
 static HWND wnd;
 static HDC dc;
 static int W = 1120, H = 630;
-static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] and keys[VK_RBUTTON] are the mouse
+static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] / [VK_RBUTTON] = mouse
      running = true, captured, lost_focus, testing;
 static float mdx, mdy, mx, my;
 static int wheel;
-static std::string typed; // letters typed since the last frame
+static std::string typed;
 static std::string test_dir;
 static double test_clock;
 
@@ -49,7 +49,7 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w < 256) { if (!(l & 1 << 30)) hit[w] = true; keys[w] = true; }
         if (m == WM_SYSKEYDOWN) break;
         return 0;
-    case WM_SYSCHAR: if (w == VK_RETURN) return 0; break; // Alt+Enter switches fullscreen: no beep
+    case WM_SYSCHAR: if (w == VK_RETURN) return 0; break; // alt+enter = fullscreen, kill the beep
     case WM_KEYUP: case WM_SYSKEYUP: if (w < 256) keys[w] = false; if (m == WM_SYSKEYUP) break; return 0;
     case WM_LBUTTONDOWN: mouse_hit = true; keys[VK_LBUTTON] = hit[VK_LBUTTON] = true; return 0;
     case WM_LBUTTONUP: keys[VK_LBUTTON] = false; return 0;
@@ -73,7 +73,7 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     return DefWindowProc(h, m, w, l);
 }
-// --- shaders and render targets -------------------------------------------
+// --- shaders and render targets ---
 struct Prog { GLuint id = 0; GLint M, A, B, C, D, mode, bones; };
 static Prog make_prog(const char* vs, const char* fs) {
     Prog p;
@@ -110,29 +110,29 @@ static void make_target(Target& t, int w, int h) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
 }
 
-// What you press for each thing you can do: two keys each, either one works. Changed on the Controls page.
+// keybinds, 2 per action
 enum { A_FORWARD, A_BACK, A_LEFT, A_RIGHT, A_JUMP, A_SLIDE, A_DASH, A_ATTACK, A_BLOCK, A_KICK, A_REWIND, A_POWER, ACTS };
 static const char* ACT_NAME[ACTS] = {"Forward", "Back", "Left", "Right", "Jump", "Slide", "Dash (in the air)", "Attack (hold: smash)", "Block", "Kick", "Rewind", "Style power"};
 static const int ACT_KEYS[ACTS][2] = {{'W', VK_UP}, {'S', VK_DOWN}, {'A', VK_LEFT}, {'D', VK_RIGHT}, {VK_SPACE, 0}, {'C', VK_CONTROL}, {VK_SHIFT, 0}, {VK_LBUTTON, 0}, {VK_RBUTTON, 0}, {'E', VK_XBUTTON1}, {'Q', 0}, {'F', 0}};
 struct Save {
     float volume = 0.7f, music = 0.6f, sens = 1, fov = 103, tilt = 1, shake = 0.6f, fx = 1;
-    float scale = 1, bright = 1; // render resolution, as a share of the screen; brightness
+    float scale = 1, bright = 1;
     int bind[ACTS][2] = {};
     Save() { memcpy(bind, ACT_KEYS, sizeof bind); }
-    int vsync = 1, cap = 0, show_fps = 0, aa = 2, shadows = 3, glow = 1, sunrays = 1, win = 0; // cap: a FRAME_CAPS entry; aa: 2 to the power of it samples, 0 off; shadows: off, low, medium, high; win: a WIN_SIZES entry
-    int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, findable = 1, streamer = 0, anon = 0, pics = 1, // pics: show other players' pictures
+    int vsync = 1, cap = 0, show_fps = 0, aa = 2, shadows = 3, glow = 1, sunrays = 1, win = 0; // cap -> FRAME_CAPS, aa -> 2^aa samples, win -> WIN_SIZES
+    int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, findable = 1, streamer = 0, anon = 0, pics = 1,
          // privacy: friends can find your rooms by name; hide others' names; hide yours online
          bots = 1, mode = 0, map = 0;
     int glove = 0, style = 0, paint = 0, trail = 0, finisher = 0, title = 0;
     int xp = 0, games = 0, wins = 0, best = 0, kills = 0, deaths = 0, rewinds = 0, stomps = 0, smashes = 0, parries = 0, steals = 0, hazards = 0, streak = 0, with[4] = {};
-    int coins = 0, rolls = 3, to_roll = 0, form = 0; // to_roll: kills since the last roll
-    int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // what you own, one bit each
-    int signed_in = 0, learned = 0, name_day = -100; // name_day: when you last changed your name (once a week) // learned: hints you've shown you know, one bit each
-    int victory = 0, victories = 1, aura = 0, auras = 1, skin = 0, skins = 1; // skins: glove skins owned, one bit each // auras: drip owned, one bit each // the victory animation you use, and the ones you own
-    int day = -1, day_base = 0, day_done = 0; // the daily job: which day, the count it started from, whether it's been paid
+    int coins = 0, rolls = 3, to_roll = 0, form = 0;
+    int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // bitmasks
+    int signed_in = 0, learned = 0, name_day = -100; // name_day = last rename (once a week), learned = hint bitmask
+    int victory = 0, victories = 1, aura = 0, auras = 1, skin = 0, skins = 1; // more bitmasks
+    int day = -1, day_base = 0, day_done = 0; // daily job
     std::string name = "Player", server;
 } save;
-static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, where it lives, smallest, largest
+static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, ptr, min, max
     Save& s = save;
     f("volume", 0, &s.volume, 0, 1); f("music", 0, &s.music, 0, 1); f("sens", 0, &s.sens, 0.2f, 3); f("fov", 0, &s.fov, 80, 125); f("tilt", 0, &s.tilt, 0, 1.5f); f("shake", 0, &s.shake, 0, 1); f("fx", 0, &s.fx, 0, 1);
     f("scale", 0, &s.scale, 0.5f, 1); f("bright", 0, &s.bright, 0.7f, 1.3f);
@@ -145,48 +145,48 @@ static void each_number(const std::function<void(const char*, int*, float*, floa
     f("day", &s.day, 0, -1, 1e7f); f("day_base", &s.day_base, 0, 0, 1e8f); f("day_done", &s.day_done, 0, 0, 1);
     f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
 }
-// Display and graphics choices. Whole numbers kept out of each_number on purpose: the seal covers that list, so adding to it would make every older save look hand-edited.
+// video settings. NOT in each_number because the seal covers that list and old saves would look edited
 static void each_video(const std::function<void(const char*, int*, float*, float, float)>& f) {
     Save& s = save;
     f("vsync", &s.vsync, 0, 0, 1); f("cap", &s.cap, 0, 0, 5); f("show_fps", &s.show_fps, 0, 0, 1); f("aa", &s.aa, 0, 0, 3); f("shadows", &s.shadows, 0, 0, 3); f("glow", &s.glow, 0, 0, 1); f("sunrays", &s.sunrays, 0, 0, 1); f("win", &s.win, 0, 0, 4);
     static char names[ACTS][2][8];
     for (int a = 0; a < ACTS; a++) for (int k = 0; k < 2; k++) { snprintf(names[a][k], 8, "key%d%c", a, k ? 'b' : 'a'); f(names[a][k], &s.bind[a][k], 0, 0, 255); }
 }
-static bool held_(int a) { return keys[save.bind[a][0]] || keys[save.bind[a][1]]; } // keys[0] is never down: an empty slot
+static bool held_(int a) { return keys[save.bind[a][0]] || keys[save.bind[a][1]]; } // keys[0] is never down, so 0 = unbound
 static bool tapped(int a) { return hit[save.bind[a][0]] || hit[save.bind[a][1]]; }
 static std::string key_name(int vk) {
     switch (vk) {
     case 0: return "-"; case VK_LBUTTON: return "Left click"; case VK_RBUTTON: return "Right click"; case VK_MBUTTON: return "Middle click";
     case VK_XBUTTON1: return "Mouse 4"; case VK_XBUTTON2: return "Mouse 5"; case VK_SPACE: return "Space"; case VK_SHIFT: return "Shift"; case VK_CONTROL: return "Ctrl"; case VK_MENU: return "Alt";
     }
-    const bool ext = (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE || vk == VK_DIVIDE || vk == VK_NUMLOCK; // keys Windows only names right when told they're 'extended'
+    const bool ext = (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE || vk == VK_DIVIDE || vk == VK_NUMLOCK; // arrows etc need the extended bit or the name comes out wrong
     char b[32] = {};
     if (GetKeyNameTextA(LONG(MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16 | (ext ? 1 << 24 : 0)), b, sizeof b) > 0) return b;
     return "Key " + std::to_string(vk);
 }
-static std::string act_key(int a) { return key_name(save.bind[a][0] ? save.bind[a][0] : save.bind[a][1]); } // what to show for it in hints
-static void set_key(int a, int slot, int vk) { // a key does one thing: if it was already used, the two swap
+static std::string act_key(int a) { return key_name(save.bind[a][0] ? save.bind[a][0] : save.bind[a][1]); }
+static void set_key(int a, int slot, int vk) { // swap if the key's already bound
     const int old = save.bind[a][slot];
     for (int b = 0; b < ACTS; b++) for (int k = 0; k < 2; k++) if (vk && save.bind[b][k] == vk) save.bind[b][k] = old;
     save.bind[a][slot] = vk;
 }
-static const int FRAME_CAPS[6] = {0, 60, 120, 144, 165, 240}; // 0: no limit
-static const int WIN_SIZES[5][2] = {{0, 0}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}}; // 0: sized to the screen
+static const int FRAME_CAPS[6] = {0, 60, 120, 144, 165, 240};
+static const int WIN_SIZES[5][2] = {{0, 0}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}};
 static const char* QUALITY[3] = {"Low", "Medium", "High"};
-static void graphics_preset(int q) { // low, medium, high
+static void graphics_preset(int q) {
     static const float SCALE[3] = {0.67f, 0.85f, 1};
     static const int AA[3] = {0, 1, 2}, SHADOWS[3] = {1, 2, 3}, RAYS[3] = {0, 0, 1};
     save.scale = SCALE[q]; save.aa = AA[q]; save.shadows = SHADOWS[q]; save.glow = 1; save.sunrays = RAYS[q]; save.high = q == 2;
 }
-static int preset_now() { // which preset the settings match, or -1: your own mix
+static int preset_now() {
     const Save keep = save;
     for (int q = 0; q < 3; q++) { graphics_preset(q); const bool same = save.scale == keep.scale && save.aa == keep.aa && save.shadows == keep.shadows && save.glow == keep.glow && save.sunrays == keep.sunrays; save = keep; if (same) return q; }
     return -1;
 }
-static std::string account; // who's signed in; empty: nobody, so nothing can be played or saved
+static std::string account; // empty = nobody signed in
 static std::string save_path() { return account.empty() ? "" : accounts::folder(account) + "\\save.txt"; }
-// A seal over every whole number in the save (coins, what you own, your stats), so editing the file by hand is noticed.
-// TODO: the recipe is in the open-source code, so this stops casual editing, not a determined cheat; that needs accounts on a server.
+// checksum over the ints in the save (coins, unlocks, stats) so hand edits get caught
+// TODO: this is open source so it only stops casual edits. real fix is server side
 static uint32_t save_seal() {
     uint32_t h = 2166136261u;
     auto stir = [&](const char* s) { for (; *s; s++) { h ^= (uint8_t)*s; h *= 16777619u; } };
@@ -194,7 +194,7 @@ static uint32_t save_seal() {
     each_number([&](const char* k, int* n, float*, float, float) { if (!n) return; char b[48]; snprintf(b, sizeof b, "%s=%d;", k, *n); stir(b); });
     return h;
 }
-static std::wstring music_dir() { // where your own songs go
+static std::wstring music_dir() {
     wchar_t* a = nullptr; size_t n; _wdupenv_s(&a, &n, L"APPDATA");
     std::wstring d = std::wstring(a ? a : L".") + L"\\Rewinders"; free(a);
     CreateDirectoryW(d.c_str(), nullptr); d += L"\\Music"; CreateDirectoryW(d.c_str(), nullptr);
@@ -206,7 +206,7 @@ static void load_save() {
     char key[32], val[64];
     std::map<std::string, std::string> got;
     int c = fgetc(f); ungetc(c, f);
-    if (c >= '0' && c <= '9') { // the first version was a bare row of numbers
+    if (c >= '0' && c <= '9') { // v1 saves were just a row of numbers
         static const char* old[17] = {"volume", "sens", "full", "high", "bots", "glove", "style", "wins", "games", "best", "xp", "-", "fov", "tilt", "music", "shake", "fx"};
         for (auto k : old) if (fscanf_s(f, "%63s", val, 64) == 1) got[k] = val;
     } else while (fscanf_s(f, "%31s %63[^\n]", key, 32, val, 64) == 2) got[key] = val;
@@ -220,15 +220,15 @@ static void load_save() {
         if (n) *n = int(v); else *x = v;
     };
     each_number(take); each_video(take);
-    if (!got.count("shadows") && !save.high) graphics_preset(0); // from before the graphics settings: low stays low
-    if (got.count("seal") && strtoul(got["seal"].c_str(), nullptr, 16) != save_seal()) { // edited by hand: keep the settings, lose what was bought or made up
+    if (!got.count("shadows") && !save.high) graphics_preset(0);
+    if (got.count("seal") && strtoul(got["seal"].c_str(), nullptr, 16) != save_seal()) { // hand edited: keep settings, wipe purchases
         const Save fresh;
         save.coins = 0; save.rolls = 0; save.styles = fresh.styles; save.fighters = fresh.fighters; save.paints = fresh.paints; save.ribbons = fresh.ribbons; save.finishers = fresh.finishers; save.victories = fresh.victories; save.auras = fresh.auras; save.skins = fresh.skins;
     }
-    if (got.count("server")) { save.server.clear(); for (char c : got["server"]) if (((c >= '0' && c <= '9') || c == '.') && save.server.size() < 15) save.server += c; } // an address: digits and dots, nothing else
-    if (!got.count("coins")) { save.fighters |= 1 << save.style; save.paints |= 1 << save.paint; save.ribbons |= 1 << save.trail; save.finishers |= 1 << save.finisher; } // from before the shop: keep what you wear
+    if (got.count("server")) { save.server.clear(); for (char c : got["server"]) if (((c >= '0' && c <= '9') || c == '.') && save.server.size() < 15) save.server += c; }
+    if (!got.count("coins")) { save.fighters |= 1 << save.style; save.paints |= 1 << save.paint; save.ribbons |= 1 << save.trail; save.finishers |= 1 << save.finisher; }
     if (!(save.styles >> save.form & 1)) save.form = 0;
-    save.styles = 1 << save.form; // one style slot, for fairness: older saves keep only the one they had on
+    save.styles = 1 << save.form; // one style slot now, old saves keep whatever was equipped
     if (!(save.fighters >> save.style & 1)) save.style = 0;
     if (!(save.paints >> save.paint & 1)) save.paint = 0;
     if (!(save.ribbons >> save.trail & 1)) save.trail = 0;
@@ -249,7 +249,7 @@ static void write_save() {
     fclose(f);
 }
 
-// --- display: fullscreen or a window, and how fast frames are shown ---------------
+// --- display ---
 static void set_fullscreen(bool on) {
     if (testing) return;
     MONITORINFO mi{sizeof mi};
@@ -263,14 +263,14 @@ static void set_fullscreen(bool on) {
         int cw = save.win ? WIN_SIZES[save.win][0] : int(1120 * s), ch = save.win ? WIN_SIZES[save.win][1] : int(630 * s);
         RECT c{0, 0, cw, ch};
         AdjustWindowRectExForDpi(&c, style, FALSE, 0, GetDpiForWindow(wnd));
-        const int fw = c.right - c.left - cw, fh = c.bottom - c.top - ch; // the title bar and edges
-        const float k = std::min(1.f, std::min(float(a.right - a.left - fw) / cw, float(a.bottom - a.top - fh) / ch)); // never bigger than the screen: shrink, still 16:9
+        const int fw = c.right - c.left - cw, fh = c.bottom - c.top - ch;
+        const float k = std::min(1.f, std::min(float(a.right - a.left - fw) / cw, float(a.bottom - a.top - fh) / ch)); // clamp to the screen, keep 16:9
         int w = int(cw * k) + fw, h = int(ch * k) + fh;
         r.left = (a.left + a.right - w) / 2; r.top = (a.top + a.bottom - h) / 2; r.right = r.left + w; r.bottom = r.top + h;
     }
     SetWindowLongPtr(wnd, GWL_STYLE, style);
     SetWindowPos(wnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-    if (captured) { RECT cr; GetClientRect(wnd, &cr); MapWindowPoints(wnd, nullptr, (POINT*)&cr, 2); ClipCursor(&cr); } // keep the mouse inside the new size
+    if (captured) { RECT cr; GetClientRect(wnd, &cr); MapWindowPoints(wnd, nullptr, (POINT*)&cr, 2); ClipCursor(&cr); }
 }
 static BOOL(WINAPI* swap_interval)(int);
 static void apply_vsync() { if (swap_interval) swap_interval(testing ? 0 : save.vsync); }
@@ -297,7 +297,7 @@ static void open_window(bool full) {
     swap_interval = (BOOL(WINAPI*)(int))wglGetProcAddress("wglSwapIntervalEXT"); apply_vsync();
     RAWINPUTDEVICE rid{1, 2, 0, wnd};
     RegisterRawInputDevices(&rid, 1, sizeof rid);
-    if (!testing) set_fullscreen(full); // fullscreen from the first frame, unless you turned it off in Settings
+    if (!testing) set_fullscreen(full);
 }
 
 static Prog p_sky, p_solid, p_depth, p_fx, p_down, p_up, p_rays, p_final, p_ui;
@@ -307,7 +307,7 @@ static int rw, rh, made_w, made_h, made_aa = -1;
 static float made_scale;
 
 static void size_targets() {
-    const float s = roundf(save.scale * 20) / 20; // in steps of 5%, so dragging the slider doesn't remake the buffers every frame
+    const float s = roundf(save.scale * 20) / 20; // snap to 5% so dragging the slider doesn't rebuild buffers every frame
     if (made_w == W && made_h == H && made_aa == save.aa && made_scale == s) return;
     made_w = W; made_h = H; made_aa = save.aa; made_scale = s;
     rw = std::max(1, int(W * s)); rh = std::max(1, int(H * s));
@@ -328,7 +328,7 @@ static void size_targets() {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fatal("The graphics card refused the screen buffer.");
 }
 
-// --- text and menus -------------------------------------------------------
+// --- text and menus ---
 struct UiVtx { float x, y, u, v, r, g, b, a; };
 struct Col { float r, g, b, a = 1; };
 static std::vector<UiVtx> ui;
@@ -336,7 +336,7 @@ struct Glyph { float u, v, w; };
 static Glyph glyphs[2][128];
 static const float FONT_H[2] = {100, 44};
 static float font_line[2];
-static float VW = 1280; // menus are laid out on a 720-high page
+static float VW = 1280; // menus are laid out on a 720 tall canvas
 constexpr float VH = 720;
 enum { BIG, SMALL };
 
@@ -388,11 +388,11 @@ static void ui_disc(float x, float y, float r, Col c) {
     for (int i = 0; i < 32; i++) ui_tri(x, y, x + cosf(TAU * i / 32) * r, y + sinf(TAU * i / 32) * r, x + cosf(TAU * (i + 1) / 32) * r, y + sinf(TAU * (i + 1) / 32) * r, c);
 }
 static float text_w(int f, float px, const std::string& s) { float w = 0; for (char c : s) if (c >= 32 && c < 127) w += glyphs[f][c].w; return w * px / FONT_H[f]; }
-// align: 0 left, 1 centre, 2 right. y is the top of the line.
+// align: 0 left, 1 center, 2 right. y = top of the line
 static void text(int f, float x, float y, float px, const std::string& s, Col c, int align = 0, bool shadow = true) {
     if (align) x -= text_w(f, px, s) * align / 2;
     float k = px / FONT_H[f], h = font_line[f] * k;
-    const float around[9][2] = {{0.062f, 0}, {-0.062f, 0}, {0, 0.07f}, {0, -0.055f}, {0.045f, 0.05f}, {-0.045f, 0.05f}, {0.045f, -0.04f}, {-0.045f, -0.04f}, {0, 0}}; // a dark outline, then the letter
+    const float around[9][2] = {{0.062f, 0}, {-0.062f, 0}, {0, 0.07f}, {0, -0.055f}, {0.045f, 0.05f}, {-0.045f, 0.05f}, {0.045f, -0.04f}, {-0.045f, -0.04f}, {0, 0}};
     for (int pass = shadow ? 0 : 8; pass < 9; pass++) {
         float s1 = std::min(px, 40.f), cx = x + around[pass][0] * s1, cy = y + around[pass][1] * s1;
         Col q = pass == 8 ? c : Col{0.05f, 0.045f, 0.04f, c.a * 0.8f};

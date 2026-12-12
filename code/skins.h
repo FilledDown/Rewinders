@@ -1,11 +1,10 @@
-// Glove skins: what your weapons look like. Sold in the Armory, six at a time, new stock every 24 hours.
-// The rarer the skin, the more it does: commons are a colour, rares pulse, epics glow and shed, legendaries and mythics are alive.
+// glove skins. sold in the Armory, 6 a day, restocks every 24h. rarer = flashier
 #pragma once
 
 enum { FX_NONE, FX_PULSE, FX_EMBER, FX_FROST, FX_FLAME, FX_BOLT, FX_GOLD, FX_PRISM, FX_VOID };
 struct Skin { const char* name; int tier; V3 base, metal, glow; int fx; };
 static const Skin SKINS[SKIN_COUNT] = {
-    {"Factory", COMMON, {}, {}, {}, FX_NONE}, // your own colour, as it came
+    {"Factory", COMMON, {}, {}, {}, FX_NONE},
     {"Graphite", COMMON, hex(0x3A3D44), hex(0x24262B), hex(0x9AA3AE), FX_NONE}, {"Sandstone", COMMON, hex(0xC9A97A), hex(0x8C7354), hex(0xFFE0A8), FX_NONE},
     {"Olive Drab", COMMON, hex(0x5C6B3A), hex(0x3E4628), hex(0xC8E07A), FX_NONE}, {"Brick", COMMON, hex(0x9C3B2A), hex(0x5A2A22), hex(0xFF8A6A), FX_NONE},
     {"Navy", COMMON, hex(0x1F3A6B), hex(0x22283A), hex(0x7AA8FF), FX_NONE}, {"Bone", COMMON, hex(0xE6DFCF), hex(0xB8B0A0), hex(0xFFFFFF), FX_NONE},
@@ -23,7 +22,7 @@ static const Skin SKINS[SKIN_COUNT] = {
 static const int SKIN_PRICE[TIERS] = {300, 800, 1800, 4000, 9000};
 static V3 rainbow(float h) { h = fmodf(fmodf(h, 1) + 1, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return {c(0), c(4), c(2)}; }
 
-// The look the gloves are drawn with, on top of the body's
+// the look the gloves are drawn with, on top of the body's
 static Look gear_look(int k, Look l, float seed) {
     if (k <= 0 || k >= SKIN_COUNT) return l;
     const Skin& s = SKINS[k];
@@ -43,7 +42,7 @@ static Look gear_look(int k, Look l, float seed) {
     return l;
 }
 
-// What the fists shed. Every fighter's fists, and yours in first person.
+// what the fists shed. Every fighter's fists, and yours in first person
 static float skin_acc[PLAYERS][2];
 static void fist_fx(V3 p, int fx, float dt, float& acc, float scale, float seed) {
     static const float RATE[9] = {0, 0, 16, 14, 70, 12, 20, 40, 30};
@@ -68,11 +67,11 @@ static void skins_update(float dt) {
         const int fx = SKINS[p.skin].fx;
         if (fx < FX_EMBER) continue;
         const bool fp = i == ME && me_alive();
-        for (int n = 0; n < 2; n++) fist_fx(fp ? apply(eyes(), hand_state.fist[n]) : figures[i].fist[n], fx, dt, skin_acc[i][n], fp ? 0.35f : 1.f, i * 0.37f); // in your own view, gentler, so you can still see
+        for (int n = 0; n < 2; n++) fist_fx(fp ? apply(eyes(), hand_state.fist[n]) : figures[i].fist[n], fx, dt, skin_acc[i][n], fp ? 0.35f : 1.f, i * 0.37f);
     }
 }
 
-// The Armory: six skins for today. Two commons, two rares, an epic, and a legendary (one day in four, a mythic instead).
+// today's armory: 2 common, 2 rare, 1 epic, 1 legendary (mythic 1 day in 4)
 static void armory_today(int out[6]) {
     Rng r(uint32_t(today()) * 7919u + 17);
     std::vector<int> by[TIERS];

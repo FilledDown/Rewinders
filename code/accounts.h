@@ -1,14 +1,13 @@
-// accounts. username + password, made the first time you play, remembered on this PC till you log out
-// Each account keeps its own progress in %APPDATA%\Rewinders\accounts\<name>\. Passwords are never stored: only a salted
-// PBKDF2-SHA256 hash (100,000 rounds), the same kind of thing websites keep.
-// TODO: the account list lives on this PC; accounts that follow you to any computer need a server holding this list instead.
+// local accounts. passwords are salted PBKDF2-SHA256 (100k rounds), never stored as-is
+// saves go in %APPDATA%\Rewinders\accounts\<name>\
+// TODO: accounts only live on this PC, syncing them needs a server
 #pragma once
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
 
 namespace accounts {
 struct Row { std::string user, salt, hash; };
-inline std::string root() { // %APPDATA%\Rewinders
+inline std::string root() {
     char* a = nullptr; size_t n; _dupenv_s(&a, &n, "APPDATA");
     std::string d = std::string(a ? a : ".") + "\\Rewinders"; free(a);
     CreateDirectoryA(d.c_str(), nullptr);
@@ -41,7 +40,7 @@ inline void keep(const std::vector<Row>& rows) {
 inline bool same(const std::string& a, const std::string& b) { if (a.size() != b.size()) return false; for (size_t i = 0; i < a.size(); i++) if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false; return true; }
 inline const Row* find(const std::vector<Row>& rows, const std::string& user) { for (auto& r : rows) if (same(r.user, user)) return &r; return nullptr; }
 inline std::string folder(const std::string& user) { std::string d = root() + "\\accounts"; CreateDirectoryA(d.c_str(), nullptr); d += "\\" + user; CreateDirectoryA(d.c_str(), nullptr); return d; }
-// Remembering who's signed in on this PC. The token ties it to the account's own hash, so a hand-written file doesn't get you in.
+// remembered login. token is tied to the account hash so you can't just write the file by hand
 inline std::string token(const Row& r) { return derive(r.hash, r.salt).substr(0, 32); }
 inline void remember(const Row& r) { FILE* f; if (!fopen_s(&f, (root() + "\\session.txt").c_str(), "w")) { fprintf(f, "%s %s\n", r.user.c_str(), token(r).c_str()); fclose(f); } }
 inline void forget() { DeleteFileA((root() + "\\session.txt").c_str()); }
@@ -51,7 +50,7 @@ inline std::string remembered() {
     const auto rows = list(); const Row* r = ok ? find(rows, u) : nullptr;
     return r && token(*r) == t ? r->user : "";
 }
-// What went wrong, or "" if it worked
+// returns an error message, or "" if it worked
 inline std::string create(const std::string& user, const std::string& pass, const std::string& again) {
     if (user.size() < 3 || user.size() > 12 || clean_name(user, "") != user) return "Names are 3 to 12 letters, digits, _ or -.";
     if (rude(user)) return "That name isn't allowed.";
@@ -63,7 +62,7 @@ inline std::string create(const std::string& user, const std::string& pass, cons
     if (r.hash.empty()) return "Couldn't make the account. Try again.";
     const bool first = rows.empty();
     rows.push_back(r); keep(rows);
-    // The very first account inherits the progress from before accounts existed
+    // first account ever gets the pre-accounts save
     const std::string old = root() + "\\save.txt", mine = folder(user) + "\\save.txt";
     if (first && GetFileAttributesA(old.c_str()) != INVALID_FILE_ATTRIBUTES) MoveFileA(old.c_str(), mine.c_str());
     remember(r);
@@ -73,12 +72,12 @@ inline int fails = 0; inline double locked_until = 0;
 inline std::string login(const std::string& user, const std::string& pass, double now) {
     if (now < locked_until) return "Too many tries. Wait " + std::to_string(int(locked_until - now) + 1) + " seconds.";
     const auto rows = list(); const Row* r = find(rows, user);
-    const std::string h = r ? derive(pass, r->salt) : derive(pass, "00"); // the same work either way, so timing doesn't tell names apart
+    const std::string h = r ? derive(pass, r->salt) : derive(pass, "00"); // same work either way so timing doesn't leak which names exist
     if (!r || h != r->hash) { if (++fails >= 5) { fails = 0; locked_until = now + 30; } return "Wrong name or password."; }
     fails = 0; remember(*r);
     return "";
 }
-// One running game per account: a second window on this PC can't sign in as someone already playing, so nobody joins a match twice as themselves.
+// one running game per account (named mutex), otherwise you can join your own match twice
 inline HANDLE held = nullptr;
 inline void release() { if (held) { CloseHandle(held); held = nullptr; } }
 inline bool claim(const std::string& user) {
@@ -91,4 +90,4 @@ inline bool claim(const std::string& user) {
     held = h;
     return true;
 }
-} // namespace accounts
+}

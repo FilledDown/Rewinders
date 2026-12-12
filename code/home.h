@@ -1,8 +1,8 @@
 // home screen, the block logo, match setup, community page
 #pragma once
 
-// --- the logo: letters stacked from blocks, like the fighters ------------------------------------
-static const char* GLYPH(char c) { // five rows each, '1' is a block
+// --- the logo ---
+static const char* GLYPH(char c) { // 5 rows each, 1 = block
     switch (c) {
     case 'R': return "1110,1001,1110,1010,1001";
     case 'E': return "1111,1000,1110,1000,1111";
@@ -14,23 +14,23 @@ static const char* GLYPH(char c) { // five rows each, '1' is a block
     }
     return "0";
 }
-static void block(float x, float y, float s, Col face, Col side) { // one block: its side first, then its face with a lit top edge
+static void block(float x, float y, float s, Col face, Col side) {
     const float d = s * 0.42f;
     ui_rect(x + d * 0.33f, y + d * 0.33f, s, s, side); ui_rect(x + d * 0.66f, y + d * 0.66f, s, s, side); ui_rect(x + d, y + d, s, s, blend(side, LINE, 0.35f));
     ui_rect(x, y, s, s, face); ui_rect(x, y, s, s * 0.18f, blend(face, WHITE, 0.6f)); ui_rect(x + s * 0.82f, y, s * 0.18f, s, blend(face, LINE, 0.12f));
 }
-// `born`: seconds since it appeared. Letters drop in one by one; after that a ripple runs through them now and then.
+// born = secs since it appeared. letters drop in, then a ripple every now and then
 static void logo(float x, float y, float s, float born, bool emblem = true) {
     static const float TILT[9] = {-0.05f, 0.03f, -0.02f, 0.04f, -0.03f, 0.02f, -0.04f, 0.03f, -0.02f}, LIFT[9] = {2, -3, 1, -2, 3, -1, 2, -3, 1};
     const Col face{0.97f, 0.95f, 0.9f}, side{0.42f, 0.55f, 0.06f};
-    if (emblem) { // a stopwatch of blocks, its hand winding backwards
+    if (emblem) {
         const float r = s * 2.6f, cx = x + r, cy = y + s * 2.5f;
         for (int k = 0; k < 16; k++) { float a = TAU * k / 16; block(cx + sinf(a) * r - s / 2, cy - cosf(a) * r - s / 2, s * 0.92f, k % 4 ? face : ACCENT, side); }
         block(cx - s / 2, cy - r - s * 1.5f, s, face, side);
         const float a = -g.time * 1.4f;
         ui_line(cx, cy, cx + sinf(a) * r * 0.72f, cy - cosf(a) * r * 0.72f, s * 0.5f, ACCENT);
         disc(cx, cy, s * 0.45f, face);
-        for (int k = 0; k < 2; k++) { float tx = cx - s * 0.9f + k * s * 0.85f; ui_tri(tx, cy + s * 1.35f, tx + s * 0.8f, cy + s * 0.95f, tx + s * 0.8f, cy + s * 1.75f, fade(face, 0.75f)); } // the rewind mark
+        for (int k = 0; k < 2; k++) { float tx = cx - s * 0.9f + k * s * 0.85f; ui_tri(tx, cy + s * 1.35f, tx + s * 0.8f, cy + s * 0.95f, tx + s * 0.8f, cy + s * 1.75f, fade(face, 0.75f)); }
         x += r * 2 + s * 1.6f;
     }
     int i = 0;
@@ -38,7 +38,7 @@ static void logo(float x, float y, float s, float born, bool emblem = true) {
         const char* gl = GLYPH(c);
         const int cols = int(strchr(gl, ',') - gl);
         const float drop = born < 2.5f ? (1 - bounce(std::max(0.f, born - i * 0.07f))) * -80 : 0;
-        const float ripple = sinf(clampf(fmodf(g.time, 7) - i * 0.08f, 0, 1) * PI) * -s * 0.5f; // every seven seconds
+        const float ripple = sinf(clampf(fmodf(g.time, 7) - i * 0.08f, 0, 1) * PI) * -s * 0.5f;
         size_t from = ui.size();
         for (int row_ = 0, col_ = 0; *gl; gl++) {
             if (*gl == ',') { row_++; col_ = 0; continue; }
@@ -50,19 +50,19 @@ static void logo(float x, float y, float s, float born, bool emblem = true) {
     }
 }
 
-// --- what changes from day to day ---------------------------------------------------------------
+// --- what changes from day to day ---
 struct Daily { const char* what; const int* have; int need; };
 static const Daily DAILIES[] = {{"Win 3 fights with a smash", &save.smashes, 3}, {"Land 2 rewind kills", &save.rewinds, 2}, {"Steal time 10 times", &save.steals, 10}, {"Win 12 fights", &save.kills, 12},
     {"Make 5 perfect blocks", &save.parries, 5}, {"Stomp 2 people", &save.stomps, 2}, {"Play 2 matches", &save.games, 2}};
 constexpr int DAILY_COUNT = 7, DAILY_COINS = 150;
 static const Daily& daily() { return DAILIES[today() % DAILY_COUNT]; }
-static void daily_check() { if (save.day != today()) { save.day = today(); save.day_base = *daily().have; save.day_done = 0; write_save(); } } // a fresh one at midnight (UTC)
+static void daily_check() { if (save.day != today()) { save.day = today(); save.day_base = *daily().have; save.day_done = 0; write_save(); } } // rolls over at midnight UTC
 static int daily_got() { return std::clamp(*daily().have - save.day_base, 0, daily().need); }
 static void open_url(const char* u) { if (*u && !testing) ShellExecuteA(nullptr, "open", u, nullptr, nullptr, SW_SHOWNORMAL); }
-static const char* GITHUB = "https://github.com/FilledDown/rewinders"; // the code, open to everyone
+static const char* GITHUB = "https://github.com/FilledDown/rewinders";
 static const char* DISCORD = "https://discord.gg/MfhSzvcKC";
 
-// --- choosing a match: what, where, and against whom ---------------------------------------------
+// --- choosing a match ---
 enum { SETUP_NONE, SETUP_FIND, SETUP_PRACTICE, SETUP_FRIENDS };
 static int setup = SETUP_NONE;
 static float setup_t = 0;
@@ -109,7 +109,7 @@ static void draw_setup() {
     const float t = setup_t, in = smooth(0, 0.25f, t);
     if (hit[VK_ESCAPE]) { close_setup(); return; }
     ui_rect(0, 84, VW, VH - 84, {0.025f, 0.025f, 0.03f, 0.9f * in});
-    // Faint diagonal stripes drifting by, so the panel feels like a place, not a box
+    // slow diagonal stripes in the background
     for (int k = -4; k < 30; k++) { float sx = k * 70 + fmodf(g.time * 12, 70.f); ui_tri(sx, VH, sx + 26, VH, sx + 26 + 300, 84, {1, 1, 1, 0.012f * in}); ui_tri(sx, VH, sx + 26 + 300, 84, sx + 300, 84, {1, 1, 1, 0.012f * in}); }
     size_t from = ui.size();
     static const char* TITLE[4] = {"", "FIND MATCH", "PRACTICE", "WITH FRIENDS"}, *SUB[4] = {"", "Real people in your league. Bots fill any empty places.", "Seven bots, as hard as you like. Nothing to lose.", "Host a match for friends, or join theirs."};
@@ -146,10 +146,10 @@ static void draw_setup() {
 }
 
 
-// --- signing in: an account with a password, made the first time, remembered until you log out ----------------
-static int login_mode = -1; // 0: log in, 1: make an account
+// --- signing in ---
+static int login_mode = -1;
 static std::string login_user, login_pass, login_again, login_error;
-static void sign_in_as(const std::string& user, bool fresh) { // switches the whole game over to this account's progress
+static void sign_in_as(const std::string& user, bool fresh) {
     account = user; save = Save{}; load_save(); avatar::load_mine(); friends::load();
     if (fresh) { save.name = user; save.name_day = today() - 7; save.signed_in = 1; write_save(); }
     login_pass.clear(); login_again.clear(); login_error.clear(); typing.clear();
@@ -190,7 +190,7 @@ static void draw_sign_in(float t) {
     if (button("lquit", VW - 168, 24, 120, 40, "Quit game", 16, false)) running = false;
     reveal(from, t, 0, 0);
 }
-// --- home --------------------------------------------------------------------------------------
+// --- home ---
 static void page_home(float t) {
     daily_check();
     logo(48, 116, 9.5f, t);
@@ -205,15 +205,15 @@ static void page_home(float t) {
     if (big_button("friends", 48, 448, 380, 56, "WITH FRIENDS", 24, {0.55f, 0.57f, 0.62f})) open_setup(SETUP_FRIENDS);
     if (button("quit", 48, VH - 70, 160, 40, "Quit game", 16, false)) running = false;
     reveal(from, t - 0.2f, 1);
-    // Bottom right: one card that slides through the limited-time mode, today's mode, the daily job, what's new and the Discord.
-    // Later the first slide is where events go. Clicking a slide does its thing; the dots jump between them.
+    // bottom right card: 1v1, today's mode, daily job, news, discord. auto slides
+    // TODO: first slot is for events later
     enum { AD_LTM, AD_TODAY, AD_JOB, AD_NEWS, AD_DISCORD, ADS };
     static int slide = 0; static float since = 0;
     const float w = 430, h = 150, x = VW - 48 - w, y = VH - 48 - h;
     const bool over = hover(x, y, w, h), looking = ltm_on && searching >= 0;
     const Daily& d = daily(); const int got = daily_got(); const bool claim = got >= d.need && !save.day_done;
     since += ui_dt;
-    if (!over && !looking && since > 6) { slide = (slide + 1) % ADS; since = 0; } // holds still while you're reading it
+    if (!over && !looking && since > 6) { slide = (slide + 1) % ADS; since = 0; } // pause while hovered
     static const Col EDGE[ADS] = {{1, 0.35f, 0.3f}, {1, 0.78f, 0.24f}, ACCENT, {0.5f, 0.7f, 1}, {0.45f, 0.5f, 1}};
     from = ui.size();
     card_back(x, y - 4 * warmth("ad", over), w, h, warmth("ad", over), EDGE[slide]);
@@ -255,18 +255,18 @@ static void page_home(float t) {
         if (clicked(over)) open_url(DISCORD);
         break;
     }
-    for (size_t v = body; v < ui.size(); v++) { ui[v].x += (1 - f) * 24; ui[v].a *= f; } // each slide eases in from the right
-    for (int k = 0; k < ADS; k++) { // the dots
+    for (size_t v = body; v < ui.size(); v++) { ui[v].x += (1 - f) * 24; ui[v].a *= f; }
+    for (int k = 0; k < ADS; k++) {
         const float px = x + w / 2 - (ADS - 1) * 11 + k * 22, py = y + h + 16;
         const bool on = hover(px - 9, py - 9, 18, 18);
         disc(px, py, k == slide ? 5.f : 3.5f, k == slide ? EDGE[k] : Col{1, 1, 1, on ? 0.6f : 0.3f});
         if (clicked(on) && !looking) { slide = k; since = 0; }
     }
-    if (claim && slide != AD_JOB) disc(x + w / 2 - (ADS - 1) * 11 + AD_JOB * 22 + 7, y + h + 10, 3, ACCENT); // a little nudge on the job's dot
+    if (claim && slide != AD_JOB) disc(x + w / 2 - (ADS - 1) * 11 + AD_JOB * 22 + 7, y + h + 10, 3, ACCENT);
     reveal(from, t - 0.3f, 2, 26);
 }
 
-// --- your profile: who you are, your numbers, and who can see what ---------------------------------
+// --- your profile ---
 static int profile_tab = 0;
 static void page_friends_list(float t);
 static void page_progress(float t);
@@ -278,7 +278,6 @@ static void page_profile(float t) {
     reveal(from, t, 0);
     if (profile_tab == 1) { page_progress(t); return; }
     if (profile_tab == 2) { page_friends_list(t); return; }
-    // You
     from = ui.size();
     const float lx = 48, lw = 400;
     float f; const int lv = level(&f);
@@ -297,7 +296,7 @@ static void page_profile(float t) {
     if (steam::on) ink(SMALL, lx + 22, 430, 16, "From your Steam account", WHITE);
     else {
         static std::string draft; static bool fresh = true;
-        const int wait = 7 - (today() - save.name_day); // a name can change once a week
+        const int wait = 7 - (today() - save.name_day);
         if (wait > 0) { ink(SMALL, lx + 22, 430, 16, save.name, WHITE); ink(SMALL, lx + 22, 454, 13, "You can change it again in " + std::to_string(wait) + (wait == 1 ? " day." : " days."), SOFT); }
         else {
             if (fresh || typing != "pname") { draft = save.name; fresh = false; }
@@ -320,7 +319,6 @@ static void page_profile(float t) {
     ink(SMALL, lx + 22, 580, 13, steam::on ? "Signed in with Steam" : "Account: " + account, SOFT);
     if (!steam::on && button("signout", lx + 22, 616, lw - 44, 42, "Log out", 16, false)) { log_out(); return; }
     reveal(from, t, 1);
-    // Your numbers
     from = ui.size();
     const float mx_ = lx + lw + 24, mw = 400;
     char kd[16], wr[16]; snprintf(kd, sizeof kd, "%.2f", save.kills / float(std::max(1, save.deaths))); snprintf(wr, sizeof wr, "%d%%", int(100.f * save.wins / std::max(1, save.games) + 0.5f));
@@ -329,7 +327,6 @@ static void page_profile(float t) {
     ink(SMALL, mx_, 192, 13, "YOUR NUMBERS", SOFT);
     for (int i = 0; i < 12; i++) { const float x = mx_ + (i % 2) * (mw / 2 + 6), y = 214 + (i / 2) * 78.f; card_back(x, y, mw / 2 - 6, 70, 0, WHITE); ink(BIG, x + 14, y + 8, 28, nums[i].v, WHITE); ink(SMALL, x + 14, y + 44, 12, nums[i].n, SOFT); }
     reveal(from, t, 2, 26);
-    // Who sees what
     from = ui.size();
     const float rx = mx_ + mw + 24, rw = VW - 48 - rx;
     ink(SMALL, rx, 192, 13, "PRIVACY", SOFT);
@@ -342,7 +339,7 @@ static void page_profile(float t) {
     reveal(from, t, 3, 26);
 }
 
-// --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
+// --- the Community page ---
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
     {"December 2026", "1.4  1V1", {"1v1 is here as a limited-time mode. Hit Play 1v1 on the right of Home.", "It finds whoever else is looking, from any league. Nobody on? You get a bot, and a real player takes its place if they join.", "An arrow always points at your opponent in 1v1, the maps are big for two.", "The Discord is up. Button's on Home and on Community.", "", ""}},
@@ -360,11 +357,11 @@ static void page_community(float t) {
     size_t from = ui.size();
     ink(BIG, 48, 112, 48, "COMMUNITY", WHITE); ink(SMALL, 50, 166, 17, "What's new, what's on today, and where to find everyone else.", SOFT);
     reveal(from, t, 0);
-    float y = 214; // news, newest first
+    float y = 214;
     for (int n = 0; n < 7; n++) {
         from = ui.size();
         const News& e = NEWS[n];
-        float h = 66; for (auto* l : e.lines) if (*l) { std::string w_ = l; float lw_ = text_w(SMALL, 15, w_); h += 22 * std::max(1.f, ceilf(lw_ / 500)); } // long lines wrap inside the card
+        float h = 66; for (auto* l : e.lines) if (*l) { std::string w_ = l; float lw_ = text_w(SMALL, 15, w_); h += 22 * std::max(1.f, ceilf(lw_ / 500)); } // wrap long lines
         if (y + h > VH - 20) break;
         card_back(48, y, 600, h, n == 0 ? 0.6f : 0, n == 0 ? ACCENT : WHITE);
         ink(SMALL, 66, y + 14, 13, e.when, SOFT); ink(BIG, 66, y + 32, 24, e.title, n == 0 ? ACCENT : WHITE);
@@ -374,7 +371,7 @@ static void page_community(float t) {
         reveal(from, t, n + 1);
         y += h + 16;
     }
-    const float rx = VW - 560, rw = 512; // today
+    const float rx = VW - 560, rw = 512;
     from = ui.size();
     ink(SMALL, rx, 214, 14, "TODAY", SOFT);
     {
@@ -393,7 +390,7 @@ static void page_community(float t) {
         if (clicked(over)) { save.mode = m; write_save(); g.tab = 0; open_setup(SETUP_FIND); }
     }
     reveal(from, t, 1, 26);
-    from = ui.size(); // where everyone is
+    from = ui.size();
     ink(SMALL, rx, 540, 14, "JOIN IN", SOFT);
     if (big_button("discord", rx, 562, rw / 2 - 7, 56, *DISCORD ? "DISCORD" : "DISCORD SOON", 22, {0.45f, 0.5f, 1}, *DISCORD)) open_url(DISCORD);
     if (big_button("github", rx + rw / 2 + 7, 562, rw / 2 - 7, 56, "THE CODE", 22, {0.93f, 0.92f, 0.88f})) open_url(GITHUB);

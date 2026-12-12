@@ -2,12 +2,12 @@
 #pragma once
 #include "core.h"
 
-// --- meshes ---------------------------------------------------------------
-struct Vtx { V3 p, n, k; float ao = 1, mat = 0, lamp = 0.12f; uint8_t bone[4] = {}, weight[4] = {}; }; // k = colour, ao = how open to the sky
+// --- meshes ---
+struct Vtx { V3 p, n, k; float ao = 1, mat = 0, lamp = 0.12f; uint8_t bone[4] = {}, weight[4] = {}; }; // k = colour, ao = sky openness
 struct Mesh {
     std::vector<Vtx> v;
     GLuint vbo = 0;
-    float mat = 0; // given to every triangle added from here on
+    float mat = 0;
     void tri(V3 a, V3 b, V3 c, V3 ka, V3 kb, V3 kc) {
         V3 n = cross(b - a, c - a);
         if (dot(n, n) < 1e-10f) return;
@@ -47,7 +47,7 @@ inline Batch make_batch(Mesh& m, const std::vector<M4>& places) {
 }
 inline Batch make_batch(Mesh& m) { return make_batch(m, {M4{}}); }
 
-// Spins a (radius, height) outline, listed top to bottom, into a solid.
+// lathe: spins a (radius, height) outline, top to bottom
 struct P2 { float r, y; };
 inline Mesh lathe(const std::vector<P2>& o, int segs, bool soft, std::function<V3(float)> colour) {
     Mesh m;

@@ -1,5 +1,5 @@
-// Little 3D pictures for the menus, drawn by the game itself: weapons, fighters, styles, modes, moves, victories, and every
-// cosmetic in the shop with its effect running. Twelve by twelve tiles on one sheet; the bottom two rows hold the map photos.
+// menu icons, rendered by the game (gloves, fighters, styles, modes, shop items with effects running)
+// 12x12 tiles on one sheet, bottom 2 rows are map photos
 #pragma once
 
 enum { PIC_GEAR = 0, PIC_FACE = 4, PIC_STYLE = PIC_FACE + FIGHTER_COUNT, PIC_MODE = PIC_STYLE + 16, PIC_MOVE = PIC_MODE + 5, PIC_KEEPER = PIC_MOVE + 5, PIC_WIN = PIC_KEEPER + 1,
@@ -28,20 +28,20 @@ static void picture(int t) {
     }
     else if (t < PIC_KEEPER) { int i = t - PIC_MOVE; who.push_back({i == 3 ? 3 : i == 4 ? 1 : i == 1 ? 2 : 0, i == 4 ? 3 : 0, MOVE[i], MOVE_AT[i], 1.15f, {0, i == 2 ? 0.1f : 0, 0}, mine}); }
     else if (t == PIC_KEEPER) { who.push_back({4, -1, "winner", 0, 0.4f, {}, hex(0xE0A81E)}); cam = {0, 1.56f, 1.15f}; T = 0.28f; }
-    else if (t < PIC_PAINT) { static const char* WINS[VICTORY_COUNT] = {"win0", "win1", "win2", "win3", "win4", "win5", "win6", "win7", "win8", "win9"}; who.push_back({save.style, -1, WINS[t - PIC_WIN], fmodf(g.time, 3), 0.25f, {}, mine}); } // live: they keep moving on the card
-    else if (t < PIC_TRAIL) who.push_back({save.style, save.glove, "idle", fmodf(g.time, 1.68f), 0.4f, {}, PAINTS[t - PIC_PAINT]}); // you, in that colour
+    else if (t < PIC_PAINT) { static const char* WINS[VICTORY_COUNT] = {"win0", "win1", "win2", "win3", "win4", "win5", "win6", "win7", "win8", "win9"}; who.push_back({save.style, -1, WINS[t - PIC_WIN], fmodf(g.time, 3), 0.25f, {}, mine}); }
+    else if (t < PIC_TRAIL) who.push_back({save.style, save.glove, "idle", fmodf(g.time, 1.68f), 0.4f, {}, PAINTS[t - PIC_PAINT]});
     else if (t < PIC_FINISH) who.push_back({save.style, -1, "run", fmodf(g.time * 1.2f, 1), 1.2f, {}, mine});
-    else if (t < PIC_AURA) { cam = {0, 1.0f, 3.5f}; T = 0.42f; } // the burst on its own
+    else if (t < PIC_AURA) { cam = {0, 1.0f, 3.5f}; T = 0.42f; }
     else if (t < PIC_SKIN) { who.push_back({save.style, -1, "idle", fmodf(g.time, 1.68f), 0.3f, {}, mine}); T = 0.42f; cam = {0, 1.1f, 3.5f}; }
-    else cam = {0, 0.1f, 1.75f}; // a skin: the weapons, held up
+    else cam = {0, 0.1f, 1.75f};
     glViewport(t % PIC_COLS * PIC_TILE, t / PIC_COLS * PIC_TILE, PIC_TILE, PIC_TILE); glScissor(t % PIC_COLS * PIC_TILE, t / PIC_COLS * PIC_TILE, PIC_TILE, PIC_TILE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
+    M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1;
     const float n = 0.1f, f = 20;
     upload_frame(M4{{1 / T, 0, 0, 0, 0, 1 / T, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0}} * move(-cam), lit, cam, M4{}, T, T);
     glUseProgram(p_solid.id);
     auto show = [&](const Batch& b, const M4& m, const Look& l) { put(p_solid, b, m, l); };
-    if (t < PIC_FACE || t >= PIC_SKIN) { // a pair of weapons, held up
+    if (t < PIC_FACE || t >= PIC_SKIN) {
         static M4 bone[BONES];
         Look l{mine, bright_of(mine), 0.3f}; l.hands = 1;
         if (t >= PIC_SKIN) l = gear_look(t - PIC_SKIN, l, float(t));
@@ -56,22 +56,22 @@ static void picture(int t) {
         Look l{w.paint, bright_of(w.paint), 0.9f}; l.hands = 1;
         draw_figure(w.body, move(w.p) * rotY(PI + w.turn), fig, w.gear, l, false, show);
     }
-    // Trails, finishers and auras are light, not solid: drawn with the effects, as if this tile were the camera
+    // trails/finishers/auras are additive, drawn like the tile is the camera
     if (t >= PIC_TRAIL && t < PIC_SKIN) {
         const V3 was = g.cam; const M4 was_b = g.cam_b;
         g.cam = cam; g.cam_b = M4{};
-        glEnable(GL_BLEND); glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE); glDepthMask(0); glDisable(GL_CULL_FACE); // light adds up, and so does how solid the card thinks it is
-        if (t < PIC_FINISH) { const int k = t - PIC_TRAIL; if (k != TRAIL_NONE) for (int s = 0; s < 2; s++) for (int q = 0; q < 40; q++) { // the ribbon, wound round the runner
+        glEnable(GL_BLEND); glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE); glDepthMask(0); glDisable(GL_CULL_FACE);
+        if (t < PIC_FINISH) { const int k = t - PIC_TRAIL; if (k != TRAIL_NONE) for (int s = 0; s < 2; s++) for (int q = 0; q < 40; q++) {
             auto at = [&](int n) { const float u = n / 40.f, a = g.time * 2.4f - u * 7 + s * PI; return V3{cosf(a) * 0.55f, 0.2f + u * 1.6f, sinf(a) * 0.55f}; };
             const float u = q / 40.f; streak(at(q), at(q + 1), 0.06f * sinf(u * PI) + 0.006f, trail_colour(k, mine, u * 0.5f) * 1.6f, sinf(u * PI)); } }
-        else if (t < PIC_AURA) for (int twice = 0; twice < 2; twice++) finisher_burst(t - PIC_FINISH, {0, 0.95f, 0}, 0.12f + 0.4f * fmodf(g.time * 0.5f + t * 0.13f, 1), mine); // drawn twice: it's small, so it needs to shine
+        else if (t < PIC_AURA) for (int twice = 0; twice < 2; twice++) finisher_burst(t - PIC_FINISH, {0, 0.95f, 0}, 0.12f + 0.4f * fmodf(g.time * 0.5f + t * 0.13f, 1), mine);
         else for (int twice = 0; twice < 2; twice++) aura_draw({}, PI + 0.3f, TALL, t - PIC_AURA, mine, float(t), true);
         flush_fx();
         glDepthMask(1); glDisable(GL_BLEND); glEnable(GL_CULL_FACE); glUseProgram(p_solid.id);
         g.cam = was; g.cam_b = was_b;
     }
 }
-static void draw_icons() { // all of them the first time, then three a frame to keep them fresh
+static void draw_icons() { // all at first, then 3 per frame
     static int next = 0; bool first = !icons.fbo;
     if (first) {
         make_target(icons, PIC_SHEET, PIC_SHEET);
@@ -79,7 +79,7 @@ static void draw_icons() { // all of them the first time, then three a frame to 
         glGenRenderbuffers(1, &depth); glBindRenderbuffer(GL_RENDERBUFFER, depth);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, PIC_SHEET, PIC_SHEET);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-        if (HRSRC r = FindResourceW(nullptr, L"PHOTOS", RT_RCDATA); r && SizeofResource(nullptr, r) >= 512 * 288 * 3) { // a photo of each map, on the bottom two rows
+        if (HRSRC r = FindResourceW(nullptr, L"PHOTOS", RT_RCDATA); r && SizeofResource(nullptr, r) >= 512 * 288 * 3) {
             const char* p = (const char*)LockResource(LoadResource(nullptr, r));
             glBindTexture(GL_TEXTURE_2D, icons.tex); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             const int n = std::min<int>(MAP_COUNT, SizeofResource(nullptr, r) / (512 * 288 * 3));
@@ -90,7 +90,7 @@ static void draw_icons() { // all of them the first time, then three a frame to 
     glClearColor(0, 0, 0, 0); glDepthMask(1); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE); glEnable(GL_SCISSOR_TEST);
     glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     for (int k = 0; k < (first ? (int)PICTURES : 3); k++) { picture(next); next = (next + 1) % PICTURES; }
-    if (in_shop()) { // the shelf you're looking at plays at full speed
+    if (in_shop()) {
         static const int FIRST[7] = {PIC_FACE, PIC_PAINT, PIC_TRAIL, PIC_FINISH, PIC_WIN, PIC_AURA, PIC_SKIN}, COUNT[7] = {0, 0, TRAIL_COUNT, FINISHER_COUNT, VICTORY_COUNT, AURA_COUNT, SKIN_COUNT};
         const int s = std::clamp(shop.shelf, 0, 6); for (int k = 0; k < COUNT[s]; k++) picture(FIRST[s] + k);
     }

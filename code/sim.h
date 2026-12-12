@@ -1,12 +1,11 @@
-// the actual game, no graphics or sound: movement, fighting, clocks, rewind, bots
-// World::step takes one Input per player and nothing else, so a game server could run this file alone.
+// the game itself, no graphics or sound. World::step only takes inputs, so a server could run this alone
 #pragma once
 #include "rules.h"
 
-// --- fighting: what can stop you ---------------------------------------------
+// --- fighting ---
 enum { PUNCH, HOOK, SMASH, KICK, TACKLE, STOMP, SLAM, RUSH, DIVE, RISER, RICOCHET, PHASE, ECHO, POWER, BY_TRAIN, BY_CLOCK, HOWS };
-// back: damage times this when you hit the key on their back. steal: seconds you take off their clock doing it.
-struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; int chain; float cool; }; // chain: clean hits in a combo; cool: seconds to fill the attack bar
+// back = damage mult from behind, steal = secs taken doing it
+struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; int chain; float cool; }; // chain = clean hits in a combo, cool = secs to refill the bar
 inline const Glove GLOVES[4] = {
     {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f, 3, 0.62f},
     {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f, 3, 0.5f},
@@ -17,44 +16,44 @@ constexpr float PARRY = 0.2f, CHARGE = 0.6f, KICK_WAIT = 1.4f;
 
 #include "maps.h"
 
-// --- players ---------------------------------------------------------------
+// --- players ---
 struct Input { float x = 0, z = 0, yaw = 0, pitch = 0; bool fire = false, jump = false, slide = false, rewind = false, kick = false, block = false, power = false; };
-// The last five depend on how you are moving when you attack: sprinting, falling, sliding, on a wall, or out of a dash.
+// the last 5 depend on how you're moving (sprint, fall, slide, wall, dash)
 enum { IDLE, JABBING, HOOKING, CHARGING, SMASHING, KICKING, RUSHING, DIVING, RISING, REBOUNDING, PHASING };
 struct Past { V3 p; float hp; };
-struct Frame_ { V3 p, v; float yaw, pitch, act_t; int act, combo, glove; bool low, ground, hit; }; // one tick of what someone did
+struct Frame_ { V3 p, v; float yaw, pitch, act_t; int act, combo, glove; bool low, ground, hit; };
 struct Echo { int who; size_t at; std::vector<Frame_> tape; };
 enum { ON_FEET, VAULT, MANTLE, ZIPPING };
 struct Parkour {
     int move = ON_FEET, kicks = 0, zip = 0;
-    float t = 0, secs = 1, flow = 0, air = 0, climb = 0.6f, prime = 9;   // prime: how long ago slide was pressed
-    float wall_t = 0, wall_gap = 9, lock = 0;                            // time on this wall, since leaving it, until the next
-    float roll_t = 9, hard_t = 9, land_t = 9, kick_t = 9, dash_t = 9, dash_cd = 0, slide_t = 0, entry = 0; // entry: your speed when you dashed
-    V3 from, to, vel, wall, last_wall, touch, dash; // wall: which way the wall you are running on faces
-    bool climbing = false, rising = false;   // rising: still holding the jump that got you here
+    float t = 0, secs = 1, flow = 0, air = 0, climb = 0.6f, prime = 9;   // prime = time since slide was pressed
+    float wall_t = 0, wall_gap = 9, lock = 0;
+    float roll_t = 9, hard_t = 9, land_t = 9, kick_t = 9, dash_t = 9, dash_cd = 0, slide_t = 0, entry = 0;
+    V3 from, to, vel, wall, last_wall, touch, dash;
+    bool climbing = false, rising = false;
 };
-struct Body { // everything about a player that can be sent over a network as it is
+struct Body { // all of this gets sent over the network as-is
     V3 p, v;
     float yaw = 0, pitch = 0, hp = 100, clock = LIFE, age = 0, dead_t = 0;
     bool alive = false, ground = false, started = false, low = false, out = false;
     float slide = 0, slide_cd = 0, coyote = 0, jump_buf = 0, stride = 0;
     int glove = 0, act = IDLE, combo = 0, knock_by = -1;
-    bool struck = false, queued = false; // struck: this swing has already done its damage
-    float ready = 1, power = 1, build = 0; // ready: the attack bar, 0 to 1; power: how hard this swing hits; build: how far into a sprint you are
+    bool struck = false, queued = false;
+    float ready = 1, power = 1, build = 0; // ready = attack bar 0..1, build = how far into a sprint
     float act_t = 0, since = 9, charge = 0, guard = -1, guard_cd = 0, stun = 0, kick_cd = 0, knock_t = 9, hit_t = 9, tackle_cd = 0;
     float rewind_cd = 0, rewinding = -1, since_rewind = 9;
     Parkour k;
     Input was;
     int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
-    float taken = 0; // seconds you've taken off other people's clocks: the score, in modes with a clock
-    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0, skin = 0; // aura: drip you can see across the map; skin: what your gloves look like
-    int form = 0; // which style: see STYLES_
+    float taken = 0; // seconds taken from others (the score in clock modes)
+    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0, skin = 0;
+    int form = 0;
     float power_cd = 0, power_t = 0, slow = 0, special_cd = 0;
-    bool slam = false; // diving hammers first
-    bool person = false; // someone real, not a bot
+    bool slam = false;
+    bool person = false; // real player, not a bot
     char name[16] = "";
-    // How long the current swing lasts, and when in it the hit lands
+    // how long the current swing lasts, and when in it the hit lands
     float swing() const { float g = GLOVES[glove].gap; return act == JABBING ? g : act == HOOKING ? g * 1.5f : act == SMASHING ? 0.5f : act == KICKING ? 0.42f : act == RUSHING ? 0.44f : act == DIVING ? 0.6f : act == RISING ? 0.46f : act == REBOUNDING ? 0.5f : act == PHASING ? 0.36f : 0; }
     float impact() const { return act == SMASHING ? 0.08f : act == KICKING ? 0.12f : act == RUSHING ? 0.13f : act == RISING ? 0.1f : act == REBOUNDING ? 0.13f : act == PHASING ? 0.08f : swing() * 0.33f; }
     int form_tier() const { return STYLES_[form].tier; }
@@ -71,7 +70,7 @@ inline float wrap(float a) { while (a > PI) a -= TAU; while (a < -PI) a += TAU; 
 
 enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP, E_DASH, E_LAUNCH, E_SHOCK, E_GRAB, E_POWER, E_ECHO, E_WINDED, E_RHYTHM, E_COUNTER };
 struct Event { int type, a = -1, b = -1, n = 0; V3 p, q; float x = 0; };
-struct Brain { // what a bot is thinking
+struct Brain {
     int target = -1, prey = -1;
     float skill = 0.5f, scan = 0, react = 0, strafe = 1, strafe_t = 0, repath = 0, prey_t = 0, stuck_t = 0, hit_t = 0, hold = 0, guard = 0;
     V3 seen, stuck_p, roam;
@@ -79,7 +78,7 @@ struct Brain { // what a bot is thinking
     size_t at = 0;
 };
 
-struct Match { // the rest of what a network needs to know
+struct Match {
     float time = 0, left = 300, countdown = 3, train_x = 1e6f, over_t = 0;
     bool over = false, overtime = false, final_wind = false;
     int winner = -1, kills_by[HOWS] = {}, last_out = -1, mode = 0;
@@ -102,20 +101,20 @@ struct World : Match {
         for (int i = 0; i < PLAYERS; i++) {
             strcpy_s(pl[i].name, names[i]);
             pl[i].colour = i; pl[i].lives = rule().lives; pl[i].finisher = rng.below(4);
-            if (i) { // bots in a league fight with its styles
+            if (i) {
                 do pl[i].form = roll_style(rng.f(), rng.f(), clampf(skill + 0.1f, 0.2f, 1)); while (league >= 0 && pl[i].form_tier() != league && rng.f() < 0.97f);
             }
             pl[i].glove = i ? rng.below(4) : 0;
             pl[i].style = (i * 7) % FIGHTER_COUNT;
-            pl[i].aura = i && rng.f() < 0.3f + 0.15f * std::max(0, league) ? 1 + rng.below(AURA_COUNT - 1) : 0; // the better the league, the more drip about
+            pl[i].aura = i && rng.f() < 0.3f + 0.15f * std::max(0, league) ? 1 + rng.below(AURA_COUNT - 1) : 0;
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
         }
-        for (int i = 0; i < PLAYERS; i++) if (i < rule().seats) spawn(i); else pl[i].out = true; // empty seats just sit out
+        for (int i = 0; i < PLAYERS; i++) if (i < rule().seats) spawn(i); else pl[i].out = true; // unused seats sit out
     }
-    // Which style a roll gives. Two numbers from 0 to 1, and how generous to be with bots.
+    // rolls a style. a, b in 0..1, luck makes it nicer for bots
     static int roll_style(float a, float b, float luck = -1) {
         int tier = 0;
-        float left_ = luck < 0 ? a : powf(a, 1.6f - luck); // a plain roll uses the odds as printed
+        float left_ = luck < 0 ? a : powf(a, 1.6f - luck);
         for (float sum = 0; tier < TIERS - 1; tier++) if (left_ < (sum += TIER_ODDS[tier])) break;
         int n = 0, pick = 0;
         for (auto& st : STYLES_) n += st.tier == tier;
@@ -126,11 +125,11 @@ struct World : Match {
     void say(int type, int a = -1, int b = -1, V3 p = {}, V3 q = {}, int n = 0, float x = 0) { events.push_back({type, a, b, n, p, q, x}); }
     const Mode& rule() const { return MODES[mode]; }
     bool foe(int a, int b) const { return a != b && !(rule().teams && a % 2 == b % 2); }
-    // With a clock (and no lives), time is the score: every hit takes seconds off them and puts them on you.
+    // clock modes: time is the score, every hit moves seconds from them to you
     bool timed() const { return rule().clock && !rule().lives; }
     int score(int i) const { return timed() ? int(pl[i].taken) : pl[i].kills; }
     int team_score(int t) const { int n = 0; for (int i = t; i < PLAYERS; i += 2) n += score(i); return n; }
-    float take(int from, int to, float s) { // returns what actually moved: nobody's clock is taken right to zero by a hit
+    float take(int from, int to, float s) { // hits can't take a clock all the way to 0
         Player &p = pl[from], &q = pl[to];
         s = std::min(s, std::max(0.f, q.clock - 0.2f));
         q.clock -= s; p.clock = std::min(cap(), p.clock + s); p.taken += s;
@@ -138,7 +137,7 @@ struct World : Match {
     }
     float cap() const { return final_wind || overtime ? FINAL_LIFE : LIFE; }
 
-    // --- the train: five seconds of crossing at the end of every 45
+    // --- the train ---
     float train_phase() const { return fmodf(time, 45); }
     bool train_soon() const { return arena.train && train_phase() > 36.5f; }
     Box train() const { return {{train_x - 12, 0.2f, 14.6f}, {train_x + 12, 3.6f, 17.4f}, {}, 0}; }
@@ -197,7 +196,7 @@ struct World : Match {
             Player& k = pl[from];
             rewound = k.since_rewind < 1.5f;
             k.left_sum += k.clock;
-            if (timed()) k.taken += p.clock + 5; // you get whatever they had left, so a full clock is worth hunting
+            if (timed()) k.taken += p.clock + 5; // you get whatever they had left
             k.kills++; k.streak++; k.best_streak = std::max(k.best_streak, k.streak);
             if (rewound) { k.rewind_kills++; k.life_rewind_kills++; }
             k.clock = cap();
@@ -240,7 +239,7 @@ struct World : Match {
         p.age += TICK; p.hurt_t += TICK; p.rewind_cd -= TICK; p.since_rewind += TICK;
         if (!p.started && (p.age > 2 || c.x || c.z || c.fire || c.jump)) p.started = true;
         if (p.rewinding >= 0) {
-            if (p.past.empty()) p.past.push_back({p.p, p.hp}); // an online player who has only just heard about it
+            if (p.past.empty()) p.past.push_back({p.p, p.hp});
             p.rewinding += TICK;
             float f = std::min(1.f, p.rewinding / REWIND_TIME), at = (p.past.size() - 1) * (1 - f);
             size_t a = size_t(at), b = std::min(a + 1, p.past.size() - 1);
@@ -253,12 +252,12 @@ struct World : Match {
             p.was = c;
             return;
         }
-        if (c.rewind && !p.was.rewind && rule().clock) { // rewinding spends time, so modes without a clock don't have it
+        if (c.rewind && !p.was.rewind && rule().clock) {
             if (p.clock > REWIND_COST + 1 && p.rewind_cd <= 0 && p.past.size() > 30) {
                 p.clock -= REWIND_COST;
                 p.rewind_cd = REWIND_WAIT; p.rewinding = 0; p.slide = p.stun = p.charge = 0; p.act = IDLE; p.guard = -1; p.k = {};
                 say(E_REWIND, i, -1, p.p, p.past[0].p);
-                echoes.push_back({i, 0, p.tape}); // your past self stays, and does it all again
+                echoes.push_back({i, 0, p.tape});
             } else say(E_DRY, i, -1, p.p);
         }
         Input can = c;
@@ -287,15 +286,15 @@ struct World : Match {
         for (int i = 0; i < PLAYERS; i++) if (pl[i].alive) act(i, in[i]);
         collide();
         run_echoes();
-        // Train
+        // train
         float phase = train_phase(), was = fmodf(time - TICK + 45, 45);
         if (arena.train && phase >= 37.5f && was < 37.5f) say(E_HORN, -1, -1, {0, 2, 16});
         float way = int(time / 45) % 2 ? -1.f : 1.f;
         train_x = arena.train && phase >= 40 ? way * (-48 + (phase - 40) / 5 * 96) : 1e6f;
         Box t = train();
         for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && touches(t, pl[i].p, pl[i].tall())) die(i, pl[i].hurt_t < 3 ? pl[i].hurt_by : -1, BY_TRAIN);
-        for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && pl[i].p.y < (arena.drop ? -7.f : -4.f)) die(i, pl[i].hurt_t < 4 ? pl[i].hurt_by : -1, BY_TRAIN); // off a roof, or somehow out of any map: a fall
-        // Everyone's hits land at once, so two players can kill each other
+        for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && pl[i].p.y < (arena.drop ? -7.f : -4.f)) die(i, pl[i].hurt_t < 4 ? pl[i].hurt_by : -1, BY_TRAIN);
+        // all hits land at once so two players can trade kills
         for (auto& q : harms) {
             Player& v = pl[q.to];
             if (!v.alive) continue;
@@ -310,7 +309,7 @@ struct World : Match {
         for (auto& q : harms) if (pl[q.to].alive && pl[q.to].hp <= 0) dead.push_back({q.to, q.from, q.how});
         harms.clear();
         for (auto& d : dead) die(d.who, d.by, d.how);
-        // Clocks run after kills, so a kill on the last tick saves you
+        // clocks tick after kills so a last tick kill still saves you
         for (int i = 0; i < PLAYERS; i++) {
             Player& p = pl[i];
             if (p.alive && p.started) {
@@ -318,12 +317,12 @@ struct World : Match {
                 if (p.clock <= 0) die(i, -1, BY_CLOCK);
             } else if (!p.alive && !p.out) {
                 p.dead_t += TICK;
-                if (p.dead_t > RESPAWN) spawn(i); // long enough to watch who got you
+                if (p.dead_t > RESPAWN) spawn(i);
             }
         }
         left -= TICK;
         if (!final_wind && rule().clock && !rule().lives && left < FINAL) { final_wind = true; say(E_FINAL); }
-        // Is it over?
+        // win check
         auto finish = [&](int who) { over = true; winner = who; say(E_OVER, who); };
         auto best_of = [&](int first, int hop) { int b = first; for (int i = first; i < PLAYERS; i += hop) if (pl[i].lives * 100000 + score(i) > pl[b].lives * 100000 + score(b)) b = i; return b; };
         if (rule().lives) {
@@ -335,7 +334,7 @@ struct World : Match {
         if (rule().teams) {
             int a = team_score(0), b = team_score(1);
             if (a != b && (std::max(a, b) >= rule().goal || left <= 0)) finish(best_of(a > b ? 0 : 1, 2));
-            left = std::max(left, 0.f); // level at the end: next kill wins
+            left = std::max(left, 0.f); // level at the buzzer: next kill wins
             return;
         }
         int top = 0, tied = 0;
@@ -347,7 +346,7 @@ struct World : Match {
             if (standing <= 1) finish(who);
         } else if (top >= rule().goal || left <= 0) {
             if (tied == 1) { for (int i = 0; i < PLAYERS; i++) if (score(i) == top) finish(i); }
-            else { // tied: one life each, ten seconds, last one running wins
+            else { // tie: sudden death, one life each
                 overtime = true; left = 0;
                 for (int i = 0; i < PLAYERS; i++) pl[i].alive = false;
                 for (int i = 0; i < PLAYERS; i++) if (score(i) == top) spawn(i);

@@ -3,7 +3,7 @@
 #include "rules.h"
 #include <queue>
 
-enum { ENAMEL, TILE, WALL, WOOD, BRASS, IRON, GLOW, STONE }; // how the graphics card should paint a surface
+enum { ENAMEL, TILE, WALL, WOOD, BRASS, IRON, GLOW, STONE };
 struct Box { V3 lo, hi, col; int mat; };
 namespace paint {
 inline const V3 CREAM = hex(0xB4B3AF), INK = hex(0x131417), RED = hex(0x9C2420), BLUE = hex(0x24405F), BRASSY = hex(0x8C8577),
@@ -14,22 +14,22 @@ struct Zip { V3 a, b; };
 struct Sky { V3 sun, light, top, horizon, ambient, bounce; float fog; V3 lamp; };
 struct Arena {
     const char* name = "";
-    bool train = false, drop = false; // drop: there is a long way to fall
-    float tallest = 6;                // bots don't climb above this
-    float hx = 30, hz = 22;            // how far from the middle anyone can go: inside the outer walls
+    bool train = false, drop = false; // drop = you can fall off this map
+    float tallest = 6;
+    float hx = 30, hz = 22;
     Sky sky;
     std::vector<V3> lamps;
     std::vector<Box> boxes;
-    std::vector<V3> pads; // trampolines
+    std::vector<V3> pads;
     std::vector<Zip> zips;
     std::vector<V3> spawns;
     std::vector<Node> nodes;
     std::vector<int> column[GX * GZ];
-    V3 stage; // where your fighter stands in the menus
+    V3 stage;
 };
 inline Arena arena;
 
-inline float ray_box(V3 o, V3 d, V3 lo, V3 hi) { // distance along d, or 1e9
+inline float ray_box(V3 o, V3 d, V3 lo, V3 hi) { // distance along d, 1e9 if nothing
     float a = 0, b = 1e9f;
     const float O[3] = {o.x, o.y, o.z}, D[3] = {d.x, d.y, d.z}, L[3] = {lo.x, lo.y, lo.z}, U[3] = {hi.x, hi.y, hi.z};
     for (int k = 0; k < 3; k++) {
@@ -42,14 +42,14 @@ inline float ray_box(V3 o, V3 d, V3 lo, V3 hi) { // distance along d, or 1e9
 inline bool touches(const Box& b, V3 feet, float tall) {
     return b.hi.x > feet.x - WIDE && b.lo.x < feet.x + WIDE && b.hi.z > feet.z - WIDE && b.lo.z < feet.z + WIDE && b.hi.y > feet.y && b.lo.y < feet.y + tall;
 }
-// The highest top among everything a body standing here would overlap, or -1e9 if it fits.
+// highest top under a body standing here, -1e9 if it fits
 inline float overlap_top(V3 feet, float tall) {
     float top = -1e9f;
     for (auto& b : arena.boxes) if (touches(b, feet, tall)) top = std::max(top, b.hi.y);
     return top;
 }
 inline bool blocked(V3 feet, float tall) { return overlap_top(feet, tall) > -1e8f; }
-// Is there something tall enough to run along or climb, right next to you in this direction?
+// something tall enough next to you to wallrun / climb?
 inline bool wall_beside(V3 feet, V3 dir) {
     V3 q = feet + dir * 0.2f;
     for (auto& b : arena.boxes) if (touches(b, q, TALL) && b.hi.y > feet.y + 1.2f && b.lo.y < feet.y + 0.6f) return true;
@@ -93,7 +93,7 @@ inline void build_nav() {
             }
         }
     if (!arena.drop) return;
-    // Gaps worth jumping
+    // gaps worth jumping
     auto floor_near = [&](int cx, int cz, float y) { for (int n : arena.column[cz * GX + cx]) if (arena.nodes[n].p.y > y - 4 && arena.nodes[n].p.y < y + 1.5f) return n; return -1; };
     for (int cz = 0; cz < GZ; cz++) for (int cx = 0; cx < GX; cx++) for (int a : arena.column[cz * GX + cx])
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
@@ -124,7 +124,7 @@ inline int nearest_node(V3 p) {
     }
     return best;
 }
-// Shortest walk between two places. Empty if there isn't one.
+// A* between two spots, empty if no path
 inline std::vector<int> find_path(V3 from, V3 to, bool avoid_track) {
     int a = nearest_node(from), b = nearest_node(to);
     if (a < 0 || b < 0) return {};

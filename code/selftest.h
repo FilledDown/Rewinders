@@ -1,5 +1,5 @@
-// Rewinders.exe --test <folder>
-// runs a bunch of checks + bot matches in a hidden window, dumps log.txt and screenshots into the folder.
+// rewinders.exe --test <folder>
+// runs a bunch of checks + bot matches in a hidden window, dumps log.txt and screenshots into the folder
 // run this before you push anything, it catches most of the dumb stuff
 #pragma once
 
@@ -21,7 +21,7 @@ static int self_test() {
     save.signed_in = 1; avatar::load_mine();
     auto check = [&](bool good, const char* what) { fprintf(log, "%s  %s\n", good ? "ok  " : "FAIL", what); fflush(log); ok &= good; };
 
-    // --- rules
+    // --- rules ---
     auto quiet = [](uint32_t seed) { World w; w.begin(seed, 0.5f); w.countdown = 0; for (auto& p : w.pl) { p.form = 0; p.hp = 100; } for (int i = 2; i < PLAYERS; i++) { w.pl[i].alive = false; w.pl[i].out = true; } return w; };
     auto place = [](World& w, int i, V3 p) { w.pl[i].p = p; w.pl[i].started = true; w.pl[i].age = 3; w.pl[i].v = {}; };
     Input none[PLAYERS];
@@ -68,7 +68,7 @@ static int self_test() {
         w.step(none);
         check(w.pl[0].kills == 1 && w.pl[1].kills == 1, "two players can kill each other");
     }
-    { // styles: what they give you, their powers, and the odds
+    {
         int got[TIERS] = {}; Rng dice(11);
         for (int i = 0; i < 200000; i++) { float a = dice.f(); got[STYLES_[World::roll_style(a, dice.f())].tier]++; }
         bool fair = true;
@@ -85,13 +85,13 @@ static int self_test() {
         check(power(14, 2).echoes.size() == 1, "Double sends out an echo");
         check(power(15, 4).pl[1].stun > 0.8f, "Zero Hour freezes them");
         World t = power(12, 4); t.shove(1, 1, {0, 0, 1}, 1, 0); t.shove(0, 1, {0, 0, 1}, 20, 1); check(t.pl[0].stun <= 0, "nothing moves you while Unstoppable");
-        // Attacks that come out of moving
+        // attacks that come out of moving
         auto moving = [&](std::function<void(Player&)> set) { World w = quiet(9); place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 5}); w.pl[1].yaw = PI; Input in[PLAYERS]; in[1].yaw = PI; in[0].z = 1; w.pl[0].ground = true; set(w.pl[0]); in[0].slide = w.pl[0].slide > 0; w.pl[0].was.slide = in[0].slide; in[0].fire = true; w.step(in); return w.pl[0].act; };
         check(moving([](Player& p) { p.v = {0, 0, -13}; }) == RUSHING, "hitting at a sprint is a rush");
         check(moving([](Player& p) { p.p.y = 3; p.ground = false; p.v = {0, -3, -8}; p.k.air = 0.5f; }) == DIVING, "hitting on the way down is a dive kick");
         check(moving([](Player& p) { p.v = {0, 0, -12}; p.slide = 0.5f; p.low = true; }) == RISING, "hitting out of a slide is a riser");
         check(moving([](Player& p) { p.k.dash_t = 0.1f; p.v = {0, 0, -14}; }) == PHASING, "hitting after a dash phases through");
-        // An echo hits where you hit
+        // an echo hits where you hit
         World w = quiet(9); Input in[PLAYERS];
         place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 6}); in[1].yaw = PI;
         for (int i = 0; i < 70; i++) { in[0].fire = i % 6 < 3; w.pl[1].hp = 100; w.pl[1].v = {}; w.pl[1].p = {-12, 0.01f, 6}; w.step(in); }
@@ -101,7 +101,7 @@ static int self_test() {
         for (int i = 0; i < 160; i++) { w.pl[0].p = {8, 0.01f, 8}; w.pl[1].hp = 100; w.pl[1].p = {-12, 0.01f, 6}; w.step(in); worst = std::min(worst, w.pl[1].hp); }
         check(sent && worst < 100 && w.echoes.empty(), "rewinding leaves an echo that repeats your hits");
     }
-    { // the matchmaker keeps leagues apart
+    {
         net::Lobby lobby; net::Host h; net::Client same_, other; World w = quiet(1); double t = 1;
         bool up_ = lobby.sock.open(net::LOBBY_PORT, true) && h.open(true);
         h.list("127.0.0.1", EPIC); same_.seek("127.0.0.1", EPIC, t, true); other.seek("127.0.0.1", MYTHIC, t, true);
@@ -110,7 +110,7 @@ static int self_test() {
         check(up_ && yes && !no && ntohs(same_.host.sin_port) == net::PORT, "the matchmaker only sends you to your own league");
         h.close(); lobby.sock.close(); same_.close(); other.close();
     }
-    { // a mode with no clock has no rewinding and no time to steal
+    {
         World w; w.begin(5, 0.5f, 3); w.countdown = 0; for (int k = 1; k < PLAYERS; k++) { w.pl[k].alive = false; w.pl[k].out = true; }
         Input in[PLAYERS]; place(w, 0, {-12, 0.01f, 8}); w.pl[0].alive = true; w.time = 1;
         for (int i = 0; i < 90; i++) { in[0].z = 1; w.step(in); }
@@ -118,11 +118,11 @@ static int self_test() {
         bool rewound = false; for (auto& e : w.events) rewound |= e.type == E_REWIND;
         check(!w.rule().clock && !rewound && w.pl[0].rewinding < 0 && w.pl[0].clock == before, "Free for All has no rewind and no time to gain");
     }
-    { // hand to hand
+    {
         World w = quiet(9);
         Input in[PLAYERS];
         auto seen = [&](int type) { bool yes = false; for (auto& e : w.events) yes |= e.type == type; return yes; };
-        auto face = [&](float gap, float yaw1) { // you at the south, looking north at player 1
+        auto face = [&](float gap, float yaw1) {
             w = quiet(9); w.time = 1;
             place(w, 0, {-12, 0.01f, 8}); place(w, 1, {-12, 0.01f, 8 - gap});
             for (auto& q : in) q = {};
@@ -130,12 +130,12 @@ static int self_test() {
         };
         auto run = [&](int ticks, std::function<void(int)> each = [](int) {}) { for (int i = 0; i < ticks; i++) { each(i); w.step(in); } };
         face(2, PI);
-        const int gap = int(GLOVES[0].cool * 60) + 4; // a click each time the attack bar is full
+        const int gap = int(GLOVES[0].cool * 60) + 4;
         run(gap * 3, [&](int i) { in[0].fire = i % gap < 3; });
         check(w.pl[1].hp <= 100 - (GLOVES[0].jab * 2 + GLOVES[0].hook) + 1, "three clean clicks throw a jab, a jab and a hook");
         face(2, PI);
         run(20, [&](int i) { in[0].fire = i < 3; }); const float first = 100 - w.pl[1].hp;
-        run(20, [&](int i) { in[0].fire = i < 3; }); const float second = 100 - w.pl[1].hp - first; // clicked again before the bar filled
+        run(20, [&](int i) { in[0].fire = i < 3; }); const float second = 100 - w.pl[1].hp - first;
         check(first > GLOVES[0].jab * 0.9f && second > 0 && second < first * 0.6f, "clicking before the bar fills hits weak");
         check(w.timed() && w.pl[0].taken > 1.2f && w.pl[0].taken < 1.5f && w.pl[1].clock < w.pl[0].clock, "hits take time: a clean one a second, a weak one less");
         face(2, PI);
@@ -274,7 +274,7 @@ static int self_test() {
             check(m.over && m.winner >= 0 && n > (MODES[mode].seats < PLAYERS ? 4 : 8), (std::string(MODES[mode].name) + " finishes on " + MAP_NAMES[map]).c_str());
         }
         build_arena(0);
-        for (int lv = 0; lv < 3; lv++) { // a middling stand-in for you, against each level of bot
+        for (int lv = 0; lv < 3; lv++) {
             int k = 0, d = 0;
             for (int n = 0; n < 4; n++) {
                 World m; m.begin(50 + n, SKILL[lv]); m.pl[0].person = true; m.brain[0].skill = 0.3f;
@@ -286,7 +286,7 @@ static int self_test() {
             if (!lv) check(k > d, "easy bots are easy");
         }
     }
-    { // online: a host and a guest in one process, with a tenth of the packets thrown away
+    { // host + guest in one process, dropping 10% of packets
         auto guest = std::make_unique<net::Client>();
         auto host = std::make_unique<net::Host>();
         auto hw = std::make_unique<World>(), gw = std::make_unique<World>();
@@ -323,9 +323,9 @@ static int self_test() {
         for (int i = 0; i < 400; i++) turn_(true);
         int s = std::max(guest->slot, 0);
         fprintf(log, "      guest at the end: %.2f m apart, alive %d/%d, age %.2f, slot %d, peers %zu, ended %d, states %u/%u, stun %.2f, act %d/%d\n", len(hw->pl[s].p - gw->pl[s].p), hw->pl[s].alive, gw->pl[s].alive, hw->pl[s].age, s, host->peers.size(), guest->ended, guest->state, host->states, hw->pl[s].stun, hw->pl[s].act, gw->pl[s].act);
-        check(len(hw->pl[s].p - gw->pl[s].p) < 0.5f || !hw->pl[s].alive || hw->pl[s].age < 1, "both agree where the guest is"); // just spawned: the guest takes a moment to hear where
+        check(len(hw->pl[s].p - gw->pl[s].p) < 0.5f || !hw->pl[s].alive || hw->pl[s].age < 1, "both agree where the guest is");
         check(hw->pl[s].kills == gw->pl[s].kills && hw->pl[0].kills == gw->pl[0].kills, "both agree on the score");
-        gw->pl[s].hp = 9999; gw->pl[s].kills = 500; // a cheat
+        gw->pl[s].hp = 9999; gw->pl[s].kills = 500; // cheat attempt
         for (int i = 0; i < 20; i++) turn_(true);
         check(hw->pl[s].hp <= 100 && hw->pl[s].kills < 100 && gw->pl[s].kills < 100, "a guest can't give itself kills");
         char junk[64]; memset(junk, 0xAB, sizeof junk);
@@ -351,13 +351,13 @@ static int self_test() {
         check(w.over && sane && rate > 2.5f && rate < 6, "a full bot match runs at the right pace");
     }
 
-    { // the same match at 30 and 240 frames a second
+    { // same match at 30 and 240 fps
         V3 ended[2]; int kills[2];
         for (int k = 0; k < 2; k++) { begin(); float step_ = k ? 1 / 240.f : 1 / 30.f; for (int i = 0; i < int(20 / step_ + 0.5f); i++) update(step_); ended[k] = g.w.pl[3].p; kills[k] = 0; for (auto& p : g.w.pl) kills[k] += p.kills; }
         check(len(ended[0] - ended[1]) < 0.5f && kills[0] == kills[1], "the game plays the same at any frame rate");
     }
 
-    // --- pictures
+    // --- pictures ---
     const float dt = 1 / 60.f;
     auto frame_ = [&](bool wait = false) {
         test_clock += dt;
@@ -365,7 +365,7 @@ static int self_test() {
         memset(hit, 0, sizeof hit); mouse_hit = false;
         if (wait) glFinish();
     };
-    { // the real game, joining someone else's match
+    {
         to_menu();
         auto far_ = std::make_unique<net::Host>();
         auto fw = std::make_unique<World>();
@@ -396,7 +396,7 @@ static int self_test() {
         to_menu();
         check(online == OFFLINE, "leaving closes it");
     }
-    { // friends' rooms through the match server, all on this PC: search a name, find the locked room, a wrong password is refused, the right one gets in
+    {
         net::Lobby lobby; const bool up = lobby.sock.open(net::LOBBY_PORT, true);
         net::Host h; h.open(true); strcpy_s(h.name, "Kilo"); strcpy_s(h.room, "Kilo's den"); h.key = net::room_key("hunter2", h.room); h.findable = true; h.list("127.0.0.1", -1);
         World hw = quiet(3);
@@ -427,7 +427,7 @@ static int self_test() {
     account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); account = "tester";
     { const std::string a = accounts::derive("hunter2", "00ff00ff"), b = accounts::derive("hunter2", "00ff00ff"), c = accounts::derive("hunter3", "00ff00ff");
       check(a.size() == 64 && a == b && a != c && a.find("hunter2") == std::string::npos, "passwords are kept only as a salted hash"); }
-    { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest"); // another window already playing as SelfTest
+    { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
       const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
       check(refused && free_, "an account can't be signed in twice on one PC"); }
     for (int t = 0; t < 6; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
@@ -436,10 +436,10 @@ static int self_test() {
     { const Save keep = save; set_key(A_JUMP, 0, 'Q'); keys['Q'] = true; const bool jumps = held_(A_JUMP) && !held_(A_REWIND); keys['Q'] = false;
       check(jumps && save.bind[A_REWIND][0] == VK_SPACE && key_name(VK_SPACE) == "Space" && key_name('Q') == "Q", "changing a key swaps it with whatever used it before");
       save = keep; }
-    { const Save keep = save; graphics_preset(0); save.shadows = 0; save.glow = 0; save.sunrays = 0; save.scale = 0.5f; // the cheapest look still draws
+    { const Save keep = save; graphics_preset(0); save.shadows = 0; save.glow = 0; save.sunrays = 0; save.scale = 0.5f;
       check(preset_now() == -1, "graphics settings off the presets read as custom");
       g.tab = 0; for (int i = 0; i < 30; i++) frame_(); snap("02-lowest"); save = keep; for (int i = 0; i < 5; i++) frame_(); }
-    save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9; // some things owned, so the locker and cards have something in them
+    save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9;
     g.tab = 3; for (int k = 0; k < 7; k++) { shop.shelf = k; for (int i = 0; i < 40; i++) frame_(); snap("02-shop" + std::to_string(k)); }
     shop.shelf = 0; g.tab = 6; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
     profile_tab = 1; for (int i = 0; i < 40; i++) frame_(); snap("02-profile1"); profile_tab = 2; friends::list = {"Kilo", "Vex"}; friends::recent = {"Nyx", "Kilo"}; for (int i = 0; i < 40; i++) frame_(); snap("02-profile2"); profile_tab = 0;
@@ -462,7 +462,7 @@ static int self_test() {
         if (p.alive && p.act != was_act && hits < 12 && p.act >= JABBING) { was_act = p.act; hits++; for (int k = 0; k < 5; k++) frame_(); snap("08-hit-" + std::to_string(10 + hits)); }
         if (p.act == IDLE) was_act = IDLE;
         if (p.rewinding > 0.15f && p.rewinding < 0.18f && rewinds < 2) snap("05-rewind-" + std::to_string(rewinds++));
-        if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) { if (g.watch < 0) for (int j = 1; j < PLAYERS; j++) if (g.w.pl[j].alive) { g.watch = j; g.watch_snap = true; break; } frame_(); snap("06-stopped-" + std::to_string(deaths++)); } // with the death cam on someone
+        if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) { if (g.watch < 0) for (int j = 1; j < PLAYERS; j++) if (g.w.pl[j].alive) { g.watch = j; g.watch_snap = true; break; } frame_(); snap("06-stopped-" + std::to_string(deaths++)); }
         if (p.alive && p.clock < 5 && p.clock > 4.98f && lows < 2) snap("07-low-" + std::to_string(lows++));
     }
     LARGE_INTEGER a, b, fq;
@@ -478,8 +478,8 @@ static int self_test() {
     for (int i = 0; i < 60; i++) frame_();
     snap("09-pause");
     g.state = PLAY;
-    // Beauty shots, from fixed spots around the station
-    { // how far any joint turns in one frame, over twenty seconds of bots fighting
+    // beauty shots, from fixed spots around the station
+    {
         std::vector<float> turns_;
         Rig old[PLAYERS]; bool had[PLAYERS] = {};
         float worst_seen = 0; int worst_bone = 0, worst_act = 0; std::string worst_clip;
@@ -500,7 +500,7 @@ static int self_test() {
         fprintf(log, "      joints turn %.1f degrees a frame, 999 in 1000 under %.0f, worst %.0f (bone %d, %s, act %d)\n", usual, fast, worst, worst_bone, worst_clip.c_str(), worst_act);
         check(turns_.size() > 10000 && fast < 45 && worst < 160, "animations never snap");
     }
-    // Trails: wait for someone to get going, then look at them from the side
+    // trails: wait for someone to get going, then look at them from the side
     {
         State was = g.state;
         int shots = 0;
@@ -524,7 +524,7 @@ static int self_test() {
             for (int k = 0; k < 60; k++) frame_();
         }
     }
-    // Each kind of move, seen from the side and through your eyes
+    // each kind of move, seen from the side and through your eyes
     {
         g.w.countdown = 0;
         struct { const char* name; std::function<void(Player&)> set; } moves[] = {
@@ -559,7 +559,7 @@ static int self_test() {
         for (int i = 0; i < 20; i++) frame_();
         set_camera(0);
         g.cam = v.p;
-        State was = g.state; g.state = MENU; // hides the hands and the HUD
+        State was = g.state; g.state = MENU;
         M4 m = euler(v.pitch, v.yaw, 0); g.cam_b = m; g.tany = tanf(0.6f); g.tanx = g.tany * W / H;
         V3 r = col(m, 0), u = col(m, 1), z = col(m, 2), c = v.p;
         M4 view{{r.x, u.x, z.x, 0, r.y, u.y, z.y, 0, r.z, u.z, z.z, 0, -dot(r, c), -dot(u, c), -dot(z, c), 1}};
@@ -570,7 +570,7 @@ static int self_test() {
         g.state = was;
         snap("11-view-" + std::to_string(n++));
     }
-    for (int map = 1; map < MAP_COUNT; map++) { // the other maps
+    for (int map = 1; map < MAP_COUNT; map++) {
         save.map = map; to_menu();
         for (int i = 0; i < 400; i++) frame_();
         snap("14-map" + std::to_string(map) + "-menu");
@@ -589,7 +589,7 @@ static int self_test() {
         save.map = 0; load_map(0); begin(); g.w.countdown = 0;
         for (int i = 0; i < 60; i++) frame_();
     }
-    if (g.state == PLAY) { // all six, close up
+    if (g.state == PLAY) {
         g.state = MENU; set_camera(0); g.state = PLAY;
         for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q = Player{}; q.alive = q.ground = true; q.style = k % 6; q.colour = k; q.hurt_t = 9; q.glove = k % 4; q.yaw = PI + (k - 2.5f) * 0.12f; q.p = g.was[k] = k < 6 ? V3{(k - 2.5f) * 0.95f, 2.4f, 4} : V3{20, 0, -9}; }
         for (int i = 0; i < 30; i++) animate(dt);
@@ -617,14 +617,14 @@ static int self_test() {
     }
     fprintf(log, "      %d sounds are recordings or music\n", recorded);
     check(sound_ok, "every sound has a sane level");
-    { // names: rude ones are refused, odd characters are stripped, ordinary words that contain short rude ones still pass
+    {
         bool ok_ = rude("Fuuuck") && rude("xX_sh1t_Xx") && rude("kys") && rude("N1GGA") && !rude("Classic") && !rude("Sussex") && !rude("Grapes") && !rude("Assassin");
         const std::string c = clean_name("<script>alert(1)</script>", "Player");
         for (char ch : c) ok_ &= name_char(ch);
         ok_ &= clean_name("ab", "Player") == "Player" && clean_name("Kilo", "Player") == "Kilo";
         check(ok_, "rude names are refused, and names keep only letters, digits, _ and -");
     }
-    { // your own music: an .mp3 and an .ogg from the game's own folder play through the same player
+    {
         wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring dir = me; dir = dir.substr(0, dir.rfind(L'\\')) + L"\\art\\sounds\\music";
         if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
             const int n = audio::load_mine(dir);

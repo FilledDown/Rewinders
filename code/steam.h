@@ -1,6 +1,6 @@
-// Steam, if it's there. When steam_api64.dll sits next to Rewinders.exe and Steam is running, your Steam name is your account name
-// and your Steam ID marks you as you. Nothing from the Steamworks SDK is needed to build: the library is opened while the game runs.
-// To switch it on: get an App ID from Steamworks, put steam_api64.dll (from the Steamworks SDK) and steam_appid.txt (holding the App ID) next to the exe.
+// optional steam support. if steam_api64.dll is next to the exe and steam is running, your steam name is your account
+// loaded at runtime so you don't need the SDK to build
+// to turn it on: App ID from steamworks, steam_api64.dll + steam_appid.txt (with the App ID) next to the exe
 #pragma once
 #include <windows.h>
 #include <cstdint>
@@ -15,10 +15,10 @@ inline void start() {
     lib = LoadLibraryW(L"steam_api64.dll");
     if (!lib) return;
     bool ok = false;
-    if (auto flat = (int (*)(char*))GetProcAddress(lib, "SteamAPI_InitFlat")) { static char err[1024]; ok = flat(err) == 0; } // newer SDKs
+    if (auto flat = (int (*)(char*))GetProcAddress(lib, "SteamAPI_InitFlat")) { static char err[1024]; ok = flat(err) == 0; }
     else if (auto old = (bool (*)())GetProcAddress(lib, "SteamAPI_Init")) ok = old();
     if (!ok) { FreeLibrary(lib); lib = nullptr; return; }
-    // The interfaces carry a version in their names; try the ones SDKs of the last few years use
+    // interface names have versions in them, try the recent ones
     void* friends = nullptr; void* user = nullptr;
     for (const char* n : {"SteamAPI_SteamFriends_v017", "SteamAPI_SteamFriends_v018", "SteamAPI_SteamFriends_v016", "SteamAPI_SteamFriends_v015"}) if (auto f = (void* (*)())GetProcAddress(lib, n)) { friends = f(); break; }
     for (const char* n : {"SteamAPI_SteamUser_v023", "SteamAPI_SteamUser_v022", "SteamAPI_SteamUser_v021", "SteamAPI_SteamUser_v020"}) if (auto f = (void* (*)())GetProcAddress(lib, n)) { user = f(); break; }

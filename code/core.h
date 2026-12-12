@@ -42,12 +42,10 @@ inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b
 inline float len(V3 a) { return sqrtf(dot(a, a)); }
 inline V3 norm(V3 a) { float l = len(a); return l > 1e-8f ? a * (1 / l) : V3{0, 1, 0}; }
 inline V3 mix(V3 a, V3 b, float t) { return a + (b - a) * t; }
-// Turns direction a towards direction b.
 inline V3 turn(V3 a, V3 b, float t) {
     if (dot(a, b) < -0.98f) b = norm(b + V3{0.23f, 0.11f, 0.17f});
     return norm(mix(a, b, clampf(t, 0, 1)));
 }
-// "#rrggbb" to linear light.
 inline V3 hex(unsigned c) {
     auto f = [](unsigned v) { return powf(v / 255.f, 2.2f); };
     return {f(c >> 16 & 255), f(c >> 8 & 255), f(c & 255)};
@@ -72,7 +70,7 @@ inline M4 scale(V3 s) { return frame({s.x, 0, 0}, {0, s.y, 0}, {0, 0, s.z}, {});
 inline M4 rotX(float a) { float c = cosf(a), s = sinf(a); return frame({1, 0, 0}, {0, c, s}, {0, -s, c}, {}); }
 inline M4 rotY(float a) { float c = cosf(a), s = sinf(a); return frame({c, 0, -s}, {0, 1, 0}, {s, 0, c}, {}); }
 inline M4 rotZ(float a) { float c = cosf(a), s = sinf(a); return frame({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {}); }
-// Looking down -Z: yaw, then pitch, then roll.
+// looking down -Z: yaw, pitch, roll
 inline M4 euler(float pitch, float yaw, float roll) { return rotY(yaw) * rotX(pitch) * rotZ(roll); }
 
 struct Rng {
@@ -88,7 +86,7 @@ inline uint32_t hash3(int x, int y, int z, uint32_t seed = 0) {
     h = (h ^ h >> 13) * 1274126177u;
     return h ^ h >> 16;
 }
-// Smooth noise, -1 to 1.
+// smooth noise, -1 to 1
 inline float noise(V3 p, uint32_t seed = 0) {
     int X = (int)floorf(p.x), Y = (int)floorf(p.y), Z = (int)floorf(p.z);
     float u = p.x - X, v = p.y - Y, w = p.z - Z;
@@ -99,7 +97,7 @@ inline float noise(V3 p, uint32_t seed = 0) {
     return lerpf(a, b, w) * 2 - 1;
 }
 
-// --- OpenGL beyond version 1.1 is fetched from the graphics driver by hand.
+// --- GL loader (anything past 1.1 has to be fetched by hand) ---
 typedef char GLchar;
 typedef ptrdiff_t GLsizeiptr;
 enum {

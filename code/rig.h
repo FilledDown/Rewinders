@@ -7,7 +7,7 @@ struct Quat { float x = 0, y = 0, z = 0, w = 1; };
 inline Quat operator*(Quat a, Quat b) { return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z}; }
 inline Quat conj(Quat a) { return {-a.x, -a.y, -a.z, a.w}; }
 inline Quat about(V3 axis, float angle) { float s = sinf(angle / 2); return {axis.x * s, axis.y * s, axis.z * s, cosf(angle / 2)}; }
-inline Quat slerp(Quat a, Quat b, float t) { // the short way round
+inline Quat slerp(Quat a, Quat b, float t) {
     float k = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -t : t, u = 1 - t;
     Quat q{a.x * u + b.x * k, a.y * u + b.y * k, a.z * u + b.z * k, a.w * u + b.w * k};
     float l = 1 / sqrtf(std::max(1e-9f, q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w));
@@ -19,7 +19,7 @@ inline M4 matrix(Quat q, V3 p) {
 }
 
 enum { HIPS, BELLY, CHEST, NECK, SKULL, CLAV_L, ARM_L, FORE_L, HAND_L, KNUC_L, TIP_L, CLAV_R, ARM_R, FORE_R, HAND_R, KNUC_R, TIP_R, THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R, BLOCK_L, BLOCK_R, TAIL_A, TAIL_B, TAIL_C, BONES };
-// These two must match art/body.py
+// must match art/body.py
 inline const int BONE_PARENT[BONES] = {-1, 0, 1, 2, 3, 2, 5, 6, 7, 8, 9, 2, 11, 12, 13, 14, 15, 0, 17, 18, 0, 20, 21, 8, 14, 2, 25, 26};
 inline const V3 BONE_AT[BONES] = {{0, 0.96f, 0}, {0, 1.08f, 0}, {0, 1.24f, 0}, {0, 1.49f, 0.01f}, {0, 1.57f, 0},
     {-0.04f, 1.44f, 0}, {-0.185f, 1.42f, 0}, {-0.185f, 1.14f, 0}, {-0.185f, 0.89f, 0}, {-0.185f, 0.80f, 0}, {-0.185f, 0.755f, 0},
@@ -29,10 +29,10 @@ inline const V3 BONE_AT[BONES] = {{0, 0.96f, 0}, {0, 1.08f, 0}, {0, 1.24f, 0}, {
 inline bool is_arm(int b) { return (b >= CLAV_L && b <= TIP_L) || (b >= CLAV_R && b <= TIP_R) || b == BLOCK_L || b == BLOCK_R; }
 inline bool is_leg(int b) { return b >= THIGH_L && b <= FOOT_R; }
 
-struct Rig { V3 loc; Quat q[BONES]; }; // a pose: where the hips are, and how each bone is turned
+struct Rig { V3 loc; Quat q[BONES]; };
 inline Rig crossfade(const Rig& a, const Rig& b, float t) { Rig r; r.loc = mix(a.loc, b.loc, t); for (int i = 0; i < BONES; i++) r.q[i] = slerp(a.q[i], b.q[i], t); return r; }
 struct Clip { int frames = 0; float secs = 1; bool loop = false; const float* data = nullptr; };
-// Your own two fists: for each, right, up, towards you, roll, elbow, wrist. Then how it turns your head.
+// first person fists: right, up, toward you, roll, elbow, wrist. then head turn
 constexpr int FISTS = 15;
 struct Fists { float v[FISTS] = {}; };
 struct Art {
@@ -42,7 +42,7 @@ struct Art {
 inline Art art;
 
 inline float clip_at(const Clip& c, float t) { float f = c.loop ? t / c.secs - floorf(t / c.secs) : clampf(t / c.secs, 0, 1); return f * (c.frames - 1); }
-inline Rig sample(const Clip& c, float t) { // a clip's pose at a moment
+inline Rig sample(const Clip& c, float t) {
     Rig r;
     if (!c.frames) return r;
     float f = clip_at(c, t);
@@ -100,7 +100,7 @@ inline void load_art() {
         if (name.rfind("glove", 0) == 0) art.gear[i & 3] = make_batch(all);
         else { i %= FIGHTER_COUNT; art.body[i] = make_batch(all); art.arms[i] = make_batch(arms); art.legs[i] = make_batch(legs); }
     }
-    static std::vector<std::vector<float>> keep; // aligned copies
+    static std::vector<std::vector<float>> keep;
     keep.reserve(128);
     for (auto* m : {&art.clips, &art.fists}) {
         const int N = m == &art.clips ? 3 + BONES * 4 : FISTS;

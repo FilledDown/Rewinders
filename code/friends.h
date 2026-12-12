@@ -1,6 +1,6 @@
 #pragma once
-// --- friends: names you keep, and people you've played with recently. Kept in your account folder. ---------------
-// TODO: a list on this PC, not requests both sides accept; that needs the account server. Rooms are still found by name.
+// friends list + recently played, saved in your account folder
+// TODO: local only, real friend requests need a server
 namespace friends {
 inline std::vector<std::string> list, recent;
 inline std::string file(const char* n) { return account.empty() ? "" : accounts::folder(account) + "\\" + n; }
@@ -17,7 +17,7 @@ inline std::string add(const std::string& name) {
     list.push_back(c); write_from(list, "friends.txt"); return "";
 }
 inline void drop(const std::string& name) { std::erase_if(list, [&](const std::string& s) { return accounts::same(s, name); }); write_from(list, "friends.txt"); }
-inline void met(const std::string& name) { // someone real was in your match
+inline void met(const std::string& name) {
     const std::string c = clean_name(name, ""); if (c.empty() || c == "Player" || accounts::same(c, save.name)) return;
     std::erase_if(recent, [&](const std::string& s) { return accounts::same(s, c); }); recent.insert(recent.begin(), c); if (recent.size() > 20) recent.resize(20); write_from(recent, "recent.txt");
 }

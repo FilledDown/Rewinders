@@ -1,5 +1,5 @@
-// How a fighter moves. Speed is something you build and keep: "flow" raises your top speed, and every trick feeds it.
-// walk() runs once a tick: dash, jump, steer, walls, zip lines, then travel() moves the body without passing through anything.
+// movement. speed is something you build and keep: flow raises your top speed and tricks feed it
+// walk() runs once a tick: dash, jump, steer, walls, zips, then travel() does the collision
 #pragma once
 #include "sim.h"
 
@@ -8,7 +8,7 @@ inline void World::start_move(Player& p, int move, V3 to, V3 vel, float secs) {
 }
 inline void World::feed(Player& p, float n) { p.k.flow = clampf(p.k.flow + n, 0, 1); }
 
-// Vaults, climbs over ledges and zip lines move you along a set path. True while one is running.
+// vaults, ledge climbs and zip lines follow a set path. true while one is running
 inline bool World::scripted(int i, const Input& c) {
     Player& p = pl[i];
     Parkour& k = p.k;
@@ -25,18 +25,18 @@ inline bool World::scripted(int i, const Input& c) {
     float f = std::min(1.f, k.t / k.secs), xz = k.move == VAULT ? f : smooth(0.45f, 1, f), y = k.move == VAULT ? smooth(0, 0.6f, f) : smooth(0, 0.8f, f);
     p.p = {lerpf(k.from.x, k.to.x, xz), lerpf(k.from.y, k.to.y, y) + (k.move == VAULT ? sinf(f * PI) * 0.1f : 0), lerpf(k.from.z, k.to.z, xz)};
     p.v = k.vel;
-    bool leap = k.move == VAULT && f > 0.4f && p.jump_buf > 0; // jumping off the top of a vault
+    bool leap = k.move == VAULT && f > 0.4f && p.jump_buf > 0;
     if (f < 1 && !leap) return true;
     if (leap) p.p = k.to;
     k.move = ON_FEET; p.ground = true; p.v.y = 0; k.air = 0; k.climb = 0.6f; p.coyote = 0.1f;
     return !leap;
 }
 
-// A short burst wherever you are steering. Shift in the air.
+// dash (shift in the air)
 inline bool World::dash(int i, const Input& c, V3 wish, V3& h) {
     Player& p = pl[i];
     Parkour& k = p.k;
-    bool landing = p.v.y < -HARD_FALL * 0.8f && wall_ray(p.p + V3{0, 0.3f, 0}, {0, -1, 0}, 3.5f) < 3.5f; // then Shift means "roll"
+    bool landing = p.v.y < -HARD_FALL * 0.8f && wall_ray(p.p + V3{0, 0.3f, 0}, {0, -1, 0}, 3.5f) < 3.5f;
     if (c.slide && !p.was.slide && !p.ground && p.coyote <= 0 && k.dash_cd <= 0 && !landing) {
         k.dash = norm(wish); k.dash_t = 0; k.dash_cd = DASH_WAIT * p.gift().dash; k.entry = len(h); k.lock = 0.15f; k.wall = {}; k.rising = false;
         feed(p, 0.08f);
@@ -47,43 +47,43 @@ inline bool World::dash(int i, const Input& c, V3 wish, V3& h) {
     return false;
 }
 
-// Turns what you are pressing into horizontal speed.
+// turns what you are pressing into horizontal speed
 inline void World::steer(int i, const Input& c, V3 wish, V3& h) {
     Player& p = pl[i];
     Parkour& k = p.k;
     float wl = len(wish), sp = len(h);
     V3 d = norm(wish);
-    if (c.slide && (!p.was.slide || k.prime < 0.2f) && p.ground && p.slide <= 0 && p.slide_cd <= 0 && sp > 4) { // a fresh press (or one just before): holding the key doesn't chain slides
+    if (c.slide && (!p.was.slide || k.prime < 0.2f) && p.ground && p.slide <= 0 && p.slide_cd <= 0 && sp > 4) { // needs a fresh press so holding doesn't chain slides
         p.slide = 1; p.slide_cd = 0.9f; k.slide_t = 0;
         h = (wl > 0.1f ? d : norm(h)) * clampf(sp + 2, SLIDE, TOP_SPEED);
         feed(p, 0.06f);
         say(E_SLIDE, i, -1, p.p);
     }
-    if (p.slide > 0) { // glides at first, then grips
+    if (p.slide > 0) {
         k.slide_t += TICK;
         sp = std::max(0.f, len(h) - (k.slide_t < 0.6f ? 3.f : k.slide_t < 1.2f ? 7.f : 14.f) * TICK);
         h = (wl > 0.1f ? turn(norm(h), d, 2.4f * TICK) : norm(h)) * sp;
         if (!c.slide || sp < 6) p.slide = 0;
     } else if (p.ground) {
-        // You build into a sprint: a jog at first, full speed after about a second of running forwards
+        // jog first, full sprint after about a second
         const bool pushing = wl > 0.1f && dot(d, V3{-sinf(p.yaw), 0, -cosf(p.yaw)}) > 0.6f && p.knock_t > 0.4f && p.guard < 0;
         p.build = clampf(p.build + (pushing ? TICK / SPRINT_UP : -TICK * 2.5f), 0, 1);
         float most = (RUN * lerpf(JOG, 1, p.build) + FLOW * k.flow) * (k.hard_t < 0.28f ? 0.6f : 1.f);
         most *= p.gift().speed;
         if (p.guard >= 0) most = 5.5f;
         if (p.slow > 0) most *= 0.5f;
-        if (sp > most && dot(h, wish) > 0) most = std::max(most, sp - 8 * TICK); // faster than you can run: bleed it off slowly
+        if (sp > most && dot(h, wish) > 0) most = std::max(most, sp - 8 * TICK);
         V3 gap = wish * most - h;
-        float grip = (p.knock_t < 0.4f || p.stun > 0 ? 14 : wl < 0.1f ? 55 : dot(h, wish) < 0 ? 115 : 80) * TICK, l = len(gap); // you skid when hit, and turn on a pin
+        float grip = (p.knock_t < 0.4f || p.stun > 0 ? 14 : wl < 0.1f ? 55 : dot(h, wish) < 0 ? 115 : 80) * TICK, l = len(gap);
         h += l > grip ? gap * (grip / l) : gap;
-    } else if (wl > 0.1f) { // in the air you keep your speed and bend where it points
+    } else if (wl > 0.1f) {
         float cur = dot(h, d);
         if (cur < RUN * 0.95f && (sp < RUN || cur < 0)) h += d * std::min(RUN * 0.95f - cur, 28 * TICK);
         else if (cur > 0) h = turn(norm(h), d, 3.2f * TICK) * sp;
     }
 }
 
-// Run along walls, climb them, kick off them. True while running on one.
+// wallrun / climb / kick off. true while on a wall
 inline bool World::walls(int i, const Input& c, V3 ahead, V3& h) {
     Player& p = pl[i];
     Parkour& k = p.k;
@@ -109,7 +109,7 @@ inline bool World::walls(int i, const Input& c, V3 ahead, V3& h) {
         }
     }
     k.wall_gap = touching ? 0 : k.wall_gap + TICK;
-    // A kick goes where you are looking, keeps the speed you had, and forgives you for being a moment late
+    // wall kick goes where you look and forgives being a bit late
     bool same = dot(k.touch, k.last_wall) > 0.5f;
     if (p.jump_buf > 0 && k.air > 0.12f && k.lock <= 0 && k.wall_gap < 0.14f && !(same && k.kicks >= 2)) {
         V3 n = k.touch, along = h - n * dot(h, n);
@@ -125,7 +125,7 @@ inline bool World::walls(int i, const Input& c, V3 ahead, V3& h) {
     if (!running) { if (dot(k.wall, k.wall) > 0) k.last_wall = k.wall; k.wall = {}; }
     return running;
 }
-// Jump into a zip line and keep holding jump. True if you caught one.
+// jump into a zip line and keep holding jump. True if you caught one
 inline bool World::catch_zip(int i, const Input& c, V3 ahead) {
     Player& p = pl[i];
     Parkour& k = p.k;
@@ -144,7 +144,7 @@ inline bool World::catch_zip(int i, const Input& c, V3 ahead) {
     return false;
 }
 
-// Moves the body, stepping up, vaulting, climbing and landing as it meets things.
+// moves the body: step up, vault, climb, land
 inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall) {
     Player& p = pl[i];
     Parkour& k = p.k;
@@ -169,7 +169,7 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
             say(vault ? E_VAULT : E_MANTLE, i, -1, p.p);
             return;
         } else {
-            if (p.knock_t < 0.8f && fabsf(v) > 7 && rise > CLIMB) { // knocked into a wall
+            if (p.knock_t < 0.8f && fabsf(v) > 7 && rise > CLIMB) {
                 p.knock_t = 9; p.stun = std::max(p.stun, 0.35f);
                 harm(i, p.knock_by, 18, SLAM);
                 say(E_SLAM, i, p.knock_by, p.p);
@@ -185,14 +185,14 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
     if (top < -1e8f) { p.p = q; p.ground = false; }
     else if (p.v.y <= 0) { p.p.y = std::max(top, q.y) + 0.0005f; land_ = !was_ground; p.ground = true; p.v.y = 0; }
     else p.v.y = 0;
-    if (was_ground && !p.ground && p.v.y <= 0) { // stay glued to stairs going down
+    if (was_ground && !p.ground && p.v.y <= 0) {
         float t = overlap_top(p.p - V3{0, STEP, 0}, tall);
         if (t > -1e8f && t <= p.p.y + 0.01f) {
             if (p.slide > 0) { float gain = 1 + (p.p.y - t) * 0.35f; p.v.x *= gain; p.v.z *= gain; } // sliding downstairs speeds you up
             p.p.y = t + 0.0005f; p.ground = true; p.v.y = 0;
         }
     }
-    p.p.x = clampf(p.p.x, -arena.hx + WIDE, arena.hx - WIDE); p.p.z = clampf(p.p.z, -arena.hz + WIDE, arena.hz - WIDE); // never past the map's own outer walls
+    p.p.x = clampf(p.p.x, -arena.hx + WIDE, arena.hx - WIDE); p.p.z = clampf(p.p.z, -arena.hz + WIDE, arena.hz - WIDE);
     if (p.ground) for (auto& pad : arena.pads) if (hypotf(p.p.x - pad.x, p.p.z - pad.z) < 1.1f && fabsf(p.p.y - pad.y) < 0.4f) {
         p.v.y = 13; p.ground = land_ = false; p.slide = 0; k.air = 0; k.climb = 0.6f; k.last_wall = {};
         feed(p, 0.1f);
@@ -200,10 +200,10 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
     }
     if (!land_) return;
     k.land_t = 0;
-    if (p.slam) { p.slam = false; shock(i, 4.4f, 44); return; } // hammers first
+    if (p.slam) { p.slam = false; shock(i, 4.4f, 44); return; }
     if (fall > -HARD_FALL) { if (fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall); return; }
     V3 f{p.v.x, 0, p.v.z};
-    if (k.prime < 0.35f) { // pressing slide just before you land turns the fall into a roll
+    if (k.prime < 0.35f) { // slide right before landing = roll
         V3 d = wl > 0.1f ? norm(wish) : len(f) > 1 ? norm(f) : ahead;
         f = d * std::min(std::max(len(f) + 1.5f, RUN + 2), TOP_SPEED);
         k.roll_t = 0; p.slide_cd = 0.4f;
@@ -232,7 +232,7 @@ inline void World::walk(int i, const Input& c) {
 
     bool jumped = p.jump_buf > 0 && p.coyote > 0;
     if (jumped) {
-        if (k.land_t < 0.1f && sp > RUN) feed(p, 0.05f); // jumping the moment you land
+        if (k.land_t < 0.1f && sp > RUN) feed(p, 0.05f);
         p.v.y = JUMP; p.ground = false; k.rising = true;
         p.coyote = p.jump_buf = p.slide = 0;
         say(E_JUMP, i, -1, p.p);

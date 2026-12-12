@@ -1,11 +1,10 @@
-// What speed looks like. Three ideas, used everywhere: twin ribbons drawn by the loops of a fighter's wind-up key,
-// shards of their colour left hanging in the air, and clock faces stamped on the world when something big happens.
+// speed effects: ribbons off the wind-up key, shards left in the air, clock faces stamped on the world
 #pragma once
 
 static void fx_tri(V3 a, V3 b, V3 c, V3 k, float alpha);
 static void streak(V3 a, V3 b, float w, V3 c, float alpha);
 
-constexpr int TRAIL = 30; // ticks of ribbon, half a second
+constexpr int TRAIL = 30;
 struct Ring { V3 p, x, y, c; float to, t, life; };
 struct Shard { V3 p, v, x, y, c; float t, life, size; };
 struct Trail { V3 a[TRAIL], b[TRAIL]; float heat[TRAIL] = {}, spin = 0, shed = 0; int n = 0; };
@@ -15,17 +14,17 @@ static Trail trails[PLAYERS];
 
 static V3 bright_of(V3 c) { float m = std::max(c.x, std::max(c.y, c.z)); return mix(c * (1 / std::max(m, 0.05f)), {1, 1, 1}, 0.2f); }
 static const char* TRAILS[TRAIL_COUNT] = {"Your colour", "Gold", "Frost", "Rainbow", "None", "Ember", "Toxic", "Void", "Static", "Clockwork"};
-static V3 trail_colour(int t, V3 own, float seed = 0) { // the light a fighter's trail and fists leave
+static V3 trail_colour(int t, V3 own, float seed = 0) {
     const float k = g.time + seed;
     switch (t) {
     case 1: return {1, 0.72f, 0.2f};
     case 2: return {0.7f, 0.95f, 1};
     case 3: { float h = fmodf(k * 0.5f, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return mix({c(0), c(4), c(2)}, {1, 1, 1}, 0.15f); }
-    case 5: return V3{1, 0.34f + 0.16f * sinf(k * 17), 0.08f} * (0.85f + 0.25f * sinf(k * 29)); // flickers like a fire
+    case 5: return V3{1, 0.34f + 0.16f * sinf(k * 17), 0.08f} * (0.85f + 0.25f * sinf(k * 29));
     case 6: return V3{0.55f, 1, 0.15f} * (0.8f + 0.25f * sinf(k * 6));
     case 7: return V3{0.5f, 0.18f, 1} * (0.7f + 0.3f * sinf(k * 2));
-    case 8: return fmodf(k * 23.7f, 1) < 0.5f ? V3{1, 1, 1} : V3{0.45f, 0.85f, 1}; // crackles
-    case 9: return V3{1, 0.78f, 0.36f} * (0.65f + 0.6f * expf(-fmodf(k, 1) * 6)); // brightens on every tick of a second
+    case 8: return fmodf(k * 23.7f, 1) < 0.5f ? V3{1, 1, 1} : V3{0.45f, 0.85f, 1};
+    case 9: return V3{1, 0.78f, 0.36f} * (0.65f + 0.6f * expf(-fmodf(k, 1) * 6));
     }
     return bright_of(own);
 }
@@ -43,10 +42,10 @@ static void shard(V3 p, V3 v, V3 c, float size, float life) {
 }
 struct Burst { int k; V3 at, own; float t; };
 constexpr float BURST = 0.9f;
-static std::vector<Burst> bursts; // finishers playing out
+static std::vector<Burst> bursts;
 static void clear_effects() { rings.clear(); shards.clear(); bursts.clear(); for (auto& t : trails) t.n = 0; }
 
-static void effects_tick() { // once per tick of the rules
+static void effects_tick() { // once per sim tick
     for (int i = 0; i < PLAYERS; i++) {
         const Player& p = g.w.pl[i];
         Trail& t = trails[i];
@@ -66,7 +65,7 @@ static void effects_tick() { // once per tick of the rules
         if (dot(p.k.wall, p.k.wall) > 0 && rng.f() < 0.7f * f) g.bits.push_back({p.p - p.k.wall * 0.4f + V3{0, 0.1f, 0}, p.k.wall * rng.in(0.5f, 2) + V3{0, rng.in(-0.5f, 1.5f), 0} - p.v * 0.1f, {2.0f, 1.4f, 0.6f}, 0.3f, 0.3f, 0.028f, 10});
     }
 }
-// --- auras: drip you can spot from across the map. Particles come from here; the shapes are drawn in effects_draw.h.
+// --- auras (particles here, shapes in effects_draw.h) ---
 static void aura_emit(V3 base, float tall, int kind, V3 own, float dt, float& acc) {
     static const float RATE[AURA_COUNT] = {0, 45, 22, 5, 4, 0, 10, 14, 30, 8};
     acc += dt * RATE[std::clamp(kind, 0, AURA_COUNT - 1)] * std::max(0.3f, save.fx);
@@ -74,12 +73,12 @@ static void aura_emit(V3 base, float tall, int kind, V3 own, float dt, float& ac
         const float a = rng.f() * TAU, r = rng.in(0.15f, 0.45f);
         const V3 ring_{cosf(a) * r, 0, sinf(a) * r};
         switch (kind) {
-        case 1: { const float y = rng.f() < 0.5f ? rng.in(0, 0.3f) : rng.in(tall * 0.7f, tall * 0.85f); g.bits.push_back({base + ring_ + V3{0, y, 0}, {rng.in(-0.3f, 0.3f), rng.in(1.8f, 3.2f), rng.in(-0.3f, 0.3f)}, mix(V3{2.6f, 0.9f, 0.15f}, V3{2.8f, 2.0f, 0.5f}, rng.f()), 0.5f, 0.5f, rng.in(0.05f, 0.09f), 0}); break; } // fire off the feet and shoulders
-        case 2: g.bits.push_back({base + ring_ * 1.6f + V3{0, tall + 0.4f, 0}, {rng.in(-0.2f, 0.2f), -0.7f, rng.in(-0.2f, 0.2f)}, {0.9f, 1.15f, 1.6f}, 1.4f, 1.4f, 0.035f, 0.4f}); break; // snow from just above
-        case 3: case 4: g.bits.push_back({base + ring_ + V3{0, tall + rng.in(0.1f, 0.5f), 0}, {0, 0.4f, 0}, {2.4f, 1.8f, 0.6f}, 0.6f, 0.6f, 0.03f, 0}); break; // gold motes
-        case 6: g.bits.push_back({base + ring_ * 2 + V3{0, rng.in(0.2f, tall), 0}, {rng.in(-2, 2), rng.in(-2, 2), rng.in(-2, 2)}, {1.3f, 1.8f, 3.2f}, 0.18f, 0.18f, 0.03f, 0}); break; // sparks
-        case 7: g.bits.push_back({base + ring_ + V3{0, rng.in(0, 0.4f), 0}, {rng.in(-0.2f, 0.2f), rng.in(0.4f, 0.9f), rng.in(-0.2f, 0.2f)}, {0.06f, 0.06f, 0.08f}, 1.3f, 1.3f, rng.in(0.18f, 0.3f), -0.3f}); break; // smoke rolling off you
-        case 8: { const V3 d = norm(V3{rng.in(-1, 1), rng.in(-0.6f, 1), rng.in(-1, 1)}); g.bits.push_back({base + V3{0, tall * 0.55f, 0} + d * rng.in(0.4f, 0.75f), {}, rng.f() < 0.5f ? V3{2.5f, 2.5f, 2.6f} : V3{2.6f, 2.0f, 0.8f}, 0.35f, 0.35f, 0.04f, 0}); break; } // stardust
+        case 1: { const float y = rng.f() < 0.5f ? rng.in(0, 0.3f) : rng.in(tall * 0.7f, tall * 0.85f); g.bits.push_back({base + ring_ + V3{0, y, 0}, {rng.in(-0.3f, 0.3f), rng.in(1.8f, 3.2f), rng.in(-0.3f, 0.3f)}, mix(V3{2.6f, 0.9f, 0.15f}, V3{2.8f, 2.0f, 0.5f}, rng.f()), 0.5f, 0.5f, rng.in(0.05f, 0.09f), 0}); break; }
+        case 2: g.bits.push_back({base + ring_ * 1.6f + V3{0, tall + 0.4f, 0}, {rng.in(-0.2f, 0.2f), -0.7f, rng.in(-0.2f, 0.2f)}, {0.9f, 1.15f, 1.6f}, 1.4f, 1.4f, 0.035f, 0.4f}); break;
+        case 3: case 4: g.bits.push_back({base + ring_ + V3{0, tall + rng.in(0.1f, 0.5f), 0}, {0, 0.4f, 0}, {2.4f, 1.8f, 0.6f}, 0.6f, 0.6f, 0.03f, 0}); break;
+        case 6: g.bits.push_back({base + ring_ * 2 + V3{0, rng.in(0.2f, tall), 0}, {rng.in(-2, 2), rng.in(-2, 2), rng.in(-2, 2)}, {1.3f, 1.8f, 3.2f}, 0.18f, 0.18f, 0.03f, 0}); break;
+        case 7: g.bits.push_back({base + ring_ + V3{0, rng.in(0, 0.4f), 0}, {rng.in(-0.2f, 0.2f), rng.in(0.4f, 0.9f), rng.in(-0.2f, 0.2f)}, {0.06f, 0.06f, 0.08f}, 1.3f, 1.3f, rng.in(0.18f, 0.3f), -0.3f}); break;
+        case 8: { const V3 d = norm(V3{rng.in(-1, 1), rng.in(-0.6f, 1), rng.in(-1, 1)}); g.bits.push_back({base + V3{0, tall * 0.55f, 0} + d * rng.in(0.4f, 0.75f), {}, rng.f() < 0.5f ? V3{2.5f, 2.5f, 2.6f} : V3{2.6f, 2.0f, 0.8f}, 0.35f, 0.35f, 0.04f, 0}); break; }
         case 9: g.bits.push_back({base + ring_ + V3{0, rng.in(0.3f, tall), 0}, {0, 0.3f, 0}, {1.4f, 0.5f, 2.6f}, 0.8f, 0.8f, 0.04f, 0}); break;
         }
     }

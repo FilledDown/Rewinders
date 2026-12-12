@@ -3,8 +3,8 @@
 #include "core.h"
 #pragma warning(push, 0)
 #define STB_VORBIS_HEADER_ONLY
-#include "stb_vorbis.c" // public domain Ogg Vorbis decoder by Sean Barrett
-#include "dr_mp3.h" // public domain MP3 decoder by David Reid, for your own music
+#include "stb_vorbis.c" // stb_vorbis (public domain)
+#include "dr_mp3.h" // dr_mp3 (public domain), for custom music
 #pragma warning(pop)
 
 namespace audio {
@@ -12,14 +12,14 @@ constexpr int SR = 44100, LOOPS = 7;
 struct Sound { std::vector<float> l, r; };
 enum Id { ROOM, MUSIC, RUSH, TRAIN, AIR, SHOP, MENU_, /* the rest play once */ TICK, PUNCH_, SMASH_, BLOCK_, PARRY_, CHARGE_, DASH_, SPRING_, SWING, TINK, DING, OUCH, KILL, REWIND, STOPPED, BOOM, JUMP_, LAND, SLIDE_, STEP_, DRY, HORN, CLICK, FLAP, CASH, WIN, LOSE, GO,
     HOVER, COINS, CHIPS, THUD, EPIC, DONE, OPEN, SHUT, OK, NOPE, CONFIRM, TAKEN, COUNT };
-// The names art/sounds.py gives each recording, by Id. Empty: synthesised only.
+// recording names from art/sounds.py. empty = synth only
 inline const char* RECORDED[COUNT] = {"", "MUSIC", "RUSH", "", "", "SHOP", "MENU", "", "PUNCH", "SMASH", "BLOCK", "PARRY", "", "", "", "SWING", "TINK", "", "", "", "", "", "BOOM", "", "LAND", "", "STEP", "DRY", "", "CLICK", "FLAP", "CASH", "WIN", "LOSE", "",
     "HOVER", "COINS", "CHIPS", "THUD", "EPIC", "DONE", "OPEN", "SHUT", "OK", "NOPE", "", ""};
 inline Sound bank[COUNT];
-inline std::vector<Sound> takes[COUNT]; // recordings: one is picked at random each time
+inline std::vector<Sound> takes[COUNT];
 inline std::atomic<bool> ready{false}, quit{false};
 inline std::atomic<float> loop_goal[LOOPS], master{0.7f};
-struct Stream { stb_vorbis* v = nullptr; short buf[1024 * 2]; }; // music, decoded a little at a time as it plays
+struct Stream { stb_vorbis* v = nullptr; short buf[1024 * 2]; };
 inline Stream streams[LOOPS];
 
 struct Voice { const Sound* s; double pos; float rate, l, r; };
@@ -40,7 +40,7 @@ inline void play(Id id, float vol = 1, float rate = 1, float pan = 0) {
     if (voices.size() < 48) voices.push_back({s, 0, rate, vol * sqrtf(1 - pan * 0.8f), vol * sqrtf(1 + pan * 0.8f)});
 }
 
-// --- synthesis
+// --- synthesis ---
 inline float hz(float m) { return 440 * powf(2, (m - 69) / 12); }
 inline float sine(float turns) {
     static const std::vector<float> table = [] { std::vector<float> t(4097); for (int i = 0; i < 4097; i++) t[i] = sinf(i * TAU / 4096); return t; }();
@@ -53,12 +53,12 @@ inline void stamp(Sound& s, float at, float secs, float pan, float gain, const s
     float gl = gain * sqrtf((1 - pan) / 2), gr = gain * sqrtf((1 + pan) / 2);
     for (size_t i = 0; i < count; i++) {
         float x = f(float(i) / SR);
-        size_t k = (start + i) % n; // wraps round, so loops have no seam
+        size_t k = (start + i) % n; // wraps so loops don't click
         s.l[k] += x * gl; s.r[k] += x * gr;
     }
 }
 inline void blank(Sound& s, float secs) { s.l.assign(size_t(secs * SR), 0); s.r = s.l; }
-// Classic comb and all-pass reverb. Loops run through twice so the tail joins the start.
+// comb + allpass reverb, run twice so the tail wraps into the start
 inline void reverb(Sound& s, float mix, float feedback, bool loop) {
     for (int ch = 0; ch < 2; ch++) {
         auto& x = ch ? s.r : s.l;
@@ -88,7 +88,7 @@ inline void level(Sound& s, float peak) {
     for (auto* c : {&s.l, &s.r}) for (float v : *c) m = std::max(m, fabsf(v));
     for (auto* c : {&s.l, &s.r}) for (float& v : *c) v *= peak / m;
 }
-// Filtered noise whose pitch can move.
+// filtered noise whose pitch can move
 inline void hiss(Sound& s, const std::function<float(float)>& cutoff, float q, const std::function<float(float)>& env) {
     for (int ch = 0; ch < 2; ch++) {
         float lo = 0, band = 0;
@@ -102,7 +102,7 @@ inline void hiss(Sound& s, const std::function<float(float)>& cutoff, float q, c
         }
     }
 }
-inline void seam(Sound& s, float secs) { // crossfades the end into the start
+inline void seam(Sound& s, float secs) {
     size_t n = size_t(secs * SR), m = s.l.size() - n;
     for (auto* c : {&s.l, &s.r}) {
         for (size_t i = 0; i < n; i++) { float t = float(i) / n; (*c)[i] = (*c)[i] * sqrtf(t) + (*c)[m + i] * sqrtf(1 - t); }
@@ -117,7 +117,7 @@ inline float bell(float m, float t, float secs) {
 }
 inline float clack(float t, float f) { return t < 0 ? 0 : (sine(f * t) * 0.6f + rnd() * 0.5f) * expf(-t * 120); }
 
-// Recordings and music from the SOUNDS resource (art/sounds.py). Punches and smashes keep a little synthesised thump underneath.
+// recorded sounds + music from the SOUNDS resource. punches keep a bit of synth thump under them
 inline void load_recordings() {
     HRSRC r = FindResourceW(nullptr, L"SOUNDS", RT_RCDATA);
     if (!r) return;
@@ -168,7 +168,7 @@ inline void make_all() {
         level(bank[id], peak);
     };
     auto thump = [](float t, float f, float drop, float fall) { return sine(f * t + drop * (1 - expf(-t * 26))) * expf(-t * fall); };
-    // Hitting and being hit: one family of sound, so you learn it fast. Yours is bright and snaps; theirs on you is lower and duller.
+    // hit and got-hit are the same family so you learn them fast. yours is brighter
     one(CONFIRM, 0.2f, 0.55f, 0.05f, [=](float t) { return (sine(1850 * t) + 0.6f * sine(2790 * t)) * expf(-t * 45) + rnd() * expf(-t * 160) * 0.6f + thump(t, 170, 1.5f, 30) * 0.8f; });
     one(TAKEN, 0.32f, 0.6f, 0.1f, [=](float t) { return thump(t, 72, 2.5f, 14) * 1.3f + (sine(520 * t) + 0.5f * sine(760 * t)) * expf(-t * 30) * 0.35f + rnd() * expf(-t * 40) * 0.25f; });
     one(TICK, 0.12f, 0.5f, 0.1f, [](float t) { return clack(t, 2300) + sine(3900 * t) * expf(-t * 200) * 0.3f; });
@@ -230,10 +230,10 @@ inline void make_all() {
     ready = true;
 }
 
-// --- your own music: .ogg and .mp3 files from a folder, played in turn in the menus and in matches ---------------
+// --- custom music (.ogg/.mp3 from a folder) ---
 inline std::vector<std::vector<unsigned char>> mine;
-inline std::vector<std::string> mine_names; // what each of your songs is called, from its file name
-inline std::atomic<int> song_now{-1}, song_serial{0}; // which of yours is playing; goes up by one each time a new song starts
+inline std::vector<std::string> mine_names;
+inline std::atomic<int> song_now{-1}, song_serial{0};
 inline std::atomic<bool> skip_song{false}, shuffle{false};
 inline std::atomic<bool> use_mine{false};
 struct Own { int track = -1; stb_vorbis* v = nullptr; drmp3* m = nullptr; int rate = SR, ch = 2; std::vector<float> fifo; double pos = 0; };
@@ -253,10 +253,10 @@ inline bool own_open(int k) {
         own.m = new drmp3;
         if (drmp3_init_memory(own.m, b.data(), b.size(), nullptr)) { own.rate = (int)own.m->sampleRate; own.ch = (int)own.m->channels; } else { delete own.m; own.m = nullptr; }
     }
-    if (own.rate < 8000 || own.rate > 192000 || own.ch < 1) { own_close(); return false; } // nonsense in the file: skip it
+    if (own.rate < 8000 || own.rate > 192000 || own.ch < 1) { own_close(); return false; }
     return own.v || own.m;
 }
-inline int own_raw(float* out, int frames) { // stereo frames at the file's own rate; 0 when the song is over
+inline int own_raw(float* out, int frames) { // 0 when the song's over
     static short tmp[4096 * 8];
     frames = std::min(frames, 4096);
     int got = 0;
@@ -265,8 +265,8 @@ inline int own_raw(float* out, int frames) { // stereo frames at the file's own 
     for (int i = 0; i < got * 2; i++) out[i] = tmp[i] / 32768.f;
     return got;
 }
-inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate the file is
-    if (skip_song.exchange(false) && !mine.empty()) own_open(own.track + 1); // the radio's Next button
+inline void own_fill(float* dst, int N) {
+    if (skip_song.exchange(false) && !mine.empty()) own_open(own.track + 1);
     if (own.track < 0 && !own_open(0)) { std::fill(dst, dst + N * 2, 0.f); return; }
     const double step = double(own.rate) / SR;
     const size_t need = size_t(own.pos + N * step) + 2;
@@ -274,7 +274,7 @@ inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate
     for (int tries = 0; own.fifo.size() / 2 < need && tries < (int)mine.size() + 2;) {
         int got = (own.v || own.m) ? own_raw(chunk, 1024) : 0;
         if (got > 0) own.fifo.insert(own.fifo.end(), chunk, chunk + got * 2);
-        else { tries++; own_open(own.track + 1); } // next song
+        else { tries++; own_open(own.track + 1); }
     }
     for (int i = 0; i < N; i++) {
         const size_t a = size_t(own.pos); const float f = float(own.pos - a);
@@ -284,7 +284,7 @@ inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate
     const size_t used = std::min(size_t(own.pos), own.fifo.size() / 2);
     own.fifo.erase(own.fifo.begin(), own.fifo.begin() + used * 2); own.pos -= double(used);
 }
-// Reads the folder. Only .ogg and .mp3, at most 40 songs of 60 MB each, so a strange folder can't fill the memory.
+// max 40 songs, 60MB each, so a weird folder can't eat all the memory
 inline int load_mine(const std::wstring& dir) {
     std::vector<std::vector<unsigned char>> got; std::vector<std::string> names_;
     for (const wchar_t* ext : {L"\\*.ogg", L"\\*.mp3"}) {
@@ -297,7 +297,7 @@ inline int load_mine(const std::wstring& dir) {
             std::vector<unsigned char> b(fd.nFileSizeLow); DWORD n = 0;
             if (ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr) && n == b.size() && n > 1024) {
                 got.push_back(std::move(b));
-                std::string name; for (const wchar_t* c = fd.cFileName; *c && *c != L'.'; c++) name += *c >= 32 && *c < 127 ? char(*c) : '?'; // the file name, plain letters only
+                std::string name; for (const wchar_t* c = fd.cFileName; *c && *c != L'.'; c++) name += *c >= 32 && *c < 127 ? char(*c) : '?';
                 for (char& c : name) if (c == '_') c = ' ';
                 names_.push_back(name.substr(0, 40));
             }
@@ -313,7 +313,7 @@ inline void mix_loop() {
     HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     WAVEFORMATEX wf{WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
     HWAVEOUT out;
-    if (waveOutOpen(&out, WAVE_MAPPER, &wf, (DWORD_PTR)ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) return; // no speakers: play silently
+    if (waveOutOpen(&out, WAVE_MAPPER, &wf, (DWORD_PTR)ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) return; // no audio device, run silent
     constexpr int N = 512, B = 4;
     static int16_t buf[B][N * 2];
     WAVEHDR hd[B] = {};
@@ -328,7 +328,7 @@ inline void mix_loop() {
             const float own_goal = yours ? std::max(loop_goal[MENU_].load(), loop_goal[MUSIC].load()) : 0.f;
             const bool own_live = own_vol > 1e-4f || own_goal > 1e-4f;
             if (ready && own_live) own_fill(own_buf, N);
-            if (ready) for (int k = 0; k < LOOPS; k++) { // music: decode just this block, and only while it can be heard
+            if (ready) for (int k = 0; k < LOOPS; k++) {
                 Stream& st = streams[k];
                 if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f) || (yours && (k == MENU_ || k == MUSIC))) continue;
                 int got = 0, tries = 0;
