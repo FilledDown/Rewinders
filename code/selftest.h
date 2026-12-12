@@ -196,14 +196,14 @@ static int self_test() {
         go({-29, 0.92f, 13.2f}, -PI / 2);
         float dashed = 0;
         for (int i = 0; i < 60; i++) { in[0].jump = i >= 20 && i < 40; in[0].slide = i == 30; in[0].yaw = i < 30 ? -PI / 2 : -PI / 2 + 0.5f; w.step(in); if (i > 30 && i < 38) dashed = std::max(dashed, speed()); }
-        check(seen(E_DASH) && dashed > 17, "shift in the air dashes");
+        check(seen(E_DASH) && dashed > DASH_SPEED - 2, "shift in the air dashes");
         int dashes = 0;
         for (int i = 0; i < 30; i++) { in[0].jump = i == 2; in[0].slide = i % 6 == 0; w.step(in); }
         for (auto& e : w.events) dashes += e.type == E_DASH && e.a == 0;
         check(dashes == 1, "you can't dash again straight away");
         go({-29, 0.92f, 13.2f}, -PI / 2);
         for (int i = 0; i < 90; i++) { in[0].slide = i > 25; in[0].jump = i > 40 && i < 60; w.step(in); if (i == 44) dashed = speed(); }
-        check(dashed > 11.5f, "jumping out of a slide keeps its speed");
+        check(dashed > SLIDE - 1.5f, "jumping out of a slide keeps its speed");
         go({-12, 0.01f, 8}, 0);
         in[0].z = 0; w.pl[0].act = CHARGING; w.pl[0].act_t = 1; w.pl[0].charge = 1; w.pl[0].ground = true; in[0].pitch = -1.45f;
         float up = 0;
@@ -540,6 +540,25 @@ static int self_test() {
     }
     fprintf(log, "      %d sounds are recordings or music\n", recorded);
     check(sound_ok, "every sound has a sane level");
+    { // names: rude ones are refused, odd characters are stripped, ordinary words that contain short rude ones still pass
+        bool ok_ = rude("Fuuuck") && rude("xX_sh1t_Xx") && rude("kys") && rude("N1GGA") && !rude("Classic") && !rude("Sussex") && !rude("Grapes") && !rude("Assassin");
+        const std::string c = clean_name("<script>alert(1)</script>", "Player");
+        for (char ch : c) ok_ &= name_char(ch);
+        ok_ &= clean_name("ab", "Player") == "Player" && clean_name("Kilo", "Player") == "Kilo";
+        check(ok_, "rude names are refused, and names keep only letters, digits, _ and -");
+    }
+    { // your own music: an .mp3 and an .ogg from the game's own folder play through the same player
+        wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring dir = me; dir = dir.substr(0, dir.rfind(L'\\')) + L"\\art\\sounds\\music";
+        if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            const int n = audio::load_mine(dir);
+            static float buf[4096 * 2]; float loud = 0;
+            for (int k = 0; k < 6; k++) { audio::own_fill(buf, 4096); for (float v : buf) loud = std::max(loud, fabsf(v)); }
+            const bool first = loud > 0.02f; loud = 0;
+            audio::own_open(1); for (int k = 0; k < 6; k++) { audio::own_fill(buf, 4096); for (float v : buf) loud = std::max(loud, fabsf(v)); }
+            check(n >= 2 && first && loud > 0.02f, "your own .mp3 and .ogg songs play");
+            audio::load_mine(L"Z:\\nowhere");
+        }
+    }
     fclose(log);
     return ok ? 0 : 1;
 }

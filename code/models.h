@@ -135,6 +135,7 @@ inline Mesh make_station() {
     // Decoration. None of it can be bumped into.
     dress_traversal(m);
     if (arena.drop) { dress_skyline(m); return m; }
+    if (!arena.train) return m; // the rails and platforms below are Terminus's
     for (float z : {15.2f, 16.8f}) slab(m, {0, 0.1f, z}, {30, 0.08f, 0.06f}, hex(0x8C8F94), BRASS);
     for (float x = -29.5f; x < 30; x += 1) slab(m, {x, 0.02f, 16}, {0.14f, 0.05f, 1.3f}, OAK * 0.5f, WOOD);
     for (float z : {13.8f, 18.2f}) slab(m, {0, 0.905f, z}, {30, 0.01f, 0.16f}, CREAM, ENAMEL);

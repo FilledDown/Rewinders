@@ -342,7 +342,7 @@ static struct Stage { V3 at; Figure fig; Melt melt; const Clip* clip = nullptr; 
 static void animate_stage(float dt) {
     Stage& s = stage;
     if (g.state != MENU && g.state != OVER) { s.dist = 5.6f; return; }
-    s.at = arena.drop ? V3{-5, 5, 0.6f} : V3{0.6f, 0.9f, 12.4f}; // where the light is good
+    s.at = arena.stage; // where the light is good, set by each map
     g.show_off += dt; s.t += dt;
     const bool look = false, gloves = g.page == "Loadout", play = g.page == "Home" || g.page.empty(), styles = g.page == "Styles";
     static const char* SHOW[4][3] = {{"jabL0", "jabR0", "hook0"}, {"jabL1", "jabR1", "hook1"}, {"jabL2", "jabR2", "hook2"}, {"jabL3", "jabR3", "hook3"}};

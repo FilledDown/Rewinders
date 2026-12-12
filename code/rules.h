@@ -4,11 +4,15 @@
 
 constexpr int PLAYERS = 8;
 constexpr float TICK = 1 / 60.f, LIFE = 20, FINAL_LIFE = 10, FINAL = 45;
-constexpr float GRAVITY = 20, RUN = 9, FLOW = 4.5f, SLIDE = 12.5f, TOP_SPEED = 18, JUMP = 7.6f, STEP = 0.55f, CLIMB = 1.65f, VAULT_UP = 1.35f, MANTLE_UP = 2.3f, HARD_FALL = 9.5f, WIDE = 0.4f, TALL = 1.8f, LOW = 1.2f;
+constexpr float GRAVITY = 20, RUN = 8, FLOW = 3.5f, SLIDE = 11.5f, TOP_SPEED = 16, JOG = 0.62f, SPRINT_UP = 1.1f, JUMP = 7.6f, STEP = 0.55f, CLIMB = 1.65f, VAULT_UP = 1.35f, MANTLE_UP = 2.3f, HARD_FALL = 9.5f, WIDE = 0.4f, TALL = 1.8f, LOW = 1.2f;
 constexpr float REWIND_COST = 5, REWIND_TIME = 0.35f, REWIND_BACK = 2.5f, REWIND_WAIT = 4;
 constexpr float EARSHOT = 14, WARN = 8; // how far ticking carries; below WARN seconds you sense the nearest enemy
-constexpr float HX = 30, HZ = 22; // half the arena's size
-constexpr float DASH_TIME = 0.15f, DASH_SPEED = 19, DASH_WAIT = 2.2f;
+constexpr float HX = 40, HZ = 30; // half the biggest arena's size
+constexpr int GX = int(HX * 2), GZ = int(HZ * 2); // the bots' map of where you can stand, one cell a metre
+constexpr float HIT_SLACK = 0.45f, ARC_SLACK = 0.12f; // blows reach a little further and wider than they look, so hitting feels fair
+constexpr float DASH_TIME = 0.15f, DASH_SPEED = 17, DASH_WAIT = 2.2f;
+// Rhythm: a blow thrown before CHAIN_OPEN of the last one is a mash. Two mashes in one swing wind you. Inside the sweet spot, your next hit lands harder.
+constexpr float CHAIN_OPEN = 0.45f, SWEET_FROM = 0.6f, SWEET_TO = 0.92f, WINDED = 0.45f, WHIFF = 0.35f, RHYTHM_DMG = 0.1f; constexpr int RHYTHM_MAX = 4;
 
 // Every way to play. lives: 0 means come back forever. goal: kills to win, 0 for none.
 struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; };
@@ -20,7 +24,7 @@ inline const Mode MODES[] = {
     {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 25, 300, 0.45f},
 };
 constexpr int MODE_COUNT = 5;
-constexpr int FIGHTER_COUNT = 10, TRAIL_COUNT = 10, TRAIL_NONE = 4, FINISHER_COUNT = 10, VICTORY_COUNT = 10; // what the shop sells
+constexpr int FIGHTER_COUNT = 10, TRAIL_COUNT = 10, TRAIL_NONE = 4, FINISHER_COUNT = 10, VICTORY_COUNT = 10, AURA_COUNT = 10; // what the shop sells
 
 // Styles: what you roll for. The rarer the tier, the more it gives you, and the stronger the players you are matched with.
 enum { COMMON, RARE, EPIC, LEGENDARY, MYTHIC, TIERS };

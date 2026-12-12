@@ -39,14 +39,16 @@ struct Body { // everything about a player that can be sent over a network as it
     bool alive = false, ground = false, started = false, low = false, out = false;
     float slide = 0, slide_cd = 0, coyote = 0, jump_buf = 0, stride = 0;
     int glove = 0, act = IDLE, combo = 0, knock_by = -1;
-    bool struck = false, queued = false; // struck: this swing has already done its damage
+    bool struck = false, queued = false, sweet = false; // struck: this swing has already done its damage; sweet: the next blow was timed well
+    int mash = 0, rhythm = 0; // mash: blows thrown too early this swing; rhythm: well-timed hits in a row
+    float winded = 0, extra = 0, build = 0; // winded: caught mashing; extra: recovery after a miss; build: how far into a sprint you are
     float act_t = 0, since = 9, charge = 0, guard = -1, guard_cd = 0, stun = 0, kick_cd = 0, knock_t = 9, hit_t = 9, tackle_cd = 0;
     float rewind_cd = 0, rewinding = -1, since_rewind = 9;
     Parkour k;
     Input was;
     int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
-    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0;
+    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0; // aura: drip you can see across the map
     int form = 0; // which style: see STYLES_
     float power_cd = 0, power_t = 0, slow = 0, special_cd = 0;
     bool slam = false; // diving hammers first
@@ -67,7 +69,7 @@ struct Player : Body { std::vector<Past> past; std::vector<Frame_> tape; };
 inline V3 facing(float yaw, float pitch) { return {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)}; }
 inline float wrap(float a) { while (a > PI) a -= TAU; while (a < -PI) a += TAU; return a; }
 
-enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP, E_DASH, E_LAUNCH, E_SHOCK, E_GRAB, E_POWER, E_ECHO };
+enum { E_HIT, E_KILL, E_REWIND, E_REWOUND, E_BLOCK, E_PARRY, E_BREAK, E_STEAL, E_SLAM, E_CHARGE, E_JUMP, E_LAND, E_SLIDE, E_STEP, E_SWING, E_SPAWN, E_HORN, E_FINAL, E_OVER, E_STREAK, E_ASSIST, E_DRY, E_GO, E_VAULT, E_MANTLE, E_WALL, E_KICK, E_ROLL, E_HARD, E_BOUNCE, E_ZIP, E_DASH, E_LAUNCH, E_SHOCK, E_GRAB, E_POWER, E_ECHO, E_WINDED, E_RHYTHM, E_COUNTER };
 struct Event { int type, a = -1, b = -1, n = 0; V3 p, q; float x = 0; };
 struct Brain { // what a bot is thinking
     int target = -1, prey = -1;
@@ -105,6 +107,7 @@ struct World : Match {
             }
             pl[i].glove = i ? rng.below(4) : 0;
             pl[i].style = (i * 7) % FIGHTER_COUNT;
+            pl[i].aura = i && rng.f() < 0.3f + 0.15f * std::max(0, league) ? 1 + rng.below(AURA_COUNT - 1) : 0; // the better the league, the more drip about
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
         }
         for (int i = 0; i < PLAYERS; i++) spawn(i);
@@ -164,6 +167,7 @@ struct World : Match {
         p.yaw = atan2f(at.x, at.z); p.pitch = 0;
         p.hp = p.most_hp(); p.power_t = p.slow = p.special_cd = 0; p.clock = cap(); p.age = 0; p.alive = true; p.started = false; p.ground = true; p.low = false;
         p.slide = p.slide_cd = p.stun = p.kick_cd = p.guard_cd = p.tackle_cd = p.charge = p.rewind_cd = 0; p.act = IDLE; p.guard = -1; p.queued = p.slam = false;
+        p.winded = p.extra = p.build = 0; p.mash = p.rhythm = 0; p.sweet = false;
         p.rewinding = -1; p.since_rewind = p.hurt_t = p.hit_t = p.knock_t = p.since = 9; p.knock_by = -1; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
         p.past.clear(); p.tape.clear(); p.k = {};
         memset(p.dealt, 0, sizeof p.dealt);

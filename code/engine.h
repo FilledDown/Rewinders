@@ -2,6 +2,7 @@
 #pragma once
 #include "core.h"
 #include <map>
+#include "names.h"
 #include "audio.h"
 #include "shaders.h"
 
@@ -150,25 +151,25 @@ static void make_target(Target& t, int w, int h) {
 
 struct Save {
     float volume = 0.7f, music = 0.6f, sens = 1, fov = 103, tilt = 1, shake = 0.6f, fx = 1;
-    int full = 1, high = 1, keys = 0, hints = 1, bots = 1, mode = 0, map = 0;
+    int full = 1, high = 1, keys = 0, hints = 1, own_music = 0, bots = 1, mode = 0, map = 0;
     int glove = 0, style = 0, paint = 0, trail = 0, finisher = 0, title = 0;
     int xp = 0, games = 0, wins = 0, best = 0, kills = 0, deaths = 0, rewinds = 0, stomps = 0, smashes = 0, parries = 0, steals = 0, hazards = 0, streak = 0, with[4] = {};
     int coins = 0, rolls = 3, to_roll = 0, form = 0; // to_roll: kills since the last roll
     int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // what you own, one bit each
     int signed_in = 0, learned = 0; // learned: hints you've shown you know, one bit each
-    int victory = 0, victories = 1; // the victory animation you use, and the ones you own
+    int victory = 0, victories = 1, aura = 0, auras = 1; // auras: drip owned, one bit each // the victory animation you use, and the ones you own
     int day = -1, day_base = 0, day_done = 0; // the daily job: which day, the count it started from, whether it's been paid
     std::string name = "Player", server;
 } save;
 static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, where it lives, smallest, largest
     Save& s = save;
     f("volume", 0, &s.volume, 0, 1); f("music", 0, &s.music, 0, 1); f("sens", 0, &s.sens, 0.2f, 3); f("fov", 0, &s.fov, 80, 125); f("tilt", 0, &s.tilt, 0, 1.5f); f("shake", 0, &s.shake, 0, 1); f("fx", 0, &s.fx, 0, 1);
-    f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("hints", &s.hints, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 1);
-    f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 9); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 9); f("finisher", &s.finisher, 0, 0, 9); f("victory", &s.victory, 0, 0, 9); f("title", &s.title, 0, 0, 20);
+    f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("hints", &s.hints, 0, 0, 1); f("own_music", &s.own_music, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 2);
+    f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 9); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 9); f("finisher", &s.finisher, 0, 0, 9); f("victory", &s.victory, 0, 0, 9); f("aura", &s.aura, 0, 0, 9); f("title", &s.title, 0, 0, 20);
     f("xp", &s.xp, 0, 0, 1e8f); f("games", &s.games, 0, 0, 1e8f); f("wins", &s.wins, 0, 0, 1e8f); f("best", &s.best, 0, 0, 1e4f); f("kills", &s.kills, 0, 0, 1e8f); f("deaths", &s.deaths, 0, 0, 1e8f);
     f("rewinds", &s.rewinds, 0, 0, 1e8f); f("stomps", &s.stomps, 0, 0, 1e8f); f("smashes", &s.smashes, 0, 0, 1e8f); f("parries", &s.parries, 0, 0, 1e8f); f("steals", &s.steals, 0, 0, 1e8f); f("hazards", &s.hazards, 0, 0, 1e8f); f("streak", &s.streak, 0, 0, 1e4f);
     f("coins", &s.coins, 0, 0, 1e7f); f("rolls", &s.rolls, 0, 0, 1e5f); f("to_roll", &s.to_roll, 0, 0, 9); f("form", &s.form, 0, 0, 15);
-    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("signed_in", &s.signed_in, 0, 0, 1); f("learned", &s.learned, 0, 0, 1023);
+    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("auras", &s.auras, 0, 1, 1023); f("signed_in", &s.signed_in, 0, 0, 1); f("learned", &s.learned, 0, 0, 1023);
     f("day", &s.day, 0, -1, 1e7f); f("day_base", &s.day_base, 0, 0, 1e8f); f("day_done", &s.day_done, 0, 0, 1);
     f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
 }
@@ -178,6 +179,21 @@ static std::string save_path() {
     free(a);
     CreateDirectoryA(d.c_str(), nullptr);
     return d + "\\save.txt";
+}
+// A seal over every whole number in the save (coins, what you own, your stats), so editing the file by hand is noticed.
+// shortcut: the recipe is in the open-source code, so this stops casual editing, not a determined cheat; that needs accounts on a server.
+static uint32_t save_seal() {
+    uint32_t h = 2166136261u;
+    auto stir = [&](const char* s) { for (; *s; s++) { h ^= (uint8_t)*s; h *= 16777619u; } };
+    stir("rewinders/seal/1");
+    each_number([&](const char* k, int* n, float*, float, float) { if (!n) return; char b[48]; snprintf(b, sizeof b, "%s=%d;", k, *n); stir(b); });
+    return h;
+}
+static std::wstring music_dir() { // where your own songs go
+    wchar_t* a = nullptr; size_t n; _wdupenv_s(&a, &n, L"APPDATA");
+    std::wstring d = std::wstring(a ? a : L".") + L"\\Rewinders"; free(a);
+    CreateDirectoryW(d.c_str(), nullptr); d += L"\\Music"; CreateDirectoryW(d.c_str(), nullptr);
+    return d;
 }
 static void load_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "r")) return;
@@ -197,21 +213,27 @@ static void load_save() {
         v = clampf(v, lo, hi);
         if (n) *n = int(v); else *x = v;
     });
-    if (got.count("server")) save.server = got["server"].substr(0, 15);
+    if (got.count("seal") && strtoul(got["seal"].c_str(), nullptr, 16) != save_seal()) { // edited by hand: keep the settings, lose what was bought or made up
+        const Save fresh;
+        save.coins = 0; save.rolls = 0; save.styles = fresh.styles; save.fighters = fresh.fighters; save.paints = fresh.paints; save.ribbons = fresh.ribbons; save.finishers = fresh.finishers; save.victories = fresh.victories; save.auras = fresh.auras;
+    }
+    if (got.count("server")) { save.server.clear(); for (char c : got["server"]) if (((c >= '0' && c <= '9') || c == '.') && save.server.size() < 15) save.server += c; } // an address: digits and dots, nothing else
     if (!got.count("coins")) { save.fighters |= 1 << save.style; save.paints |= 1 << save.paint; save.ribbons |= 1 << save.trail; save.finishers |= 1 << save.finisher; } // from before the shop: keep what you wear
     if (!(save.styles >> save.form & 1)) save.form = 0;
     if (!(save.fighters >> save.style & 1)) save.style = 0;
     if (!(save.paints >> save.paint & 1)) save.paint = 0;
     if (!(save.ribbons >> save.trail & 1)) save.trail = 0;
     if (!(save.victories >> save.victory & 1)) save.victory = 0;
+    if (!(save.auras >> save.aura & 1)) save.aura = 0;
     if (!(save.finishers >> save.finisher & 1)) save.finisher = 0;
-    if (got.count("name")) save.name = got["name"].substr(0, 12);
+    if (got.count("name")) save.name = clean_name(got["name"], "Player");
 }
 static void write_save() {
     FILE* f; if (testing || fopen_s(&f, save_path().c_str(), "w")) return;
     each_number([&](const char* k, int* n, float* x, float, float) { n ? fprintf(f, "%s %d\n", k, *n) : fprintf(f, "%s %g\n", k, *x); });
     fprintf(f, "name %s\n", save.name.c_str());
     if (!save.server.empty()) fprintf(f, "server %s\n", save.server.c_str());
+    fprintf(f, "seal %08x\n", save_seal());
     fclose(f);
 }
 

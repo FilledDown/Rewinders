@@ -4,7 +4,7 @@
 
 static const V3 SHOP_AT{0, 100, 0}; // far above the maps, where nobody can see it
 static const V3 TILL{7.4f, 0, -2.35f}, FITTING{5.7f, 0.12f, 0.3f}; // where the keeper stands, and where you try things on
-static struct Shop { int shelf = 0, pick[5] = {-1, -1, -1, -1, -1}, greeting = 0; float since = 0, talk = 0, cheer = 9, cam_x = 4.6f, cam_z = 5.4f; std::string says; Figure fig[FIGHTER_COUNT + 2]; bool was = false; } shop;
+static struct Shop { int shelf = 0, pick[6] = {-1, -1, -1, -1, -1, -1}, greeting = 0; float since = 0, talk = 0, cheer = 9, cam_x = 4.6f, cam_z = 5.4f; std::string says; Figure fig[FIGHTER_COUNT + 2]; bool was = false; } shop;
 static bool in_shop() { return g.state == MENU && g.page == "Shop"; }
 static V3 plinth(int i) { return {-8.f + i * 1.45f, 0.36f, -1.9f}; }
 constexpr int KEEPER = FIGHTER_COUNT, YOU = FIGHTER_COUNT + 1; // shop.fig: the plinths, then the keeper, then you
@@ -62,7 +62,7 @@ static void animate_shop(float dt) {
     if (here && !s.was) {
         static const char* HELLO[4] = {"Back again? Good. Spend something.", "Everything here is looks. Winning is on you.", "Take your time. Yours is running out anyway.", "Coins on the counter, please."};
         say(HELLO[s.greeting++ % 4]); audio::play(audio::DING, 0.8f, 0.8f); s.cam_x = 3; s.cam_z = 7.5f; s.shelf = 0;
-        s.pick[0] = save.style; s.pick[1] = save.paint; s.pick[2] = save.trail; s.pick[3] = save.finisher; s.pick[4] = save.victory;
+        s.pick[0] = save.style; s.pick[1] = save.paint; s.pick[2] = save.trail; s.pick[3] = save.finisher; s.pick[4] = save.victory; s.pick[5] = save.aura;
     }
     s.was = here;
     if (!here) return;
@@ -94,7 +94,9 @@ template <class F> static void draw_shop(F f) {
     draw_figure(save.style, move(SHOP_AT + FITTING) * rotY(PI + 0.2f + (shop.shelf ? 0.5f * sinf(g.time * 0.6f) : 0)), shop.fig[YOU], save.glove, Look{c, bright_of(c), 0.5f}, false, f);
 }
 static void streak(V3 a, V3 b, float w, V3 c, float alpha);
-static void shop_effects() { // the trail you are looking at, wound round you
+static void aura_draw(V3 base, float yaw, float tall, int kind, V3 own, float seed);
+static void shop_effects() { // the trail or aura you are looking at, on you
+    if (shop.shelf == 5) { static float acc = 0; const int k = std::max(0, shop.pick[5]); aura_emit(SHOP_AT + FITTING, TALL, k, PAINTS[save.paint], g.frame_dt, acc); aura_draw(SHOP_AT + FITTING, PI + 0.2f, TALL, k, PAINTS[save.paint], 0); return; }
     if (shop.shelf != 2 || shop.pick[2] == TRAIL_NONE) return;
     V3 c = trail_colour(shop.pick[2], PAINTS[save.paint]) * 1.6f;
     for (int s = 0; s < 2; s++) for (int k = 0; k < 40; k++) {

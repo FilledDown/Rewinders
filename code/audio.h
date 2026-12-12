@@ -4,6 +4,7 @@
 #pragma warning(push, 0)
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c" // public domain Ogg Vorbis decoder by Sean Barrett
+#include "dr_mp3.h" // public domain MP3 decoder by David Reid, for your own music
 #pragma warning(pop)
 
 namespace audio {
@@ -226,6 +227,74 @@ inline void make_all() {
     ready = true;
 }
 
+// --- your own music: .ogg and .mp3 files from a folder, played in turn in the menus and in matches ---------------
+inline std::vector<std::vector<unsigned char>> mine;
+inline std::atomic<bool> use_mine{false};
+struct Own { int track = -1; stb_vorbis* v = nullptr; drmp3* m = nullptr; int rate = SR, ch = 2; std::vector<float> fifo; double pos = 0; };
+inline Own own;
+inline void own_close() { if (own.v) stb_vorbis_close(own.v); if (own.m) { drmp3_uninit(own.m); delete own.m; } own.v = nullptr; own.m = nullptr; own.fifo.clear(); own.pos = 0; }
+inline bool own_open(int k) {
+    own_close();
+    if (mine.empty()) return false;
+    own.track = k % (int)mine.size();
+    const auto& b = mine[own.track];
+    if (b.size() > 4 && !memcmp(b.data(), "OggS", 4)) {
+        own.v = stb_vorbis_open_memory(b.data(), (int)b.size(), nullptr, nullptr);
+        if (own.v) { stb_vorbis_info i = stb_vorbis_get_info(own.v); own.rate = (int)i.sample_rate; own.ch = i.channels; }
+    } else {
+        own.m = new drmp3;
+        if (drmp3_init_memory(own.m, b.data(), b.size(), nullptr)) { own.rate = (int)own.m->sampleRate; own.ch = (int)own.m->channels; } else { delete own.m; own.m = nullptr; }
+    }
+    if (own.rate < 8000 || own.rate > 192000 || own.ch < 1) { own_close(); return false; } // nonsense in the file: skip it
+    return own.v || own.m;
+}
+inline int own_raw(float* out, int frames) { // stereo frames at the file's own rate; 0 when the song is over
+    static short tmp[4096 * 8];
+    frames = std::min(frames, 4096);
+    int got = 0;
+    if (own.v) got = stb_vorbis_get_samples_short_interleaved(own.v, 2, tmp, frames * 2);
+    else if (own.m) { got = (int)drmp3_read_pcm_frames_s16(own.m, frames, tmp); if (own.ch == 1) for (int i = got - 1; i >= 0; i--) { tmp[i * 2] = tmp[i]; tmp[i * 2 + 1] = tmp[i]; } else if (own.ch > 2) for (int i = 0; i < got; i++) { tmp[i * 2] = tmp[i * own.ch]; tmp[i * 2 + 1] = tmp[i * own.ch + 1]; } }
+    for (int i = 0; i < got * 2; i++) out[i] = tmp[i] / 32768.f;
+    return got;
+}
+inline void own_fill(float* dst, int N) { // N frames at 44.1 kHz, whatever rate the file is
+    if (own.track < 0 && !own_open(0)) { std::fill(dst, dst + N * 2, 0.f); return; }
+    const double step = double(own.rate) / SR;
+    const size_t need = size_t(own.pos + N * step) + 2;
+    static float chunk[4096 * 2];
+    for (int tries = 0; own.fifo.size() / 2 < need && tries < (int)mine.size() + 2;) {
+        int got = (own.v || own.m) ? own_raw(chunk, 1024) : 0;
+        if (got > 0) own.fifo.insert(own.fifo.end(), chunk, chunk + got * 2);
+        else { tries++; own_open(own.track + 1); } // next song
+    }
+    for (int i = 0; i < N; i++) {
+        const size_t a = size_t(own.pos); const float f = float(own.pos - a);
+        if ((a + 1) * 2 + 1 < own.fifo.size()) for (int c = 0; c < 2; c++) dst[i * 2 + c] = own.fifo[a * 2 + c] * (1 - f) + own.fifo[(a + 1) * 2 + c] * f; else dst[i * 2] = dst[i * 2 + 1] = 0;
+        own.pos += step;
+    }
+    const size_t used = std::min(size_t(own.pos), own.fifo.size() / 2);
+    own.fifo.erase(own.fifo.begin(), own.fifo.begin() + used * 2); own.pos -= double(used);
+}
+// Reads the folder. Only .ogg and .mp3, at most 40 songs of 60 MB each, so a strange folder can't fill the memory.
+inline int load_mine(const std::wstring& dir) {
+    std::vector<std::vector<unsigned char>> got;
+    for (const wchar_t* ext : {L"\\*.ogg", L"\\*.mp3"}) {
+        WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + ext).c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || fd.nFileSizeHigh || fd.nFileSizeLow > 60u << 20 || got.size() >= 40) continue;
+            HANDLE f = CreateFileW((dir + L"\\" + fd.cFileName).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (f == INVALID_HANDLE_VALUE) continue;
+            std::vector<unsigned char> b(fd.nFileSizeLow); DWORD n = 0;
+            if (ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr) && n == b.size() && n > 1024) got.push_back(std::move(b));
+            CloseHandle(f);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::lock_guard<std::mutex> g(lock);
+    own_close(); own.track = -1; mine = std::move(got);
+    return (int)mine.size();
+}
 inline void mix_loop() {
     HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     WAVEFORMATEX wf{WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
@@ -235,15 +304,19 @@ inline void mix_loop() {
     static int16_t buf[B][N * 2];
     WAVEHDR hd[B] = {};
     for (int i = 0; i < B; i++) { hd[i].lpData = (LPSTR)buf[i]; hd[i].dwBufferLength = sizeof buf[i]; waveOutPrepareHeader(out, &hd[i], sizeof hd[i]); hd[i].dwFlags |= WHDR_DONE; }
-    float vol[LOOPS] = {}; size_t at[LOOPS] = {}; float lv = master;
+    float vol[LOOPS] = {}; size_t at[LOOPS] = {}; float lv = master, own_vol = 0; static float own_buf[N * 2];
     while (!quit) {
         for (int b = 0; b < B; b++) {
             if (!(hd[b].dwFlags & WHDR_DONE)) continue;
             std::lock_guard<std::mutex> g(lock);
             bool live[LOOPS] = {};
+            const bool yours = use_mine && !mine.empty();
+            const float own_goal = yours ? std::max(loop_goal[MENU_].load(), loop_goal[MUSIC].load()) : 0.f;
+            const bool own_live = own_vol > 1e-4f || own_goal > 1e-4f;
+            if (ready && own_live) own_fill(own_buf, N);
             if (ready) for (int k = 0; k < LOOPS; k++) { // music: decode just this block, and only while it can be heard
                 Stream& st = streams[k];
-                if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f)) continue;
+                if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f) || (yours && (k == MENU_ || k == MUSIC))) continue;
                 int got = 0, tries = 0;
                 while (got < N && tries < 3) { int m = stb_vorbis_get_samples_short_interleaved(st.v, 2, st.buf + got * 2, (N - got) * 2); if (m > 0) got += m; else { stb_vorbis_seek_start(st.v); tries++; } }
                 for (int i = got * 2; i < N * 2; i++) st.buf[i] = 0;
@@ -253,13 +326,15 @@ inline void mix_loop() {
                 float L = 0, R = 0;
                 if (ready) {
                     for (int k = 0; k < LOOPS; k++) {
-                        vol[k] += (loop_goal[k] - vol[k]) * 0.00008f;
+                        vol[k] += ((yours && (k == MENU_ || k == MUSIC) ? 0.f : loop_goal[k].load()) - vol[k]) * 0.00008f;
                         if (streams[k].v) { if (live[k]) { L += streams[k].buf[i * 2] * (vol[k] / 32768); R += streams[k].buf[i * 2 + 1] * (vol[k] / 32768); } continue; }
                         auto& s = bank[k];
                         if (s.l.empty()) continue;
                         L += s.l[at[k]] * vol[k]; R += s.r[at[k]] * vol[k];
                         at[k] = (at[k] + 1) % s.l.size();
                     }
+                    own_vol += (own_goal - own_vol) * 0.00008f;
+                    if (own_live) { L += own_buf[i * 2] * own_vol * 1.4f; R += own_buf[i * 2 + 1] * own_vol * 1.4f; }
                     for (auto& v : voices) {
                         auto& s = *v.s; size_t p = size_t(v.pos);
                         if (p < s.l.size()) { L += s.l[p] * v.l; R += s.r[p] * v.r; }

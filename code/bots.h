@@ -42,7 +42,8 @@ inline Input World::think(int i) {
         if (!follow) go = l > 2.3f ? toward + across * (b.strafe * 0.35f) : across * (b.strafe * 0.9f) + toward * (l < 1.3f ? -0.5f : 0.25f);
         float reach = GLOVES[p.glove].reach;
         bool ready = b.react <= 0 && fabsf(wrap(want_yaw - p.yaw)) < 0.5f;
-        if (ready && l < reach + 0.7f && b.hit_t <= 0) { c.fire = !p.was.fire; if (c.fire) b.hit_t = lerpf(0.75f, 0.08f, sqrtf(b.skill)) * rng.in(0.6f, 1.5f); }
+        const bool in_time = p.act == IDLE || p.act_t / std::max(p.swing(), 0.01f) > SWEET_FROM + 0.05f || rng.f() < 0.25f * (1 - b.skill); // good bots keep the rhythm; bad ones mash
+        if (ready && in_time && l < reach + 0.7f && b.hit_t <= 0) { c.fire = !p.was.fire; if (c.fire) b.hit_t = lerpf(0.75f, 0.08f, sqrtf(b.skill)) * rng.in(0.6f, 1.5f); }
         if (ready && l < 6 && l > 2.5f && b.hold < -3 && rng.f() < 0.01f) b.hold = rng.in(0.7f, 1.1f); // winds up a smash on the way in
         if (b.hold > 0) c.fire = true;
         bool threat = l < 3.6f && (t.act == JABBING || t.act == HOOKING || t.act == SMASHING) && t.act_t < 0.12f && dot(facing(t.yaw, 0), toward) < -0.6f;

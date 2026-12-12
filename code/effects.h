@@ -63,7 +63,28 @@ static void effects_tick() { // once per tick of the rules
         if (dot(p.k.wall, p.k.wall) > 0 && rng.f() < 0.7f * f) g.bits.push_back({p.p - p.k.wall * 0.4f + V3{0, 0.1f, 0}, p.k.wall * rng.in(0.5f, 2) + V3{0, rng.in(-0.5f, 1.5f), 0} - p.v * 0.1f, {2.0f, 1.4f, 0.6f}, 0.3f, 0.3f, 0.028f, 10});
     }
 }
+// --- auras: drip you can spot from across the map. Particles come from here; the shapes are drawn in effects_draw.h.
+static void aura_emit(V3 base, float tall, int kind, V3 own, float dt, float& acc) {
+    static const float RATE[AURA_COUNT] = {0, 45, 22, 5, 4, 0, 10, 14, 30, 8};
+    acc += dt * RATE[std::clamp(kind, 0, AURA_COUNT - 1)] * std::max(0.3f, save.fx);
+    for (; acc >= 1 && g.bits.size() < 900; acc -= 1) {
+        const float a = rng.f() * TAU, r = rng.in(0.15f, 0.45f);
+        const V3 ring_{cosf(a) * r, 0, sinf(a) * r};
+        switch (kind) {
+        case 1: { const float y = rng.f() < 0.5f ? rng.in(0, 0.3f) : rng.in(tall * 0.7f, tall * 0.85f); g.bits.push_back({base + ring_ + V3{0, y, 0}, {rng.in(-0.3f, 0.3f), rng.in(1.8f, 3.2f), rng.in(-0.3f, 0.3f)}, mix(V3{2.6f, 0.9f, 0.15f}, V3{2.8f, 2.0f, 0.5f}, rng.f()), 0.5f, 0.5f, rng.in(0.05f, 0.09f), 0}); break; } // fire off the feet and shoulders
+        case 2: g.bits.push_back({base + ring_ * 1.6f + V3{0, tall + 0.4f, 0}, {rng.in(-0.2f, 0.2f), -0.7f, rng.in(-0.2f, 0.2f)}, {0.9f, 1.15f, 1.6f}, 1.4f, 1.4f, 0.035f, 0.4f}); break; // snow from just above
+        case 3: case 4: g.bits.push_back({base + ring_ + V3{0, tall + rng.in(0.1f, 0.5f), 0}, {0, 0.4f, 0}, {2.4f, 1.8f, 0.6f}, 0.6f, 0.6f, 0.03f, 0}); break; // gold motes
+        case 6: g.bits.push_back({base + ring_ * 2 + V3{0, rng.in(0.2f, tall), 0}, {rng.in(-2, 2), rng.in(-2, 2), rng.in(-2, 2)}, {1.3f, 1.8f, 3.2f}, 0.18f, 0.18f, 0.03f, 0}); break; // sparks
+        case 7: g.bits.push_back({base + ring_ + V3{0, rng.in(0, 0.4f), 0}, {rng.in(-0.2f, 0.2f), rng.in(0.4f, 0.9f), rng.in(-0.2f, 0.2f)}, {0.06f, 0.06f, 0.08f}, 1.3f, 1.3f, rng.in(0.18f, 0.3f), -0.3f}); break; // smoke rolling off you
+        case 8: { const V3 d = norm(V3{rng.in(-1, 1), rng.in(-0.6f, 1), rng.in(-1, 1)}); g.bits.push_back({base + V3{0, tall * 0.55f, 0} + d * rng.in(0.4f, 0.75f), {}, rng.f() < 0.5f ? V3{2.5f, 2.5f, 2.6f} : V3{2.6f, 2.0f, 0.8f}, 0.35f, 0.35f, 0.04f, 0}); break; } // stardust
+        case 9: g.bits.push_back({base + ring_ + V3{0, rng.in(0.3f, tall), 0}, {0, 0.3f, 0}, {1.4f, 0.5f, 2.6f}, 0.8f, 0.8f, 0.04f, 0}); break;
+        }
+    }
+}
+static float aura_acc[PLAYERS + 1];
+static void auras_update(float dt) { for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (p.alive && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_emit(where(i), p.tall(), p.aura, tint(i), dt, aura_acc[i]); } }
 static void effects_update(float dt) {
+    auras_update(dt);
     for (auto& r : rings) r.t -= dt;
     std::erase_if(rings, [](const Ring& r) { return r.t <= 0; });
     for (auto& s : shards) { s.t -= dt; s.p += s.v * dt; s.x = norm(s.x + s.y * (dt * 1.5f)); }

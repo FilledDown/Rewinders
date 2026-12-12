@@ -14,6 +14,6 @@ Everything here is CC0 (public domain): free to use, change and share, no permis
 | Chips (Casino Audio) | Kenney | https://kenney.nl/assets/casino-audio |
 | Win, lose and reward jingles (Music Jingles) | Kenney | https://kenney.nl/assets/music-jingles |
 
-`code/stb_vorbis.c`, which plays them, is Sean Barrett's public domain Ogg Vorbis decoder (https://github.com/nothings/stb).
+`code/stb_vorbis.c`, which plays them, is Sean Barrett's public domain Ogg Vorbis decoder (https://github.com/nothings/stb). `code/dr_mp3.h`, which plays your own MP3s, is David Reid's public domain decoder (https://github.com/mackron/dr_libs).
 
 To change which recording plays where, edit `art/sounds.py` and run `python art/sounds.py`, then `code/build.bat`.

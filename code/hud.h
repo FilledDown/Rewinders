@@ -34,7 +34,7 @@ static int hint_now() {
     if (want(H_ROLL, !p.ground && p.v.y < -14)) return H_ROLL;
     if (want(H_DIVE, !p.ground && k.air > 0.35f && p.v.y < 1)) return H_DIVE;
     if (want(H_DASH, !p.ground && k.air > 0.15f && k.dash_cd <= 0)) return H_DASH;
-    if (want(H_RUSH, p.ground && sp > 10.5f)) return H_RUSH;
+    if (want(H_RUSH, p.ground && sp > RUN * 1.1f)) return H_RUSH;
     if (want(H_SLIDE, p.ground && sp > 7)) return H_SLIDE;
     return -1;
 }
@@ -76,6 +76,7 @@ static void draw_names() {
         const float tw = text_w(SMALL, px, tag);
         ui_rect(x - tw / 2 - 8, y - px - 4, tw + 16, px + 9, {0.02f, 0.02f, 0.03f, 0.45f * a}); ui_rect(x - tw / 2 - 8, y + 5, tw + 16, 2, fade(team, a));
         ink(SMALL, x, y - px - 2, px, tag, fade(w.foe(ME, i) ? WHITE : Col{0.6f, 0.85f, 1}, a), 1);
+        if (q.aura) { const float dx = x - tw / 2 - 16, dy = y - px * 0.45f; ui_tri(dx, dy - 6, dx + 6, dy, dx, dy + 6, fade(Col{1, 0.8f, 0.3f}, a)); ui_tri(dx, dy - 6, dx - 6, dy, dx, dy + 6, fade(Col{1, 0.8f, 0.3f}, a)); } // a gold mark: they have drip
     }
 }
 
@@ -166,6 +167,11 @@ static void draw_hud() {
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
     if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, std::string(w.pl[g.look].name) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
+    { // rhythm: four pips under the crosshair, lit by well-timed hits in a row
+        const float a = linger("rhythm", p.rhythm > 0, 0.8f);
+        if (a > 0.02f) for (int k = 0; k < RHYTHM_MAX; k++) { const float x = cx - 27 + k * 18, y = cy + 40; const Col c = k < p.rhythm ? ACCENT : Col{1, 1, 1, 0.25f}; ui_tri(x, y - 5, x + 5, y, x, y + 5, fade(c, a)); ui_tri(x, y - 5, x - 5, y, x, y + 5, fade(c, a)); }
+        if (p.winded > 0) soft(SMALL, cx, cy + 34, 13, "winded", fade(DANGER, clampf(p.winded * 4, 0, 1)), 1);
+    }
     if (g.kill_t > 0) {
         float a = clampf(g.kill_t * 4, 0, 1);
         soft(SMALL, cx, cy + 52, 20, g.kill_a, fade(WHITE, a), 1);

@@ -110,6 +110,11 @@ inline void build_terminus() {
     for (float z : {-3.f, 3.f}) arena.lamps.push_back({0, 1.8f, z});
     arena.pads = {{-12.6f, 0, -9.5f}, {12.5f, 0, 7.8f}, {23, 0, -15.6f}};
     arena.zips = {{{18.5f, 6.5f, -17}, {17, 6.0f, 19.6f}}, {{-18.5f, 6.5f, -17}, {-14.75f, 6.6f, 11.4f}}};
+    // Cover in the open: pillars and crates break up the concourse, so a fight can't just pile up in the middle
+    for (auto [x, z] : {std::pair{-5.f, -10.f}, {5.f, -9.5f}, {-14.6f, -5.f}, {14.6f, 5.2f}, {-14.6f, 5.2f}, {14.6f, -5.f}}) add(x - 0.4f, 0, z - 0.4f, x + 0.4f, 3.6f, z + 0.4f, RED, ENAMEL);
+    for (auto [x, z] : {std::pair{-13.f, -7.6f}, {13.5f, -11.f}, {-4.f, 8.4f}, {0.f, -12.5f}}) add(x - 0.75f, 0, z - 0.75f, x + 0.75f, 1.2f, z + 0.75f, OAK, WOOD);
+    add(-1, 0, 8.3f, 2, 1, 8.8f, CREAM, ENAMEL);
+    arena.stage = {0.6f, 0.9f, 12.4f};
     const float places[12][3] = {{-28, 0, -11}, {-27, 0, 8}, {-18, 0, -11}, {28, 0, -12}, {28, 0, 8}, {18, 0, 4}, {0, 0, -20}, {-17, 5, -20}, {17, 5, -20}, {-27, 2, 20}, {27, 2, 20}, {1, 2, 12}};
     for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
 }
@@ -150,6 +155,9 @@ inline void build_skyline() {
     add(-22.5f, 3, -20, -20, 6, -17.5f, plum, WALL); add(20, 2, -20, 23, 5.2f, -17, teal, WALL); add(26, 4, 4, 29, 7.4f, 8, plum, WALL); add(-29, 1, 15, -25.5f, 4.2f, 18.5f, brick, WALL); // stairheads
     for (auto [x, z, y] : {std::tuple{-28.8f, -20.f, 3.f}, {28.f, -20.f, 2.f}, {28.f, 19.f, 4.f}, {-28.8f, 19.4f, 1.f}}) add(x, y, z, x + 0.8f, y + 2.4f, z + 0.8f, brick, STONE); // chimneys
     for (auto [x0, z0, x1, z1, y] : {std::tuple{-8.f, 6.7f, -2.f, 7.f, 5.f}, {2.f, 6.7f, 8.f, 7.f, 5.f}, {-8.f, -7.f, -1.f, -6.7f, 5.f}, {1.f, -7.f, 6.f, -6.7f, 5.f}, {14.f, 1.f, 14.3f, 9.f, 4.f}, {-14.3f, -14.f, -14.f, -7.f, 3.f}}) add(x0, y, z0, x1, y + 0.8f, z1, CREAM, ENAMEL); // low walls
+    for (auto [x, z, y] : {std::tuple{-23.f, 9.5f, 1.f}, {21.f, -9.f, 2.f}, {14.6f, -15.f, 2.f}, {22.f, 17.f, 4.f}, {17.f, 11.f, 4.f}, {-22.f, -7.6f, 3.f}, {-27.f, -11.f, 3.f}, {4.f, 15.5f, 0.f}, {-8.f, 14.f, 0.f}, {3.f, -15.f, 1.f}})
+        add(x - 1.1f, y, z - 0.8f, x + 1.1f, y + 1.1f, z + 0.8f, DARK, IRON); // more to fight round on the big roofs
+    arena.stage = {-5, 5, 0.6f};
     arena.pads = {{6.5f, 0, 14}, {-27, 1, 2}, {-7, 1, -14}, {14, 2, -18.5f}};
     arena.zips = {{{27, 8.6f, 18}, {-20, 5.4f, 18.6f}}, {{0, 11.2f, 0}, {-26, 6.2f, -7}}, {{0, 11.2f, 0.5f}, {27, 7.0f, -9}}};
     arena.lamps = {{-21, 6, -12}, {20, 5, -13}, {21, 7.4f, 10}, {-23, 4.4f, 9}, {-1, 3.2f, 16}, {-1, 4.2f, -16}, {-5, 8.2f, -4}, {5, 8.2f, 4}};
@@ -157,13 +165,59 @@ inline void build_skyline() {
     for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
 }
 
-constexpr int MAP_COUNT = 2;
-inline const char* MAP_NAMES[MAP_COUNT] = {"Terminus", "Skyline"};
+// A container yard at night: big, but every lane is broken up, so fights happen round corners instead of in a crowd.
+inline void build_depot() {
+    using namespace paint;
+    arena.name = "Depot"; arena.train = false; arena.drop = false; arena.tallest = 7;
+    arena.sky = {norm({-0.3f, 0.62f, 0.72f}), hex(0xFFB070) * 0.7f, hex(0x05070F), hex(0x1E2A44), hex(0x48607E) * 0.6f, hex(0x3A3028) * 0.5f, 0.007f, V3{1.0f, 0.56f, 0.24f} * 2.4f};
+    const V3 concrete = hex(0x6D6A66), rust = hex(0xA4442E), cobalt = hex(0x2F5DA8), mustard = hex(0xC99A2E), teal = hex(0x2E7F7A), grey = hex(0x7C8088), steel = hex(0x55595F);
+    const V3 can[5] = {rust, cobalt, mustard, teal, grey};
+    add(-39, -1, -29, 39, 0, 29, concrete, TILE);
+    add(-40, -1, -30, 40, 10, -29, steel, WALL); add(-40, -1, 29, 40, 10, 30, steel, WALL); add(-40, -1, -29, -39, 10, 29, steel, WALL); add(39, -1, -29, 40, 10, 29, steel, WALL);
+    // The warehouse in the middle: a door on every side, racks inside, a flat roof you can fight on
+    for (float s : {-1.f, 1.f}) {
+        add(-10, 0, s * 7 - 0.2f, -1.6f, 5.8f, s * 7 + 0.2f, grey, WALL); add(1.6f, 0, s * 7 - 0.2f, 10, 5.8f, s * 7 + 0.2f, grey, WALL);
+        add(s * 10 - 0.2f, 0, -7, s * 10 + 0.2f, 5.8f, -1.6f, grey, WALL); add(s * 10 - 0.2f, 0, 1.6f, s * 10 + 0.2f, 5.8f, 7, grey, WALL);
+    }
+    add(-10.2f, 5.8f, -7.2f, 10.2f, 6.1f, 7.2f, steel, IRON);
+    add(-6.2f, 0, 1, -5.4f, 2.4f, 5, OAK, WOOD); add(5.4f, 0, -5, 6.2f, 2.4f, -1, OAK, WOOD); // racks
+    add(-3.5f, 0, -4.2f, -2.1f, 1.2f, -2.8f, OAK, WOOD); add(2.1f, 0, 2.8f, 3.5f, 1.2f, 4.2f, OAK, WOOD); add(-1, 0, -0.6f, 1, 0.9f, 0.6f, OAK, WOOD);
+    steps(11, -6, 0, 11, 4, 5.8f, 2, steel, IRON); steps(-11, 6, 0, -11, -4, 5.8f, 2, steel, IRON); // stairs up the outside
+    // Rows of containers to the north and south, long ways east to west. Every third one is stacked, with a crate to climb.
+    int n = 0;
+    for (float z : {-24.f, -17.f, 17.f, 24.f}) for (float x = -32; x <= 32; x += 8, n++) {
+        if ((n * 7) % 9 == 4) continue; // a gap now and then, so the lanes join up
+        const V3 c = can[n % 5];
+        add(x - 3, 0, z - 1.2f, x + 3, 2.25f, z + 1.2f, c, ENAMEL);
+        if (n % 3 == 1) { add(x - 2.6f, 2.25f, z - 1.2f, x + 3.2f, 4.5f, z + 1.2f, can[(n + 2) % 5], ENAMEL); add(x - 4.4f, 0, z - 0.6f, x - 3.2f, 1.2f, z + 0.6f, OAK, WOOD); }
+    }
+    // Shorter stacks east and west of the warehouse, the other way round
+    for (float x : {-34.f, -28.f, -22.f, -16.f, 16.f, 22.f, 28.f, 34.f}) for (float z : {-4.5f, 4.5f}) {
+        const V3 c = can[n++ % 5];
+        add(x - 1.2f, 0, z - 3, x + 1.2f, 2.25f, z + 3, c, ENAMEL);
+        if (n % 4 == 0) add(x - 0.6f, 0, z + (z > 0 ? 3.2f : -4.4f), x + 0.6f, 1.2f, z + (z > 0 ? 4.4f : -3.2f), OAK, WOOD);
+    }
+    // Low cover in the open bands between the rows
+    for (auto [x, z] : {std::pair{-26.f, -11.f}, {-12.f, -12.f}, {6.f, -11.5f}, {24.f, -12.f}, {-20.f, 11.5f}, {-4.f, 12.f}, {14.f, 11.f}, {30.f, 12.f}, {-36.f, -20.5f}, {36.f, 20.5f}, {0.f, -20.5f}, {0.f, 20.5f}})
+        add(x - 1.5f, 0, z - 0.35f, x + 1.5f, 1.1f, z + 0.35f, mustard * 0.8f, ENAMEL);
+    // Light poles: tall, thin, and good to run round
+    for (auto [x, z] : {std::pair{-20.f, -20.5f}, {20.f, -20.5f}, {-20.f, 20.5f}, {20.f, 20.5f}, {-36.f, -12.f}, {36.f, 12.f}}) { add(x - 0.18f, 0, z - 0.18f, x + 0.18f, 7, z + 0.18f, steel, IRON); arena.lamps.push_back({x, 6.8f, z}); }
+    for (auto [x, z] : {std::pair{-5.f, 0.f}, {5.f, 0.f}}) arena.lamps.push_back({x, 4.8f, z});
+    arena.lamps.push_back({0, 5.5f, 11.5f}); arena.lamps.push_back({-30, 5, 0}); arena.lamps.push_back({30, 5, 0});
+    arena.pads = {{-36, 0, -27}, {36, 0, 27}, {-13, 0, 0}, {13, 0, -10}};
+    arena.zips = {{{9.6f, 8.2f, 6.6f}, {35, 5.6f, 26.2f}}, {{-9.6f, 8.2f, -6.6f}, {-35, 5.6f, -26.2f}}};
+    arena.stage = {0, 0, 10.6f};
+    const float places[12][3] = {{-36, 0, -27}, {36, 0, -27}, {-36, 0, 27}, {36, 0, 27}, {0, 0, -27.5f}, {0, 0, 27.5f}, {-37, 0, 0}, {37, 0, 0}, {0, 0, 3}, {-20, 0, -12}, {20, 0, 12}, {-20, 0, 12}};
+    for (auto& s : places) arena.spawns.push_back({s[0], floor_under(s[0], s[2], s[1]) + 0.02f, s[2]});
+}
+
+constexpr int MAP_COUNT = 3;
+inline const char* MAP_NAMES[MAP_COUNT] = {"Terminus", "Skyline", "Depot"};
 inline const char* MAP_FEEL[MAP_COUNT] = {"A station after midnight. Watch for the train.", "Rooftops at dusk. Do not fall."};
 inline int map_now = -1;
 inline void build_arena(int map) {
     map_now = map;
     arena.boxes.clear(); arena.pads.clear(); arena.zips.clear(); arena.spawns.clear(); arena.lamps.clear();
-    map == 1 ? build_skyline() : build_terminus();
+    map == 2 ? build_depot() : map == 1 ? build_skyline() : build_terminus();
     build_nav();
 }

@@ -65,7 +65,10 @@ inline void World::steer(int i, const Input& c, V3 wish, V3& h) {
         h = (wl > 0.1f ? turn(norm(h), d, 2.4f * TICK) : norm(h)) * sp;
         if (!c.slide || sp < 6) p.slide = 0;
     } else if (p.ground) {
-        float most = (RUN + FLOW * k.flow) * (k.hard_t < 0.28f ? 0.6f : 1.f);
+        // You build into a sprint: a jog at first, full speed after about a second of running forwards
+        const bool pushing = wl > 0.1f && dot(d, V3{-sinf(p.yaw), 0, -cosf(p.yaw)}) > 0.6f && p.knock_t > 0.4f && p.guard < 0;
+        p.build = clampf(p.build + (pushing ? TICK / SPRINT_UP : -TICK * 2.5f), 0, 1);
+        float most = (RUN * lerpf(JOG, 1, p.build) + FLOW * k.flow) * (k.hard_t < 0.28f ? 0.6f : 1.f);
         most *= p.gift().speed;
         if (p.guard >= 0) most = 5.5f;
         if (p.slow > 0) most *= 0.5f;

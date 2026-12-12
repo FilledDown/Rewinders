@@ -264,10 +264,12 @@ static void page_styles(float t) {
 
 // --- the shop: looks only, never anything that helps you win ----------------------------------
 static const char* FIGHTERS[FIGHTER_COUNT] = {"Ash", "Circuit", "Oni", "Kitsune", "Revenant", "Bulwark", "Static", "Ronin", "Monarch", "Vandal"};
+static const char* AURAS[AURA_COUNT] = {"None", "Wildfire", "Frostbite", "Halo", "Block Crown", "Orbit", "Storm", "Smoke", "Stardust", "Void Wings"};
 static const char* VICTORIES[VICTORY_COUNT] = {"Cool", "Flex", "Shadowbox", "Clock Check", "Bow", "Taunt", "Point", "Two Step", "Champion", "Kneel"};
 static const char* PAINT_NAMES[PAINT_COUNT] = {"Cobalt", "Acid", "Amber", "Violet", "Ember", "Cyan", "Steel", "Hot pink", "Crimson", "Mint", "Bone", "Gold"};
 static const int FIGHTER_COST[FIGHTER_COUNT] = {0, 500, 900, 1400, 2000, 3000, 1200, 1800, 2600, 1600}, PAINT_COST[PAINT_COUNT] = {0, 0, 0, 0, 150, 150, 150, 250, 250, 250, 400, 2000},
-    RIBBON_COST[TRAIL_COUNT] = {0, 400, 400, 1200, 0, 600, 600, 900, 800, 1500}, FINISH_COST[FINISHER_COUNT] = {0, 300, 600, 1000, 400, 800, 700, 500, 900, 1500}, VICTORY_COST[VICTORY_COUNT] = {0, 300, 400, 500, 300, 400, 350, 600, 900, 700};
+    RIBBON_COST[TRAIL_COUNT] = {0, 400, 400, 1200, 0, 600, 600, 900, 800, 1500}, FINISH_COST[FINISHER_COUNT] = {0, 300, 600, 1000, 400, 800, 700, 500, 900, 1500}, VICTORY_COST[VICTORY_COUNT] = {0, 300, 400, 500, 300, 400, 350, 600, 900, 700},
+    AURA_COST[AURA_COUNT] = {0, 1500, 1500, 2500, 3500, 2000, 3000, 1800, 2200, 6000}; // drip is dear: you should be able to tell who's earned it
 static void sticker(float x, float y, const std::string& s, Col c, float tilt = -0.08f) { // a slanted label, slapped on
     size_t from = ui.size();
     float w = text_w(BIG, 15, s) + 16;
@@ -281,22 +283,38 @@ static void card_back(float x, float y, float w, float h, float hot, Col edge) {
 
 // Today's deal: one thing in the shop, 30% off, a different one each day
 static void deal_of_day(int& shelf, int& item) {
-    static const int* COST[5] = {FIGHTER_COST, PAINT_COST, RIBBON_COST, FINISH_COST, VICTORY_COST}; static const int N[5] = {FIGHTER_COUNT, PAINT_COUNT, TRAIL_COUNT, FINISHER_COUNT, VICTORY_COUNT};
-    shelf = today() % 5; std::vector<int> paid; for (int i = 0; i < N[shelf]; i++) if (COST[shelf][i] > 0) paid.push_back(i);
-    item = paid[(today() / 5) % paid.size()];
+    static const int* COST[6] = {FIGHTER_COST, PAINT_COST, RIBBON_COST, FINISH_COST, VICTORY_COST, AURA_COST}; static const int N[6] = {FIGHTER_COUNT, PAINT_COUNT, TRAIL_COUNT, FINISHER_COUNT, VICTORY_COUNT, AURA_COUNT};
+    shelf = today() % 6; std::vector<int> paid; for (int i = 0; i < N[shelf]; i++) if (COST[shelf][i] > 0) paid.push_back(i);
+    item = paid[(today() / 6) % paid.size()];
 }
 static int shop_price(int shelf, int i, int full) { int s, k; deal_of_day(s, k); return s == shelf && k == i ? full * 7 / 10 : full; }
 struct Fly { float x, y, vx, vy, t, spin; };
 static std::vector<Fly> flying; // coins thrown in the air when you buy something
+static void aura_icon(int i, float cx, float cy) { // each aura as a little picture on its card
+    const float t = g.time;
+    const Col gold{1, 0.8f, 0.3f};
+    switch (i) {
+    case 0: ui_line(cx - 18, cy + 18, cx + 18, cy - 18, 4, SOFT); ui_slice(cx, cy, 24, 28, 0, TAU, SOFT); break;
+    case 1: for (int k = 0; k < 7; k++) { const float x = cx - 24 + k * 8, h = 22 + 14 * sinf(t * 6 + k * 1.7f); ui_tri(x - 6, cy + 22, x + 6, cy + 22, x + 2 * sinf(t * 5 + k), cy + 22 - h, k % 2 ? Col{1, 0.55f, 0.1f} : Col{1, 0.85f, 0.3f}); } break;
+    case 2: for (int k = 0; k < 6; k++) { const float a = k * PI / 3; ui_line(cx, cy, cx + cosf(a) * 26, cy + sinf(a) * 26, 3, {0.75f, 0.9f, 1}); ui_line(cx + cosf(a) * 15, cy + sinf(a) * 15, cx + cosf(a + 0.5f) * 21, cy + sinf(a + 0.5f) * 21, 2, {0.75f, 0.9f, 1}); } break;
+    case 3: ui_slice(cx, cy - 4 + 3 * sinf(t * 2), 20, 25, 0, TAU, gold); break;
+    case 4: for (int k = 0; k < 5; k++) ui_rect(cx - 30 + k * 13, cy - 6 - (k % 2 ? 0 : 10) + 2 * sinf(t * 3 + k), 10, 10, gold); ui_rect(cx - 30, cy + 6, 62, 6, gold); break;
+    case 5: for (int k = 0; k < 3; k++) { const float a = t * 2.2f + TAU * k / 3; ui_rect(cx + cosf(a) * 26 - 5, cy + sinf(a) * 10 - 5, 10, 10, raw(PAINTS[save.paint])); } disc(cx, cy, 6, SOFT); break;
+    case 6: { float x = cx - 4, y = cy - 28; for (int k = 0; k < 4; k++) { const float nx = cx + (k % 2 ? 10 : -10), ny = y + 14; ui_line(x, y, nx, ny, 4, {0.6f, 0.8f, 1}); x = nx; y = ny; } break; }
+    case 7: for (int k = 0; k < 5; k++) disc(cx - 18 + k * 9, cy + 10 - fmodf(t * 12 + k * 9, 40), 8 + k % 2 * 3, {0.25f, 0.25f, 0.28f, 0.9f}); break;
+    case 8: for (int k = 0; k < 10; k++) { const float a = k * 2.4f, rr = 8 + k * 2.4f, s = 2 + 2 * fabsf(sinf(t * 4 + k)); ui_rect(cx + cosf(a) * rr - s / 2, cy + sinf(a) * rr - s / 2, s, s, k % 2 ? WHITE : gold); } break;
+    case 9: for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 5; k++) { const float a = 0.3f + k * 0.25f + 0.25f * sinf(t * 2.6f); ui_line(cx + s * 4, cy, cx + s * (4 + cosf(a) * 30), cy - sinf(a) * 26, 4 - k * 0.5f, {0.7f, 0.4f, 1}); } break;
+    }
+}
 static void page_shop(float t) {
     Shop& sh = shop;
     static int last_shelf = -1, stamp_shelf = -1, stamp_item = -1, hovered = -1; static float shelf_t = 0, stamp_t = 9;
     if (sh.shelf != last_shelf) { last_shelf = sh.shelf; shelf_t = 0; audio::play(audio::CHIPS, 0.5f); }
     shelf_t += ui_dt; stamp_t += ui_dt;
     int deal_shelf, deal_item; deal_of_day(deal_shelf, deal_item);
-    static const char* SHELVES[5] = {"Fighters", "Colours", "Trails", "Finishers", "Victories"};
-    struct { const char* const* names; const int* cost; int n; int* own; int* worn; } s[5] = {{FIGHTERS, FIGHTER_COST, FIGHTER_COUNT, &save.fighters, &save.style}, {PAINT_NAMES, PAINT_COST, PAINT_COUNT, &save.paints, &save.paint}, {TRAILS, RIBBON_COST, TRAIL_COUNT, &save.ribbons, &save.trail},
-        {FINISHERS, FINISH_COST, FINISHER_COUNT, &save.finishers, &save.finisher}, {VICTORIES, VICTORY_COST, VICTORY_COUNT, &save.victories, &save.victory}};
+    static const char* SHELVES[6] = {"Fighters", "Colours", "Trails", "Finish", "Wins", "Drip"};
+    struct { const char* const* names; const int* cost; int n; int* own; int* worn; } s[6] = {{FIGHTERS, FIGHTER_COST, FIGHTER_COUNT, &save.fighters, &save.style}, {PAINT_NAMES, PAINT_COST, PAINT_COUNT, &save.paints, &save.paint}, {TRAILS, RIBBON_COST, TRAIL_COUNT, &save.ribbons, &save.trail},
+        {FINISHERS, FINISH_COST, FINISHER_COUNT, &save.finishers, &save.finisher}, {VICTORIES, VICTORY_COST, VICTORY_COUNT, &save.victories, &save.victory}, {AURAS, AURA_COST, AURA_COUNT, &save.auras, &save.aura}};
     auto look_at = [&](int i) { // picking something off the shelf
         sh.pick[sh.shelf] = i;
         if (sh.shelf == 3) { Corpse q{}; q.finisher = i; q.p = SHOP_AT + FITTING; q.paint = PAINTS[save.paint]; finish(q); }
@@ -308,6 +326,7 @@ static void page_shop(float t) {
         if (shelf_ == 0) ui_image(cx - 38, cy - 38, 76, 76, PIC_FACE + i);
         if (shelf_ == 1) { Col c = raw(PAINTS[i]); ui_round(cx - 24, cy - 24, 48, 54, 5, {0.55f, 0.56f, 0.6f}); ui_rect(cx - 24, cy - 12, 48, 30, c); ui_round(cx - 27, cy - 30, 54, 12, 4, c); ui_rect(cx - 16, cy - 8, 10, 22, {1, 1, 1, 0.25f}); } // a tin of paint
         if (shelf_ == 4) ui_image(cx - 44, cy - 50, 88, 88, PIC_WIN + i);
+        if (shelf_ == 5) aura_icon(i, cx, cy);
         if (shelf_ == 2) { if (i == TRAIL_NONE) { ui_line(cx - 20, cy + 20, cx + 20, cy - 20, 4, SOFT); ui_slice(cx, cy, 26, 30, 0, TAU, SOFT); } else for (int b = 0; b < 2; b++) for (int k = 0; k < 24; k++) { auto py = [&](int n) { return cy + (b ? 8 : -8) + 15 * sinf(n * 0.32f - g.time * 3 + b * PI); }; Col c = raw(trail_colour(i, PAINTS[save.paint], k * 0.03f) * (i == 3 ? 0.5f + 0.5f * k / 24 : 1.f)); ui_line(cx - 50 + k * 4.2f, py(k), cx - 50 + (k + 1) * 4.2f, py(k + 1), 1 + k * 0.22f, fade(c, 0.2f + 0.8f * k / 24)); } }
         if (shelf_ == 3 && i >= 4) for (int k = 0; k < 12; k++) { // the newer finishers, each its own little picture
             const float an = TAU * k / 12 + g.time * 0.4f;
@@ -324,7 +343,7 @@ static void page_shop(float t) {
         }
     };
     size_t from = ui.size();
-    for (int i = 0; i < 5; i++) if (chip("shelf" + std::to_string(i), 48 + i * 86.f, 112, 82, SHELVES[i], sh.shelf == i)) sh.shelf = i;
+    for (int i = 0; i < 6; i++) if (chip("shelf" + std::to_string(i), 48 + i * 72.f, 112, 68, SHELVES[i], sh.shelf == i)) sh.shelf = i;
     reveal(from, t, 0);
     auto& q = s[sh.shelf];
     for (int i = 0; i < q.n; i++) { // what's on this shelf
@@ -503,9 +522,19 @@ static void page_settings(float t) {
         flip("s2", "High graphics", save.high); slider("s0", x, y, w, "Speed effects", save.fx, 0, 1, pct(save.fx));
     } else if (settings_tab == 2) {
         slider("s4", x, y, w, "Volume", save.volume, 0, 1, pct(save.volume)); slider("s8", x, y, w, "Music", save.music, 0, 1, pct(save.music));
+        static int songs = -1;
+        if (songs < 0 && save.own_music) songs = (int)audio::mine.size();
+        if (row("s11", x, y, w, "Play your own music", save.own_music ? (songs > 0 ? std::to_string(songs) + (songs == 1 ? " song" : " songs") : "No songs found") : "Off", save.own_music != 0, 44)) {
+            save.own_music = !save.own_music; write_save();
+            songs = save.own_music ? audio::load_mine(music_dir()) : -1; audio::use_mine = save.own_music != 0;
+        }
+        y += 10;
+        if (button("s12", x, y, 270, 42, "Open your music folder", 17, false)) { if (!testing) ShellExecuteW(nullptr, L"open", music_dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        if (button("s13", x + 290, y, 270, 42, "Look for new songs", 17, false)) { songs = audio::load_mine(music_dir()); audio::use_mine = save.own_music != 0; }
+        para(x, y + 58, 14, w, "Put .mp3 or .ogg files in the folder, then turn this on. They play in turn in the menus and in matches. The shop and the last 45 seconds keep their own music.", SOFT);
     } else {
-        static const char* KEYS[][2] = {{"W A S D", "Move"}, {"Space", "Jump. By a wall: run along it, then kick off"}, {"C", "Slide (Ctrl works too)"}, {"Shift", "Dash, in the air. On landing: roll"}, {"Left click", "Attack. Keep clicking for a combo"},
-            {"Hold click", "After a hit: wind up a smash"}, {"Right click", "Block. At the last moment it stuns"}, {"E", "Kick. Breaks a block"}, {"Q", "Rewind. Your past self repeats your hits"}, {"F", "Your style's power"}, {"1 2 3 4", "Change gloves while waiting to spawn"}};
+        static const char* KEYS[][2] = {{"W A S D", "Move"}, {"Space", "Jump. By a wall: run along it, then kick off"}, {"C", "Slide (Ctrl works too)"}, {"Shift", "Dash, in the air. On landing: roll"}, {"Left click", "Attack. Click again as each punch lands, not before"},
+            {"Hold click", "After a hit: wind up a smash"}, {"Timing", "Click in rhythm for harder hits. Mash and you're winded"}, {"Right click", "Block. At the last moment it stuns"}, {"E", "Kick. Breaks a block"}, {"Q", "Rewind. Your past self repeats your hits"}, {"F", "Your style's power"}, {"1 2 3 4", "Change gloves while waiting to spawn"}};
         for (auto& k : KEYS) { keycap(x, y, k[0]); ink(SMALL, x + 130, y + 6, 16, k[1], WHITE); y += 38; }
         static const char* SHOW[5] = {"Rush", "Dive kick", "Riser", "Ricochet", "Phase"}, *HOW_[5] = {"Click while sprinting", "Click while falling", "Click while sliding", "Click on a wall", "Click after a dash"};
         ink(SMALL, 660, 232, 14, "ATTACKS THAT COME OUT OF MOVING", SOFT);

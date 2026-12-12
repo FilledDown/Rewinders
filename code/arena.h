@@ -23,7 +23,8 @@ struct Arena {
     std::vector<Zip> zips;
     std::vector<V3> spawns;
     std::vector<Node> nodes;
-    std::vector<int> column[60 * 44];
+    std::vector<int> column[GX * GZ];
+    V3 stage; // where your fighter stands in the menus
 };
 inline Arena arena;
 
@@ -61,8 +62,8 @@ inline float wall_ray(V3 o, V3 d, float reach) {
 
 inline void build_nav() {
     arena.nodes.clear();
-    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) {
-        auto& c = arena.column[cz * 60 + cx];
+    for (int cz = 0; cz < GZ; cz++) for (int cx = 0; cx < GX; cx++) {
+        auto& c = arena.column[cz * GX + cx];
         c.clear();
         float x = cx - HX + 0.5f, z = cz - HZ + 0.5f;
         for (auto& b : arena.boxes) {
@@ -75,11 +76,11 @@ inline void build_nav() {
             arena.nodes.push_back({{x, b.hi.y, z}, {}});
         }
     }
-    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) for (int a : arena.column[cz * 60 + cx])
+    for (int cz = 0; cz < GZ; cz++) for (int cx = 0; cx < GX; cx++) for (int a : arena.column[cz * GX + cx])
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
             int nx = cx + dx, nz = cz + dz;
-            if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= 60 || nz >= 44) continue;
-            for (int b : arena.column[nz * 60 + nx]) {
+            if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= GX || nz >= GZ) continue;
+            for (int b : arena.column[nz * GX + nx]) {
                 V3 p = arena.nodes[a].p, q = arena.nodes[b].p;
                 float up = q.y - p.y;
                 if (up > CLIMB - 0.1f || up < -5) continue;
@@ -92,14 +93,14 @@ inline void build_nav() {
         }
     if (!arena.drop) return;
     // Gaps worth jumping
-    auto floor_near = [&](int cx, int cz, float y) { for (int n : arena.column[cz * 60 + cx]) if (arena.nodes[n].p.y > y - 4 && arena.nodes[n].p.y < y + 1.5f) return n; return -1; };
-    for (int cz = 0; cz < 44; cz++) for (int cx = 0; cx < 60; cx++) for (int a : arena.column[cz * 60 + cx])
+    auto floor_near = [&](int cx, int cz, float y) { for (int n : arena.column[cz * GX + cx]) if (arena.nodes[n].p.y > y - 4 && arena.nodes[n].p.y < y + 1.5f) return n; return -1; };
+    for (int cz = 0; cz < GZ; cz++) for (int cx = 0; cx < GX; cx++) for (int a : arena.column[cz * GX + cx])
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
             if (!dx == !dz) continue;
             V3 p = arena.nodes[a].p;
             for (int k = 1; k <= 5; k++) {
                 int nx = cx + dx * k, nz = cz + dz * k;
-                if (nx < 0 || nz < 0 || nx >= 60 || nz >= 44) break;
+                if (nx < 0 || nz < 0 || nx >= GX || nz >= GZ) break;
                 int n = floor_near(nx, nz, p.y);
                 if (n < 0) continue;
                 V3 q = arena.nodes[n].p;
@@ -113,8 +114,8 @@ inline int nearest_node(V3 p) {
     float bd = 1e9f;
     for (int r = 1; r <= 4 && best < 0; r++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
         int x = cx + dx, z = cz + dz;
-        if (x < 0 || z < 0 || x >= 60 || z >= 44) continue;
-        for (int n : arena.column[z * 60 + x]) {
+        if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+        for (int n : arena.column[z * GX + x]) {
             V3 d = arena.nodes[n].p - p;
             float s = d.x * d.x + d.z * d.z + d.y * d.y * (d.y > STEP ? 9 : 2);
             if (s < bd) { bd = s; best = n; }

@@ -83,7 +83,7 @@ static void fresh_match() {
     if (save.map != map_now) load_map(save.map);
     g.w.league = online == HOSTING && ranked ? best_tier() : -1;
     g.w.begin(seed, g.w.league >= 0 ? LEAGUE_SKILL[g.w.league] : SKILL[save.bots], save.mode);
-    g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher;
+    g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher; g.w.pl[ME].aura = save.aura;
     for (int i = 0; i < PLAYERS; i++) if (i != ME && g.w.pl[i].colour == save.paint) g.w.pl[i].colour = 8; // nobody else wears your colour
     g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style; g.w.pl[ME].form = save.form; g.w.pl[ME].person = true;
     if (online != OFFLINE) strcpy_s(g.w.pl[ME].name, save.name.c_str());
@@ -111,7 +111,7 @@ static void host_match() {
 static void join_match(const std::string& ip) {
     if (!guest.open(ip.c_str(), now(), testing)) { net_note = "That address doesn't look right."; return; }
     strcpy_s(guest.look.name, save.name.empty() ? "Player" : save.name.c_str());
-    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form;
+    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura;
     online = GUEST;
     net_note = "Joining...";
 }
@@ -222,6 +222,19 @@ static void react(const Event& e) {
         if (mine) g.rush = 1;
         break;
     }
+    case E_WINDED: // caught mashing: a stumble, a puff, and a word in your ear
+        spray(e.p + V3{0, 1.9f, 0}, {0.8f, 0.85f, 0.9f}, 10, 2, 0.06f, 0.5f, 3);
+        if (mine) { g.kill_t = 1.1f; g.kill_a = "Too fast"; g.kill_b = "Click in time with your punches"; audio::play(audio::DRY, 0.9f, 0.7f); g.dip_v -= 1.2f; } else sound(audio::DRY, e.p, 0.6f, 0.7f);
+        break;
+    case E_COUNTER: // hit them while they were winding up
+        spray(e.p + V3{0, 1.3f, 0}, {3, 2.4f, 0.8f}, 16, 6, 0.04f, 0.35f);
+        if (playing() && e.a == ME) { g.kill_t = 0.9f; g.kill_a = "Counter!"; g.kill_b = "Caught them winding up"; audio::play(audio::PARRY_, 0.6f, 1.4f); }
+        if (playing() && e.b == ME) { g.kill_t = 0.9f; g.kill_a = "Countered"; g.kill_b = "Don't swing into a punch"; }
+        break;
+    case E_RHYTHM: // a well-timed chain: each one rings a little higher
+        if (mine) audio::play(audio::TINK, 0.55f, 0.8f + 0.15f * e.n);
+        ring(e.p + V3{0, 1.2f, 0}, {0, 1, 0}, 0.6f + 0.15f * e.n, bright(e.a) * 1.4f, 0.25f);
+        break;
     case E_ECHO: if (online == GUEST) w.echoes.push_back({e.a, 0, w.pl[e.a].tape}); break;
     case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "Assist"; g.kill_b = "+6 seconds"; save.xp += 5; } break;
     case E_STREAK: if (mine) popup(std::to_string(e.n) + " kills in one life", e.n == 3 ? "ON A RUN" : e.n == 5 ? "RELENTLESS" : "UNSTOPPABLE", "", CALM); break;
@@ -628,7 +641,7 @@ static void find_step(float real) {
     if (guest.seeking && guest.found(now())) {
         searching = -1;
         strcpy_s(guest.look.name, save.name.c_str());
-        guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form;
+        guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura;
         online = GUEST; net_note = "Joining...";
         return;
     }
@@ -727,6 +740,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     quiet = sticky;
     if (!(quiet.dwFlags & SKF_STICKYKEYSON)) { quiet.dwFlags &= ~(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY); SystemParametersInfo(SPI_SETSTICKYKEYS, sizeof quiet, &quiet, 0); }
     loading_frame(0.7f);
+    if (save.own_music) { audio::load_mine(music_dir()); audio::use_mine = true; }
     audio::start();
     draw_icons(); // every menu picture, drawn once now so the menus open instantly
     for (double begun = now(); running && (!audio::ready || now() - begun < 1.4); ) loading_frame(0.8f + 0.2f * std::min(1.f, float(now() - begun) / 1.4f) * (audio::ready ? 1.f : 0.9f));

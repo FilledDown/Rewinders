@@ -88,15 +88,23 @@ static void mode_cards(float x, float y, float w, float h, float t) {
     }
 }
 static void map_cards(float x, float y, float t) {
+    const float w = 168, h = 100;
     for (int i = 0; i < MAP_COUNT; i++) {
         size_t from = ui.size();
-        const float mx_ = x + i * 236.f; const bool over = hover(mx_, y, 224, 126), on = save.map == i;
+        const float mx_ = x + i * (w + 10); const bool over = hover(mx_, y, w, h), on = save.map == i;
         if (over && !on && warm["mapc" + std::to_string(i)] < 0.06f) audio::play(audio::HOVER, 0.3f);
         const float a = warmth("mapc" + std::to_string(i), over || on);
-        ui_rect(mx_ + 4, y + 6, 224, 126, {0, 0, 0, 0.35f});
-        ui_photo(mx_, y, 224, 126, i, 0.4f + 0.6f * a); ui_grad(mx_, y + 70, 224, 56, {0, 0, 0, 0}, {0, 0, 0, 0.85f}, false);
-        if (on) { ui_rect(mx_, y + 123, 224, 3, ACCENT); sticker(mx_ + 150, y - 8, "PICKED", ACCENT, 0.06f); }
-        ink(BIG, mx_ + 12, y + 92, 24, up(MAP_NAMES[i]), on ? WHITE : SOFT);
+        ui_rect(mx_ + 4, y + 6, w, h, {0, 0, 0, 0.35f});
+        if (i < 2) ui_photo(mx_, y, w, h, i, 0.4f + 0.6f * a);
+        else { // no photo yet: the yard, drawn as stacked containers under floodlight
+            ui_grad(mx_, y, w, h, Col{0.1f, 0.13f, 0.2f}, Col{0.25f, 0.2f, 0.16f}, false);
+            static const Col CAN[4] = {{0.64f, 0.27f, 0.18f}, {0.18f, 0.36f, 0.66f}, {0.79f, 0.6f, 0.18f}, {0.18f, 0.5f, 0.48f}};
+            for (int k = 0; k < 7; k++) { const float cx = mx_ + 8 + k * 23.f, top = y + 52 - (k % 3 == 1 ? 16 : 0); ui_rect(cx, top, 21, y + 70 - top, fade(CAN[k % 4], 0.45f + 0.55f * a)); }
+            disc(mx_ + w - 30, y + 18, 6, {1, 0.85f, 0.6f, 0.8f});
+        }
+        ui_grad(mx_, y + h - 50, w, 50, {0, 0, 0, 0}, {0, 0, 0, 0.85f}, false);
+        if (on) { ui_rect(mx_, y + h - 3, w, 3, ACCENT); sticker(mx_ + w - 74, y - 8, "PICKED", ACCENT, 0.06f); }
+        ink(BIG, mx_ + 10, y + h - 32, 21, up(MAP_NAMES[i]), on ? WHITE : SOFT);
         reveal(from, t, 6 + i, 0);
         if (clicked(over) && !on) { save.map = i; write_save(); fresh_match(); g.w.countdown = 0; }
     }
@@ -129,14 +137,14 @@ static void draw_setup() {
     from = ui.size();
     if (setup == SETUP_PRACTICE) {
         static const char* LV[3] = {"Easy", "Normal", "Hard"}, *LV_SAY[3] = {"They miss a lot, and they forgive.", "A fair fight.", "They block, they punish, they don't wait."};
-        ink(SMALL, 540, 584, 14, "BOTS", SOFT);
-        for (int i = 0; i < 3; i++) if (chip("lv" + std::to_string(i), 540 + i * 100.f, 606, 94, LV[i], save.bots == i)) { save.bots = i; write_save(); }
-        ink(SMALL, 540, 652, 15, LV_SAY[save.bots], WHITE);
+        ink(SMALL, 600, 584, 14, "BOTS", SOFT);
+        for (int i = 0; i < 3; i++) if (chip("lv" + std::to_string(i), 600 + i * 98.f, 606, 92, LV[i], save.bots == i)) { save.bots = i; write_save(); }
+        ink(SMALL, 600, 652, 15, LV_SAY[save.bots], WHITE);
         if (big_button("startp", VW - 368, 594, 320, 84, "START", 38) || (hit[VK_RETURN] && typing.empty())) { setup = SETUP_NONE; searching = -1; guest.close(); ranked = false; set_fullscreen(save.full); begin(); return; }
     } else {
         const int tier = best_tier();
-        ink(SMALL, 540, 584, 14, "YOUR LEAGUE", SOFT); ink(BIG, 540, 604, 34, up(TIER_NAMES[tier]), TIER_COL[tier]);
-        para(540, 648, 14, 330, "Set by the best style you own. Roll for better ones on the Styles page.", SOFT);
+        ink(SMALL, 600, 584, 14, "YOUR LEAGUE", SOFT); ink(BIG, 600, 604, 34, up(TIER_NAMES[tier]), TIER_COL[tier]);
+        para(600, 648, 14, 290, "Set by the best style you own. Roll for better ones on the Styles page.", SOFT);
         if (searching >= 0) {
             const float spin = g.time * 5;
             ui_slice(VW - 350, 616, 14, 19, spin, spin + 4, ACCENT);
@@ -160,10 +168,10 @@ static void draw_sign_in(float t) {
     ink(BIG, x + 30, y + 24, 38, editing ? "YOUR PROFILE" : "SIGN IN", WHITE);
     ink(SMALL, x + 32, y + 72, 16, "Pick the name everyone sees over your head.", SOFT);
     if (typing.empty() && t < 0.1f) typing = "signname"; // the cursor is already in the box
-    for (char& c : save.name) if (c == ' ') c = '_';
     text_box("signname", x + 30, y + 112, w - 60, save.name, 12, "Your name", false);
-    const bool good = save.name.size() >= 3;
-    ink(SMALL, x + 32, y + 160, 13, good ? std::to_string(save.name.size()) + " of 12 letters" : "At least 3 letters", good ? SOFT : Col{1, 0.45f, 0.4f});
+    { std::string kept; for (char c : save.name) if (name_char(c) && kept.size() < 12) kept += c; save.name = kept; } // letters, digits, _ and - only
+    const bool bad = rude(save.name), good = save.name.size() >= 3 && !bad;
+    ink(SMALL, x + 32, y + 160, 13, bad ? "That name isn't allowed. Pick another." : good ? std::to_string(save.name.size()) + " of 12 letters, digits, _ or -" : "At least 3 letters", good ? SOFT : Col{1, 0.45f, 0.4f});
     // a little card of how you'll look to everyone else
     const Col me = raw(PAINTS[save.paint]);
     block(x + 32, y + 196, 26, me, blend(me, LINE, 0.5f)); ink(SMALL, x + 74, y + 196, 18, save.name.empty() ? "..." : save.name, WHITE); ink(SMALL, x + 74, y + 218, 13, "Level " + std::to_string(level()) + (save.title ? "   " + std::string(FEATS[save.title - 1].name) : ""), SOFT);
@@ -208,7 +216,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 0.9", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "READY TO FIGHT", WHITE); para(x + 14, yy + 68, 14, w - 28, "Four new fighters, ten victory animations, ten of everything.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.0", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "RHYTHM", WHITE); para(x + 14, yy + 68, 14, w - 28, "Timing beats mashing. A new map. Drip you can see.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -218,6 +226,7 @@ static void page_home(float t) {
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"12 December 2026", "1.0  RHYTHM", {"Fights are about timing now: click as a punch lands for harder hits; mash and you're winded.", "Misses leave you open. Hit someone mid-swing for a Counter. Jabs interrupt.", "A new map, Depot: a big container yard full of corners.", "You build into a sprint now, and hits land a little easier.", "Drip: ten auras you can spot across the map. Play your own music.", "Rude names are refused, and the save file notices tampering."}},
     {"12 December 2026", "0.9  READY TO FIGHT", {"Ten of everything in the shop, and Victories: ten animations for when you win.", "Four new fighters: Static, Ronin, Monarch and Vandal.", "Smoother blows: the hips lead, the fist arcs and snaps out, then settles.", "Sign in with your name. Everyone's name floats over their head.", "Hints while you play, until you've got the hang of it.", "C slides. Shift dashes in the air. Settings and Progress, tidied up."}},
     {"11 December 2026", "0.8  BLOCK PARTY", {"Every fighter rebuilt from blocks, with hit-stop and real sound.", "Find Match and Practice ask what you want to play.", "Daily jobs, a featured mode and a deal every day.", "", "", ""}},
     {"10 December 2026", "0.7  COINS, ROLLS AND STYLES", {"Coins for every fight you win, spent in the shop.", "A roll every ten kills. Sixteen styles, five tiers.", "Leagues: your best style decides who you meet.", "", "", ""}},
@@ -229,7 +238,7 @@ static void page_community(float t) {
     ink(BIG, 48, 112, 48, "COMMUNITY", WHITE); ink(SMALL, 50, 166, 17, "What's new, what's on today, and where to find everyone else.", SOFT);
     reveal(from, t, 0);
     float y = 214; // news, newest first
-    for (int n = 0; n < 4; n++) {
+    for (int n = 0; n < 5; n++) {
         from = ui.size();
         const News& e = NEWS[n];
         int lines = 0; for (auto* l : e.lines) lines += *l ? 1 : 0;
