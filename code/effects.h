@@ -3,6 +3,7 @@
 
 static void fx_tri(V3 a, V3 b, V3 c, V3 k, float alpha);
 static void streak(V3 a, V3 b, float w, V3 c, float alpha);
+static bool on_show(int i); // is this fighter actually drawn right now (main.cpp)
 
 constexpr int TRAIL = 30;
 struct Ring { V3 p, x, y, c; float to, t, life; };
@@ -49,7 +50,7 @@ static void effects_tick() { // once per sim tick
     for (int i = 0; i < PLAYERS; i++) {
         const Player& p = g.w.pl[i];
         Trail& t = trails[i];
-        if (!p.alive) { t.n = 0; continue; }
+        if (!on_show(i)) { t.n = 0; continue; }
         t.spin += TICK * 13;
         V3 right{cosf(p.yaw), 0, -sinf(p.yaw)}, back{sinf(p.yaw), 0, cosf(p.yaw)};
         V3 at = p.p + V3{0, p.low ? 0.7f : 1.15f, 0} + back * 0.4f, off = right * (cosf(t.spin) * 0.24f) + V3{0, sinf(t.spin) * 0.24f, 0};
@@ -84,7 +85,7 @@ static void aura_emit(V3 base, float tall, int kind, V3 own, float dt, float& ac
     }
 }
 static float aura_acc[PLAYERS + 1];
-static void auras_update(float dt) { for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (p.alive && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_emit(where(i), p.tall(), p.aura, tint(i), dt, aura_acc[i]); } }
+static void auras_update(float dt) { for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (on_show(i) && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_emit(where(i), p.tall(), p.aura, tint(i), dt, aura_acc[i]); } }
 static void effects_update(float dt) {
     auras_update(dt);
     for (auto& b : bursts) b.t += dt;

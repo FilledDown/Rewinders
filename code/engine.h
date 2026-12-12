@@ -304,13 +304,20 @@ static Prog p_sky, p_solid, p_depth, p_fx, p_down, p_up, p_rays, p_final, p_ui;
 static Target hdr, bloom[6], rays, shot;
 static GLuint ms_fbo, ms_col, ms_depth, ubo, vao_empty, vao_fx, vbo_fx, vao_ui, vbo_ui, font_tex, shadow_fbo, shadow_tex;
 static int rw, rh, made_w, made_h, made_aa = -1;
-static float made_scale;
 
-static void size_targets() {
+// what the 3D gets drawn at. in fullscreen the resolution setting picks this (stretched to the screen after),
+// in a window the window itself is that size. the render scale slider goes on top
+static void render_size(int& w, int& h) {
     const float s = roundf(save.scale * 20) / 20; // snap to 5% so dragging the slider doesn't rebuild buffers every frame
-    if (made_w == W && made_h == H && made_aa == save.aa && made_scale == s) return;
-    made_w = W; made_h = H; made_aa = save.aa; made_scale = s;
-    rw = std::max(1, int(W * s)); rh = std::max(1, int(H * s));
+    const int base_h = save.full && save.win ? WIN_SIZES[save.win][1] : H;
+    h = std::max(1, int(base_h * s)); w = std::max(1, int(base_h * s * W / std::max(1, H))); // keeps your screen's shape, so 16:10 doesn't stretch
+}
+static int made_rw, made_rh;
+static void size_targets() {
+    int want_w, want_h; render_size(want_w, want_h);
+    if (made_w == W && made_h == H && made_aa == save.aa && made_rw == want_w && made_rh == want_h) return;
+    made_w = W; made_h = H; made_aa = save.aa; made_rw = want_w; made_rh = want_h;
+    rw = want_w; rh = want_h;
     make_target(hdr, rw, rh);
     for (int i = 0; i < 6; i++) make_target(bloom[i], rw >> (i + 1), rh >> (i + 1));
     make_target(rays, rw / 4, rh / 4);

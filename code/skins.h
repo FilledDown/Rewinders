@@ -63,7 +63,7 @@ static void fist_fx(V3 p, int fx, float dt, float& acc, float scale, float seed)
 static void skins_update(float dt) {
     for (int i = 0; i < PLAYERS; i++) {
         const Player& p = g.w.pl[i];
-        if (!p.alive || p.cloaked() || p.skin <= 0 || p.skin >= SKIN_COUNT) continue;
+        if (!on_show(i) || p.cloaked() || p.skin <= 0 || p.skin >= SKIN_COUNT) continue;
         const int fx = SKINS[p.skin].fx;
         if (fx < FX_EMBER) continue;
         const bool fp = i == ME && me_alive();

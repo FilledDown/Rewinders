@@ -79,7 +79,7 @@ static void finisher_burst(int k, V3 at, float age, V3 own) {
 }
 static void auras_draw() {
     if ((g.state == MENU || g.state == OVER) && !in_shop() && save.aura && (g.state == MENU || g.w.winner == ME)) { static float acc = 0; aura_emit(stage.at, TALL, save.aura, PAINTS[save.paint], g.frame_dt, acc); aura_draw(stage.at, (arena.drop ? 0 : PI) + stage.turn, TALL, save.aura, PAINTS[save.paint], 0); }
-    for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (p.alive && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_draw(where(i), p.yaw, p.tall(), p.aura, tint(i), i * 1.7f); } }
+    for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (on_show(i) && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_draw(where(i), p.yaw, p.tall(), p.aura, tint(i), i * 1.7f); } }
 static void effects_draw() {
     auras_draw();
     for (auto& b : bursts) finisher_burst(b.k, b.at, b.t / BURST, b.own);
@@ -112,7 +112,7 @@ static void effects_draw() {
             was = at; side_was = s; a_was = alpha;
         }
     };
-    for (int i = 0; i < PLAYERS; i++) if (g.w.pl[i].alive && !g.w.pl[i].cloaked()) for (auto& t : figures[i].trail) if (i == ME && me_alive()) { M4 m = eyes(); swoosh(hand_state.trail[&t - figures[i].trail], bright(i) * 1.3f, 0.06f, &m); } else swoosh(t, bright(i) * 1.8f, 0.11f, nullptr);
+    for (int i = 0; i < PLAYERS; i++) if (on_show(i) && !g.w.pl[i].cloaked()) for (auto& t : figures[i].trail) if (i == ME && me_alive()) { M4 m = eyes(); swoosh(hand_state.trail[&t - figures[i].trail], bright(i) * 1.3f, 0.06f, &m); } else swoosh(t, bright(i) * 1.8f, 0.11f, nullptr);
     for (auto& r : rings) {
         float f = 1 - r.t / r.life, R = r.to * (1 - powf(1 - f, 3)), a = (1 - f) * (0.3f + 0.7f * save.fx);
         for (int k = 0; k < 12; k++) {

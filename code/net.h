@@ -8,7 +8,7 @@
 #pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E06; // bump this whenever a packet struct changes
+constexpr uint32_t MAGIC = 0x52574E07; // bump this whenever a packet struct changes
 constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence = disconnected
 enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK, PIC };

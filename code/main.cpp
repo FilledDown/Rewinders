@@ -476,6 +476,11 @@ static void put(const Prog& p, const Batch& b, const M4& m, const Look& l) {
 static Look gear_look(int k, Look l, float seed);
 #include "anim.h"
 #include "skins.h"
+// menus hide whoever's standing where your fighter is shown, and the end screen hides everyone
+static bool on_show(int i) {
+    const Player& p = g.w.pl[i];
+    return p.alive && g.state != OVER && !(g.state == MENU && len(p.p - stage.at - V3{0, 0, arena.drop ? -1.5f : 1.5f}) < 3.4f);
+}
 // Echoes: the past selves that rewinding leaves behind
 template <class F> static void draw_echoes(F f) {
     for (auto& e : g.w.echoes) {
@@ -520,7 +525,7 @@ static void podium_sparks() {
 }
 template <class F> static void moving_things(bool include_me, F f) {
     World& w = g.w;
-    for (int i = 0; i < PLAYERS; i++) if (w.pl[i].alive && (i != ME || include_me) && g.state != OVER && !(g.state == MENU && len(w.pl[i].p - stage.at - V3{0, 0, arena.drop ? -1.5f : 1.5f}) < 3.4f)) {
+    for (int i = 0; i < PLAYERS; i++) if (on_show(i) && (i != ME || include_me)) {
         if (w.pl[i].cloaked()) continue;
         Look l{tint(i), bright_of(tint(i)), 0.3f};
         if (w.pl[i].power_t > 0) l.power = 1.6f;

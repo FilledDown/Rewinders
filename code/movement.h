@@ -36,7 +36,7 @@ inline bool World::scripted(int i, const Input& c) {
 inline bool World::dash(int i, const Input& c, V3 wish, V3& h) {
     Player& p = pl[i];
     Parkour& k = p.k;
-    bool landing = p.v.y < -HARD_FALL * 0.8f && wall_ray(p.p + V3{0, 0.3f, 0}, {0, -1, 0}, 3.5f) < 3.5f;
+    bool landing = p.v.y < -3 && wall_ray(p.p + V3{0, 0.3f, 0}, {0, -1, 0}, 3.5f) < std::max(1.2f, -p.v.y * 0.4f); // about to touch down: slide means roll, not dash
     if (c.slide && !p.was.slide && !p.ground && p.coyote <= 0 && k.dash_cd <= 0 && !landing) {
         k.dash = norm(wish); k.dash_t = 0; k.dash_cd = DASH_WAIT * p.gift().dash; k.entry = len(h); k.lock = 0.15f; k.wall = {}; k.rising = false;
         feed(p, 0.08f);
@@ -201,9 +201,10 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
     if (!land_) return;
     k.land_t = 0;
     if (p.slam) { p.slam = false; shock(i, 4.4f, 44); return; }
-    if (fall > -HARD_FALL) { if (fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall); return; }
+    const bool roll = k.prime < 0.4f && fall < -5; // any real jump, not just big drops
+    if (fall > -HARD_FALL && !roll) { if (fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall); return; }
     V3 f{p.v.x, 0, p.v.z};
-    if (k.prime < 0.35f) { // slide right before landing = roll
+    if (roll) { // slide right before landing = roll
         V3 d = wl > 0.1f ? norm(wish) : len(f) > 1 ? norm(f) : ahead;
         f = d * std::min(std::max(len(f) + 1.5f, RUN + 2), TOP_SPEED);
         k.roll_t = 0; p.slide_cd = 0.4f;

@@ -205,6 +205,9 @@ static int self_test() {
         in[0].z = 0;
         for (int i = 0; i < 120 && !w.pl[0].ground; i++) { in[0].slide = w.pl[0].p.y < 3.2f; w.step(in); }
         check(seen(E_ROLL) && !seen(E_HARD), "pressing slide before a big landing rolls");
+        go({-12, 0.01f, 8}, 0); w.pl[0].ground = true; in[0].z = 1;
+        for (int i = 0; i < 120; i++) { in[0].jump = i >= 2 && i < 6; in[0].slide = i > 10 && w.pl[0].v.y < -3 && w.pl[0].p.y < 0.5f; w.step(in); }
+        check(seen(E_ROLL) && !seen(E_DASH), "an ordinary jump rolls too, and slide just before landing doesn't dash");
         go({24, 12, 9.5f}, 0);
         in[0].z = 0;
         for (int i = 0; i < 120 && !w.pl[0].ground; i++) w.step(in);
@@ -438,7 +441,10 @@ static int self_test() {
       save = keep; }
     { const Save keep = save; graphics_preset(0); save.shadows = 0; save.glow = 0; save.sunrays = 0; save.scale = 0.5f;
       check(preset_now() == -1, "graphics settings off the presets read as custom");
-      g.tab = 0; for (int i = 0; i < 30; i++) frame_(); snap("02-lowest"); save = keep; for (int i = 0; i < 5; i++) frame_(); }
+      save.full = 1; save.win = 1; // 720p in fullscreen, at half scale
+      g.tab = 0; for (int i = 0; i < 30; i++) frame_(); snap("02-lowest");
+      check(rw == 640 && rh == 360, "fullscreen resolution and render scale change what the 3D is drawn at");
+      save = keep; for (int i = 0; i < 5; i++) frame_(); }
     save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9;
     g.tab = 3; for (int k = 0; k < 7; k++) { shop.shelf = k; for (int i = 0; i < 40; i++) frame_(); snap("02-shop" + std::to_string(k)); }
     shop.shelf = 0; g.tab = 6; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
@@ -534,12 +540,13 @@ static int self_test() {
             {"dash", [](Player& p) { p.v = {0, 0, -19}; p.ground = false; p.k.dash_t = 0.1f; }}, {"zip", [](Player& p) { p.v = {0, 0, -15}; p.ground = false; p.k.move = ZIPPING; }}, {"air", [](Player& p) { p.v = {0, -4, -9}; p.ground = false; }},
             {"jab", [](Player& p) { p.ground = true; p.act = JABBING; p.act_t = GLOVES[p.glove].gap * 0.35f; }}, {"hook", [](Player& p) { p.ground = true; p.act = HOOKING; p.act_t = GLOVES[p.glove].gap * 0.5f; }},
             {"charge", [](Player& p) { p.ground = true; p.act = CHARGING; }}, {"smash", [](Player& p) { p.ground = true; p.act = SMASHING; p.act_t = 0.17f; }},
-            {"kick", [](Player& p) { p.ground = true; p.act = KICKING; p.act_t = 0.15f; }}, {"block", [](Player& p) { p.ground = true; p.guard = 0.5f; }}, {"stun", [](Player& p) { p.ground = true; p.stun = 0.5f; }}};
+            {"kick", [](Player& p) { p.ground = true; p.act = KICKING; p.act_t = 0.15f; }}, {"block", [](Player& p) { p.ground = true; p.guard = 0.5f; }}, {"stun", [](Player& p) { p.ground = true; p.stun = 0.5f; }},
+            {"skins", [](Player& p) { p.ground = true; p.act = JABBING; p.act_t = GLOVES[p.glove].gap * 0.35f; }}};
         g.sepia = 0; g.hurt = 0;
         State was = g.state;
         int at = 0;
         for (auto& m : moves) {
-            for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.rewinding = -1; q.act = IDLE; q.stun = 0; q.guard = -1; q.act_t = 0; q.combo = 1; q.charge = 1; q.hurt_t = q.since = 9; q.glove = k % 4; q.pitch = 0; q.low = false; q.slide = 0; q.k = {}; q.yaw = 0; q.p = g.was[k] = V3{-2.f + k * 1.25f, m.name == std::string("run") || m.name == std::string("slide") || m.name == std::string("roll") || at > 8 ? 0.9f : 1.4f, 12}; m.set(q); q.stride += k * 0.35f; }
+            for (int k = 0; k < PLAYERS; k++) { Player& q = g.w.pl[k]; q.alive = true; q.rewinding = -1; q.act = IDLE; q.stun = 0; q.guard = -1; q.act_t = 0; q.combo = 1; q.charge = 1; q.hurt_t = q.since = 9; q.glove = k % 4; q.pitch = 0; q.low = false; q.slide = 0; q.k = {}; q.yaw = 0; static const int SK[PLAYERS] = {0, 4, 8, 11, 15, 19, 20, 22}; q.skin = m.name == std::string("skins") ? SK[k] : 0; q.p = g.was[k] = V3{-2.f + k * 1.25f, m.name == std::string("run") || m.name == std::string("slide") || m.name == std::string("roll") || at > 8 ? 0.9f : 1.4f, 12}; m.set(q); q.stride += k * 0.35f; }
             g.state = PLAY; g.yaw = 0; g.pitch = -0.1f; g.acc = 0;
             for (int i = 0; i < 40; i++) { animate(dt); animate_hands(dt); set_camera(dt); }
             test_clock += dt; draw_scene(); draw_ui(dt); snap("12-" + std::to_string(at) + m.name + "-you");

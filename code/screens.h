@@ -319,7 +319,7 @@ static void page_armory(float t, float shelf_t) {
         ui_rect(x, y - 4 * a, w, h, {0.05f, 0.045f, 0.06f, 0.92f}); ui_grad(x, y - 4 * a, w, h, fade(tc, 0.04f), fade(tc, 0.22f + 0.2f * std::max(a, m)), false); ui_rect(x, y + h - 4 - 4 * a, w, 4, tc);
         if (sk.tier >= LEGENDARY) for (int q = 0; q < 6; q++) { const float sx = x + fmodf(g.time * 40 + q * 37, w), sy = y + 10 + fmodf(q * 53.f, h - 30); ui_rect(sx, sy - 4 * a, 2, 2, fade(tc, 0.5f + 0.5f * sinf(g.time * 6 + q))); }
         ui_image(x + w - 122, y - 4 - 4 * a, 120, 120, PIC_SKIN + i);
-        ink(SMALL, x + 12, y + 12 - 4 * a, 13, up(TIER_NAMES[sk.tier]), tc); ink(BIG, x + 12, y + 30 - 4 * a, 22, up(sk.name), WHITE);
+        ink(SMALL, x + 12, y + 12 - 4 * a, 13, up(TIER_NAMES[sk.tier]), tc); { const float px_ = std::min(22.f, 22 * 104 / std::max(1.f, text_w(BIG, 22, up(sk.name)))); ink(BIG, x + 12, y + 30 + (22 - px_) * 0.5f - 4 * a, px_, up(sk.name), WHITE); } // shrink long names so they clear the picture
         if (own) ink(SMALL, x + 12, y + h - 30 - 4 * a, 14, on ? "Wearing it" : "Yours", on ? ACCENT : SOFT);
         else { coin(x + 20, y + h - 22 - 4 * a, 7); ink(SMALL, x + 32, y + h - 31 - 4 * a, 15, thousands(SKIN_PRICE[sk.tier]), save.coins >= SKIN_PRICE[sk.tier] ? WHITE : Col{1, 0.45f, 0.4f}); }
         if (m > 0.02f) { ui_rect(x, y - 4 * a, w, 2, fade(ACCENT, m)); ui_rect(x, y - 4 * a, 2, h, fade(ACCENT, m)); ui_rect(x + w - 2, y - 4 * a, 2, h, fade(ACCENT, m)); }
@@ -624,8 +624,8 @@ static void page_settings(float t) {
         auto pick = [&](const char* id, float px, float pw, const char* name, int& v, int n, const std::string& shown) { bool c = row(id, px, y, pw, name, shown, false, 44); if (c) { v = (v + 1) % n; write_save(); } return c; };
         ink(SMALL, x, y, 14, "DISPLAY", SOFT); y += 24;
         if (pick("v0", x, w, "Display mode", save.full, 2, save.full ? "Fullscreen" : "Window")) set_fullscreen(save.full);
-        if (pick("v1", x, w, "Window size", save.win, 5, save.win ? std::to_string(WIN_SIZES[save.win][0]) + " x " + std::to_string(WIN_SIZES[save.win][1]) : "Fit the screen") && !save.full) set_fullscreen(false);
-        slider("v2", x, y, w, "Render resolution", save.scale, 0.5f, 1, std::to_string(int(W * roundf(save.scale * 20) / 20)) + " x " + std::to_string(int(H * roundf(save.scale * 20) / 20)));
+        if (pick("v1", x, w, "Resolution", save.win, 5, save.win ? std::to_string(WIN_SIZES[save.win][0]) + " x " + std::to_string(WIN_SIZES[save.win][1]) : save.full ? "Native" : "Fit the screen") && !save.full) set_fullscreen(false);
+        { int rw_, rh_; render_size(rw_, rh_); slider("v2", x, y, w, "Render scale", save.scale, 0.5f, 1, std::to_string(rw_) + " x " + std::to_string(rh_)); }
         if (pick("v3", x, w, "VSync", save.vsync, 2, save.vsync ? "On" : "Off")) apply_vsync();
         pick("v4", x, w, "Frame limit", save.cap, 6, save.vsync ? "Set by VSync" : save.cap ? std::to_string(FRAME_CAPS[save.cap]) + " fps" : "None");
         pick("v5", x, w, "Show frame rate", save.show_fps, 2, save.show_fps ? "On" : "Off");

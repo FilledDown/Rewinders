@@ -97,13 +97,12 @@ To rebuild them run `blender --background --python art/build.py`, then rebuild t
 | `code/accounts.h`, `friends.h`, `avatar.h` | Local accounts, friends list, profile pictures |
 | `code/selftest.h` | The `--test` run |
 | `art/` | Blender scripts, sounds and their credits |
-| `PLAN.md` | Notes on what's done and what's next |
 
 ## Contributing
 
-PRs are welcome. For anything big, open an issue first so we don't both build the same thing. Run `--test` before you send it.
+PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, it's short.
 
-Come hang out on the Discord too, there's a button on the Community page in game.
+Come hang out on the Discord too: https://discord.gg/MfhSzvcKC
 
 ## License
 

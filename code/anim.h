@@ -392,7 +392,11 @@ static void set_camera(float dt) {
             g.eye = lerpf(g.eye, me.low ? 0.95f : 1.62f, ease(15, dt));
             c = p + V3{0, g.eye + g.step_off + g.dip - fabsf(sinf(ph)) * 0.06f * run, 0} + right * (cosf(ph) * 0.025f * run);
             pitch += g.dip * 0.25f * lean;
-            if (k.roll_t < 0.45f) { float f = k.roll_t / 0.45f; pitch -= sinf(f * PI) * 0.75f * lean; c.y -= sinf(f * PI) * 0.35f; roll += sinf(f * TAU) * 0.18f * lean; }
+            if (k.roll_t < 0.45f) { // forward roll. full flip, or just a dip if you turned camera lean way down
+                const float f = k.roll_t / 0.45f, e = f * f * (3 - 2 * f);
+                pitch -= lean > 0.25f ? e * TAU : sinf(f * PI) * 0.75f * lean;
+                c.y -= sinf(f * PI) * 0.8f;
+            }
             if (k.move == VAULT) pitch -= sinf(clampf(k.t / k.secs, 0, 1) * PI) * 0.07f * lean;
             if (k.move == MANTLE) pitch += sinf(clampf(k.t / k.secs, 0, 1) * PI) * 0.08f * lean;
             want += clampf(sp - RUN, -2, 8) * 0.018f;
