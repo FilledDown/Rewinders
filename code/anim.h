@@ -1,4 +1,4 @@
-// How everything moves: the fighters, your hands, and the camera.
+// animation stuff: fighters, your first person hands, camera
 #pragma once
 
 // --- fighters ------------------------------------------------------------------
@@ -366,7 +366,7 @@ static void animate_stage(float dt) {
     float turn_ = g.state == OVER ? 0 : look ? 0.35f + 0.7f * sinf(g.time * 0.45f) : gloves ? 0.25f : 0.12f;
     s.turn = lerpf(s.turn, turn_, ease(4, dt));
     s.side = lerpf(s.side, g.state == OVER || play || look || gloves || styles ? 0.f : -1.15f, ease(5, dt));
-    s.dist = lerpf(s.dist, g.state == OVER ? 4.1f : look || gloves ? 3.5f : 3.9f, ease(4.5f, dt));
+    s.dist = lerpf(s.dist, g.state == OVER ? (g.over_page ? 4.1f : 7.2f) : look || gloves ? 3.5f : 3.9f, ease(4.5f, dt));
 }
 
 #include "shop.h"
@@ -431,7 +431,7 @@ static void set_camera(float dt) {
     } else { // the menu: your fighter on show, with a camera that glides between pages
         const float way = arena.drop ? -1.f : 1.f; // on the rooftops the sun is behind you, so look the other way
         c = stage.at + V3{stage.side * way, 1.35f + 0.02f * sinf(g.time * 0.5f), stage.dist * way};
-        yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = -0.10f; want = 0.62f;
+        yaw = (arena.drop ? PI : 0) + 0.012f * sinf(g.time * 0.31f); pitch = g.state == OVER && !g.over_page ? -0.02f : -0.10f; want = 0.62f; // the podium sits lower, under the title
     }
     g.fov = playing() ? lerpf(g.fov, want, ease(9, dt)) : want;
     g.tany = tanf(g.fov / 2); g.tanx = g.tany * W / H;

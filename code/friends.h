@@ -1,6 +1,6 @@
 #pragma once
 // --- friends: names you keep, and people you've played with recently. Kept in your account folder. ---------------
-// shortcut: a list on this PC, not requests both sides accept; that needs the account server. Rooms are still found by name.
+// TODO: a list on this PC, not requests both sides accept; that needs the account server. Rooms are still found by name.
 namespace friends {
 inline std::vector<std::string> list, recent;
 inline std::string file(const char* n) { return account.empty() ? "" : accounts::folder(account) + "\\" + n; }

@@ -1,4 +1,4 @@
-// The places you fight in.
+// the maps
 #pragma once
 #include "arena.h"
 

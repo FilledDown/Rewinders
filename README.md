@@ -1,82 +1,110 @@
 # Rewinders
 
-Your clock is your life. Kill to refill it. Spend it to rewind.
+Fist fighting arena game where your clock is your life.
 
-A fast hand-to-hand arena fighter. Everyone has 20 seconds to live. A kill puts you back to 20. At zero, you're out. You can pay 5 seconds to rewind to where you stood 2.5 seconds ago, and the past you stays behind as an echo that repeats your hits.
+You spawn with 20 seconds. Every hit you land takes time off the other person and puts it on your clock. Get a kill and you take whatever they had left. Hit zero and you're out. You can also spend 5 seconds to rewind yourself 2.5 seconds back, and the old you stays behind as an echo that keeps throwing your punches.
 
-How you attack depends on how you're moving: sprint, fall, slide, wall-run or dash into it, and you throw something different.
+What you throw depends on how you're moving. Sprint into someone and it's a rush, fall on them for a dive kick, slide into an uppercut, click off a wall for a ricochet.
 
-Two maps, five ways to play, four weapons, sixteen styles. Play against seven bots, or with up to seven friends online.
+3 maps, 5 modes, 4 gloves, 16 styles to roll for. Play against bots or with up to 7 friends online.
 
-## Play
+It's Windows only and it's written in plain C++ and OpenGL. No engine. I wanted to see if I could do it that way and it kind of snowballed.
 
-Build it (below), then run `Rewinders.exe`.
+## Playing
 
-| Key | Does |
+Grab `Rewinders.exe` from the releases page, or build it yourself (see below).
+
+Default keys. You can change all of them in Settings > Controls.
+
+| Key | What it does |
 |---|---|
-| W A S D | Run. Speed builds the longer you keep it. |
-| Space | Jump. By a wall, kick off it. Hold it near a wire to ride the wire. |
-| Shift | Slide. In the air, dash. Just before a big landing, roll. |
-| Smash a wall or the floor | Throws you off it |
-| Run at something | Vault it, or climb it if you jump first |
-| Jump beside a wall | Run along it |
-| Left mouse | Attack. Keep clicking for a combo. Keep holding after a hit to wind up a smash. |
-| Left mouse while moving | Sprinting: rush. Falling: dive kick. Sliding: riser. On a wall: ricochet. After a dash: phase. |
+| W A S D | Move. You speed up the longer you keep running |
+| Space | Jump. Next to a wall you'll wall run, jump again to kick off |
+| C | Slide. Let go and press again for another one |
+| Shift | Dash, only in the air. Press slide right before you land to roll |
+| Left click | Attack. Wait for the bar under the crosshair to fill for a clean hit |
+| Hold left click | After a hit, winds up a smash |
+| Right click | Block. Block right as they swing and they get stunned |
+| E | Kick. Breaks blocks |
+| Q | Rewind |
 | F | Your style's power, if it has one |
-| Right mouse | Block. Block at the last moment to stun the attacker. |
-| Q | Rewind, and leave an echo |
-| E | Kick. Breaks a block. |
-| 1 to 4 | Choose a weapon while you wait to come back |
-| Tab | Scores |
+| 1 - 4 | Pick a glove while you wait to respawn |
+| Tab | Scoreboard |
+| F11 / Alt+Enter | Fullscreen |
 | Esc | Pause |
 
-## Coins, rolls and styles
+### Scoring
 
-Every kill pays 10 coins, and winning pays 100. Coins buy looks in the shop, which never help you win.
+In Rewinders, Team Rewinders and Low Gravity the score is **seconds taken**, not kills. A clean hit takes 1s, a smash 3s, a weak (early) hit 0.4s, a hit from behind a lot more. A kill gets you whatever was left on their clock plus 5. First to 10 minutes taken wins, or whoever's ahead when the 5 minute match timer runs out.
 
-Every 10 kills earns a roll. A roll gives you a random style, from Common to Mythic. A style makes you a little stronger, and the good ones come with a power. Chances are shown on the Styles page. Rolls can only be earned.
+Free for All has no clock and is just first to 25 kills. Elimination is 3 lives, last one standing.
 
-## Find a match
+### Coins, rolls, styles
 
-The best style you own sets your league, and **Find Match** only ever puts you with people in the same league. Bots with that league's styles fill the empty seats.
+Kills pay 10 coins, winning pays 100. Coins buy cosmetics in the shop. None of it makes you stronger.
 
-It looks on your own network. To match people over the internet, run `Rewinders.exe --lobby` on one PC that everyone can reach (UDP port 27021), and have players type its address into **Online**, **Match server**.
+Every 10 kills gets you a roll. A roll gives you a random style, Common up to Mythic. Styles are small buffs and the rare ones get a power on F. Odds are on the Styles page. You can't buy rolls.
 
-## Play with friends
+Your style also decides your league, and Find Match only puts you with people in the same league. Empty spots get filled with bots at that league's skill level.
 
-One person opens **Online** and hosts. On the same network, everyone else sees the match there and clicks it. Over the internet, the host's router must forward UDP port 27020, and friends type in the host's address. Bots fill the empty seats. Windows may ask once whether to allow Rewinders through the firewall.
+## Online
 
-## Build
+**With friends:** one person hosts from With Friends. On the same network everyone else just sees it and clicks it. Over the internet the host has to forward **UDP 27020** on their router and friends type in the host's IP. Windows will probably ask about the firewall the first time, say yes.
 
-You need Windows and Visual Studio 2022 with C++. Run `code\build.bat`. There is no engine and nothing else to install.
+**Matchmaking over the internet:** someone has to run `Rewinders.exe --lobby` on a PC everyone can reach (UDP 27021), then players put that address in Online > Match server. There's no public one running yet.
 
-`Rewinders.exe --test <folder>` checks the rules, lets bots play a match, and saves a log and pictures in that folder.
+The host is the authority on everything, so a guest can't give themselves kills or time.
 
-## Change the fighters and animations
+## Building
 
-They are made in Blender. `art/fighters.py` shapes the fighters and weapons. `art/moves.py` holds the movement animations, and `art/fight.py` the fighting ones, including your own hands. Run `blender --background --python art/build.py`, then build the game. To only look, open `art/rewinders.blend` and pick an action.
+You need Windows and Visual Studio 2022 with the C++ workload. Then:
 
-## Where things are
+```
+code\build.bat
+```
 
-| File | What it holds |
+That's it. Output is `Rewinders.exe` in the root folder. `code\build.bat somewhere\else.exe` builds to a different path, handy when the game is already running.
+
+Before you push anything, run the self test:
+
+```
+Rewinders.exe --test some_folder
+```
+
+It checks a lot of the rules, plays a bunch of bot matches, and saves `log.txt` plus screenshots of every screen into that folder. Every check in the log should say `ok`. The indented lines are just stats.
+
+## Fighters and animations
+
+They're made in Blender, but as Python scripts so they diff properly. `art/fighters.py` builds the fighters and gloves, `art/moves.py` has the movement animations, `art/fight.py` the fighting ones (including your first person hands) and `art/victory.py` the victory dances.
+
+To rebuild them run `blender --background --python art/build.py`, then rebuild the game. If you just want to look, open `art/rewinders.blend`.
+
+## Where stuff is
+
+| File | What's in it |
 |---|---|
-| `code/rules.h` | Every number that sets how the game plays |
-| `code/sim.h` | The match: players, clocks, rewind, the train. It and the next four have no graphics, so a server could run them. |
-| `code/movement.h`, `combat.h`, `bots.h`, `arena.h` | Moving, fighting, computer players, the station |
-| `code/main.cpp` | Input, drawing the world, sound cues |
-| `code/anim.h` | Fighter poses, your hands, the camera |
-| `code/effects.h` | Ribbons, shards and clock faces |
-| `code/hud.h`, `screens.h` | The HUD, and the menus |
-| `code/maps.h` | The two maps |
+| `code/rules.h` | All the gameplay numbers. Start here if you want to mess with balance |
+| `code/sim.h` | The match itself: players, clocks, rewind, the train, scoring. No graphics, so a server could run it alone |
+| `code/movement.h`, `combat.h`, `bots.h`, `arena.h` | Moving, fighting, bots, collision |
+| `code/main.cpp` | Input, drawing the world, reacting to events with sound and effects |
+| `code/anim.h`, `rig.h` | Fighter poses, your hands, the camera, playing the Blender animations |
+| `code/effects.h`, `effects_draw.h` | Trails, shards, the clock faces |
+| `code/hud.h`, `screens.h`, `home.h`, `shop.h` | HUD and menus |
+| `code/maps.h`, `models.h` | The three maps and the train |
 | `code/net.h` | Online play and the matchmaker |
-| `art/` | The Blender fighters and animations |
-| `code/rig.h`, `anim.h` | Playing and blending those animations |
-| `code/models.h` | The maps and the train, built from triangles |
-| `code/shaders.h` | Lighting and effects |
-| `code/audio.h` | Every sound, made from scratch at startup |
-| `PLAN.md` | What is done and what is next |
-| `REWINDERS - Game Design.md` | The full design |
+| `code/shaders.h` | Lighting and post processing |
+| `code/audio.h` | Sound mixing |
+| `code/accounts.h`, `friends.h`, `avatar.h` | Local accounts, friends list, profile pictures |
+| `code/selftest.h` | The `--test` run |
+| `art/` | Blender scripts, sounds and their credits |
+| `PLAN.md` | Notes on what's done and what's next |
+
+## Contributing
+
+PRs are welcome. For anything big, open an issue first so we don't both build the same thing. Run `--test` before you send it.
+
+Come hang out on the Discord too, there's a button on the Community page in game.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT, see `LICENSE`. Sound credits are in `art/sounds/CREDITS.md`.

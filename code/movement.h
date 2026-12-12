@@ -53,7 +53,7 @@ inline void World::steer(int i, const Input& c, V3 wish, V3& h) {
     Parkour& k = p.k;
     float wl = len(wish), sp = len(h);
     V3 d = norm(wish);
-    if (c.slide && p.ground && p.slide <= 0 && p.slide_cd <= 0 && sp > 4) {
+    if (c.slide && (!p.was.slide || k.prime < 0.2f) && p.ground && p.slide <= 0 && p.slide_cd <= 0 && sp > 4) { // a fresh press (or one just before): holding the key doesn't chain slides
         p.slide = 1; p.slide_cd = 0.9f; k.slide_t = 0;
         h = (wl > 0.1f ? d : norm(h)) * clampf(sp + 2, SLIDE, TOP_SPEED);
         feed(p, 0.06f);

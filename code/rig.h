@@ -1,4 +1,4 @@
-// Plays the fighters and animations made in Blender (see the art folder). They travel inside the game as one resource.
+// plays back the Blender rigs/animations (see art/). they get packed into the exe as one blob
 #pragma once
 #include "mesh.h"
 #include <map>

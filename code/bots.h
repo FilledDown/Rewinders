@@ -1,4 +1,4 @@
-// What the computer players do. They only use what a player could see or hear.
+// bots. rule: they only get to know what a real player could see or hear, no wallhacks
 #pragma once
 #include "sim.h"
 

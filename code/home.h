@@ -1,4 +1,4 @@
-// The front door: the block logo, the home screen, choosing a match, and the Community page.
+// home screen, the block logo, match setup, community page
 #pragma once
 
 // --- the logo: letters stacked from blocks, like the fighters ------------------------------------
@@ -156,7 +156,7 @@ static void sign_in_as(const std::string& user, bool fresh) { // switches the wh
     set_fullscreen(save.full); fresh_match(); g.w.countdown = 0; g.tab = 0;
     audio::play(audio::OK, 0.7f);
 }
-static void log_out() { write_save(); accounts::forget(); account.clear(); save = Save{}; avatar::big.clear(); login_mode = 0; login_user.clear(); g.tab = 0; }
+static void log_out() { write_save(); accounts::forget(); accounts::release(); account.clear(); save = Save{}; avatar::big.clear(); login_mode = 0; login_user.clear(); g.tab = 0; }
 static void draw_sign_in(float t) {
     if (login_mode < 0) login_mode = accounts::list().empty() ? 1 : 0;
     ui_rect(0, 0, VW, VH, {0.025f, 0.025f, 0.03f, 1});
@@ -178,7 +178,11 @@ static void draw_sign_in(float t) {
     if (hit[VK_TAB]) typing = typing == "luser" ? "lpass" : typing == "lpass" && login_mode ? "lagain" : "luser";
     if (big_button("lgo", x + 30, by, w - 60, 64, login_mode ? "MAKE ACCOUNT" : "LOG IN", 28) || enter) {
         login_error = login_mode ? accounts::create(login_user, login_pass, login_again) : accounts::login(login_user, login_pass, now());
-        if (login_error.empty()) { const auto rows = accounts::list(); const auto* r = accounts::find(rows, login_user); sign_in_as(r ? r->user : login_user, login_mode == 1); return; }
+        if (login_error.empty()) {
+            const auto rows = accounts::list(); const auto* r = accounts::find(rows, login_user); const std::string who = r ? r->user : login_user;
+            if (accounts::claim(who)) { sign_in_as(who, login_mode == 1); return; }
+            login_error = "That account is already playing in another window.";
+        }
         audio::play(audio::NOPE, 0.7f);
     }
     if (!login_error.empty()) ink(SMALL, x + 32, by + 76, 15, login_error, Col{1, 0.45f, 0.4f});
@@ -222,7 +226,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.2", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "ACCOUNTS", WHITE); para(x + 14, yy + 68, 14, w - 28, "Passwords, pictures, friends, a death cam.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.3", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "TIME IS THE SCORE", WHITE); para(x + 14, yy + 68, 14, w - 28, "Hits steal seconds. A podium at the end.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -308,6 +312,7 @@ static void page_profile(float t) {
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"December 2026", "1.3  TIME IS THE SCORE", {"Every hit takes time off them and puts it on you. The scoreboard counts seconds now, not kills.", "A kill takes whatever they had left. Hunt the full clocks.", "A podium for the top 3 after every match, then the full results.", "Change any key in Settings. Proper video settings too, and F11 for fullscreen.", "Fixed blocking sometimes not working. Holding slide doesn't chain slides anymore.", "One window per account, so you can't join your own match twice."}},
     {"14 December 2026", "1.2  ACCOUNTS", {"Accounts with a password, remembered on your PC until you log out.", "Profile pictures, on your profile and in the player list.", "Friends, and a death cam that follows whoever got you.", "An attack bar like Minecraft: wait for the mark for a clean hit. New hit sounds.", "Spectate when you're out in Elimination. Depot dressed properly.", "Every fighter and style now named for a part of a watch."}},
     {"13 December 2026", "1.1  THE ARMORY", {"Glove skins: 24 of them, five rarities. The Armory sells six a day, new stock every 24 hours.", "Rooms for friends: give yours a name and a password; friends find it by your name.", "A Profile page: your numbers, your title, and privacy settings.", "One style at a time now, for fairness: a roll replaces it.", "Every shop item has a picture, with its effect running. New finisher and aura effects.", "Every fighter and style renamed for a part of a watch."}},
     {"12 December 2026", "1.0  RHYTHM", {"Fights are about timing now: click as a punch lands for harder hits; mash and you're winded.", "Misses leave you open. Hit someone mid-swing for a Counter. Jabs interrupt.", "A new map, Depot: a big container yard full of corners.", "You build into a sprint now, and hits land a little easier.", "Drip: ten auras you can spot across the map. Play your own music.", "Rude names are refused, and the save file notices tampering."}},

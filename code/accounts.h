@@ -1,7 +1,7 @@
-// Accounts: a username and a password. Made the first time you play, remembered on this PC until you log out.
+// accounts. username + password, made the first time you play, remembered on this PC till you log out
 // Each account keeps its own progress in %APPDATA%\Rewinders\accounts\<name>\. Passwords are never stored: only a salted
 // PBKDF2-SHA256 hash (100,000 rounds), the same kind of thing websites keep.
-// shortcut: the account list lives on this PC; accounts that follow you to any computer need a server holding this list instead.
+// TODO: the account list lives on this PC; accounts that follow you to any computer need a server holding this list instead.
 #pragma once
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
@@ -77,5 +77,18 @@ inline std::string login(const std::string& user, const std::string& pass, doubl
     if (!r || h != r->hash) { if (++fails >= 5) { fails = 0; locked_until = now + 30; } return "Wrong name or password."; }
     fails = 0; remember(*r);
     return "";
+}
+// One running game per account: a second window on this PC can't sign in as someone already playing, so nobody joins a match twice as themselves.
+inline HANDLE held = nullptr;
+inline void release() { if (held) { CloseHandle(held); held = nullptr; } }
+inline bool claim(const std::string& user) {
+    release();
+    if (user.empty()) return true;
+    std::string key = "Local\\Rewinders-account-";
+    for (char c : user) key += (char)tolower((unsigned char)c);
+    HANDLE h = CreateMutexA(nullptr, FALSE, key.c_str());
+    if (h && GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(h); return false; }
+    held = h;
+    return true;
 }
 } // namespace accounts

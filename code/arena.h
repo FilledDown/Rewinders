@@ -1,4 +1,4 @@
-// The station: its boxes, how to ask what they touch, and how bots find their way round.
+// arena collision (it's all boxes) + the grid bots use to path around
 #pragma once
 #include "rules.h"
 #include <queue>

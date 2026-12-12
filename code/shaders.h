@@ -1,4 +1,4 @@
-// Programs that run on the graphics card.
+// GLSL
 #pragma once
 
 inline const char* GLSL_COMMON = R"(#version 330 core
@@ -182,7 +182,7 @@ void main(){ vec2 d = (uA.xy-uv)/56.0, p = uv+d*h31(vec3(gl_FragCoord.xy,1.0)); 
     for(int i=0;i<56;i++){ p += d; c += min(texture(uT,p).rgb,vec3(4.0))*w*step(0.0,p.x)*step(p.x,1.0)*step(0.0,p.y)*step(p.y,1.0); w *= 0.965; }
     o = vec4(c/30.0*uA.z,1); })";
 inline const char* FINAL_FS = R"(
-in vec2 uv; out vec4 o; uniform sampler2D uT, uBloom, uRays; uniform vec4 uA;   // edge blur, hurt, rewinding, low clock
+in vec2 uv; out vec4 o; uniform sampler2D uT, uBloom, uRays; uniform vec4 uA, uB;   // uA: edge blur, hurt, rewinding, low clock. uB.x: brightness
 void main(){
     vec2 q = uv-0.5; float r = dot(q,q); vec3 c = vec3(0);
     float j = h31(vec3(gl_FragCoord.xy,2.0));
@@ -194,7 +194,7 @@ void main(){
     c *= 1.0-clamp(uA.w*smoothstep(0.12,0.5,r),0.0,0.7);
     c = mix(c, vec3(0.75,0.05,0.02), clamp(uA.y*smoothstep(0.1,0.5,r),0.0,0.75));
     float lum = dot(c,vec3(0.3,0.55,0.15)); c = max(mix(vec3(lum), c, 1.28-uA.z*0.28), 0.0);
-    c *= 0.66; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
+    c *= 0.66*uB.x; c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     c = pow(c,vec3(1.0/2.2));
     o = vec4(c+(h31(vec3(gl_FragCoord.xy,fract(TIME)))-0.5)/160.0,1);
 })";

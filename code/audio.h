@@ -1,4 +1,4 @@
-// Sound: recorded effects and music (art/sounds.bin, all CC0) plus the game's own synthesised ones, mixed on their own thread.
+// audio. recorded sfx + music from art/sounds.bin (all CC0) plus some synth sounds, mixed on a separate thread
 #pragma once
 #include "core.h"
 #pragma warning(push, 0)

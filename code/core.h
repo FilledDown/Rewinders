@@ -1,4 +1,4 @@
-// Maths, random numbers, noise and the OpenGL function loader. No outside libraries.
+// math, rng, noise, and loading GL functions by hand. no libraries on purpose
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

@@ -1,4 +1,6 @@
-// "Rewinders.exe --test <folder>" checks the rules and lets bots play in a hidden window, saving a log and pictures.
+// Rewinders.exe --test <folder>
+// runs a bunch of checks + bot matches in a hidden window, dumps log.txt and screenshots into the folder.
+// run this before you push anything, it catches most of the dumb stuff
 #pragma once
 
 static void snap(const std::string& name) {
@@ -135,6 +137,7 @@ static int self_test() {
         run(20, [&](int i) { in[0].fire = i < 3; }); const float first = 100 - w.pl[1].hp;
         run(20, [&](int i) { in[0].fire = i < 3; }); const float second = 100 - w.pl[1].hp - first; // clicked again before the bar filled
         check(first > GLOVES[0].jab * 0.9f && second > 0 && second < first * 0.6f, "clicking before the bar fills hits weak");
+        check(w.timed() && w.pl[0].taken > 1.2f && w.pl[0].taken < 1.5f && w.pl[1].clock < w.pl[0].clock, "hits take time: a clean one a second, a weak one less");
         face(2, PI);
         in[0].fire = true; run(58);
         float charged = w.pl[0].charge, before = w.pl[1].hp;
@@ -149,6 +152,10 @@ static int self_test() {
         face(2, PI);
         in[1].block = true; run(20); in[0].kick = true; run(20);
         check(seen(E_BREAK) && w.pl[1].stun > 0, "a kick breaks a block");
+        face(2, PI);
+        in[1].block = true; run(10); in[1].block = false; run(60); in[1].block = true; run(5);
+        check(w.pl[1].guard >= 0, "you can block again after letting go");
+        in[1].block = false;
         face(2, 0);
         w.pl[0].clock = 10; w.pl[1].clock = 10; in[0].fire = true; run(15);
         check(seen(E_STEAL) && w.pl[0].clock > 11.5f && w.pl[1].clock < 8, "hitting someone's back steals their time");
@@ -217,6 +224,10 @@ static int self_test() {
         go({-29, 0.92f, 13.2f}, -PI / 2);
         for (int i = 0; i < 90; i++) { in[0].slide = i > 25; in[0].jump = i > 40 && i < 60; w.step(in); if (i == 44) dashed = speed(); }
         check(dashed > SLIDE - 1.5f, "jumping out of a slide keeps its speed");
+        go({-12, 0.01f, 8}, 0); w.pl[0].ground = true;
+        for (int i = 0; i < 150; i++) { in[0].slide = i > 30; w.step(in); }
+        int slides = 0; for (auto& e : w.events) slides += e.type == E_SLIDE && e.a == 0;
+        check(slides == 1, "holding slide slides once: press it again for another");
         go({-12, 0.01f, 8}, 0);
         in[0].z = 0; w.pl[0].act = CHARGING; w.pl[0].act_t = 1; w.pl[0].charge = 1; w.pl[0].ground = true; in[0].pitch = -1.45f;
         float up = 0;
@@ -234,7 +245,7 @@ static int self_test() {
     }
     {
         World w; w.begin(6, 0.5f); w.countdown = 0; w.left = 0.05f;
-        w.pl[2].kills = w.pl[5].kills = 9;
+        w.pl[2].kills = w.pl[5].kills = 9; w.pl[2].taken = w.pl[5].taken = 200;
         Input in[PLAYERS];
         for (int i = 0; i < 3600 && !w.over; i++) { for (int k = 0; k < PLAYERS; k++) in[k] = w.think(k); w.step(in); }
         check(w.overtime && w.over && (w.winner == 2 || w.winner == 5), "a tie is settled between the tied players");
@@ -408,7 +419,18 @@ static int self_test() {
     account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); account = "tester";
     { const std::string a = accounts::derive("hunter2", "00ff00ff"), b = accounts::derive("hunter2", "00ff00ff"), c = accounts::derive("hunter3", "00ff00ff");
       check(a.size() == 64 && a == b && a != c && a.find("hunter2") == std::string::npos, "passwords are kept only as a salted hash"); }
+    { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest"); // another window already playing as SelfTest
+      const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
+      check(refused && free_, "an account can't be signed in twice on one PC"); }
     for (int t = 0; t < 6; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    settings_tab = 1; g.tab = 5; for (int i = 0; i < 60; i++) frame_(); snap("02-video"); settings_tab = 0;
+    settings_tab = 3; for (int i = 0; i < 60; i++) frame_(); snap("02-controls"); settings_tab = 0;
+    { const Save keep = save; set_key(A_JUMP, 0, 'Q'); keys['Q'] = true; const bool jumps = held_(A_JUMP) && !held_(A_REWIND); keys['Q'] = false;
+      check(jumps && save.bind[A_REWIND][0] == VK_SPACE && key_name(VK_SPACE) == "Space" && key_name('Q') == "Q", "changing a key swaps it with whatever used it before");
+      save = keep; }
+    { const Save keep = save; graphics_preset(0); save.shadows = 0; save.glow = 0; save.sunrays = 0; save.scale = 0.5f; // the cheapest look still draws
+      check(preset_now() == -1, "graphics settings off the presets read as custom");
+      g.tab = 0; for (int i = 0; i < 30; i++) frame_(); snap("02-lowest"); save = keep; for (int i = 0; i < 5; i++) frame_(); }
     save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9; // some things owned, so the locker and cards have something in them
     g.tab = 3; for (int k = 0; k < 7; k++) { shop.shelf = k; for (int i = 0; i < 40; i++) frame_(); snap("02-shop" + std::to_string(k)); }
     shop.shelf = 0; g.tab = 6; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
@@ -570,8 +592,11 @@ static int self_test() {
     }
     if (g.state == PLAY) { g.w.over = true; g.w.winner = ME; g.w.say(E_OVER, ME); react(g.w.events.back()); g.w.events.clear(); }
     for (int i = 0; i < 150; i++) frame_();
-    check(g.state == OVER, "the match ends on the results board");
+    check(g.state == OVER && g.over_page == 0, "the match ends on the podium");
     snap("10-over");
+    mouse_hit = true; frame_(); for (int i = 0; i < 60; i++) frame_();
+    check(g.state == OVER && g.over_page == 1, "a click goes from the podium to the full results");
+    snap("10-results");
     check(glGetError() == 0, "no graphics errors");
     audio::make_all();
     bool sound_ok = true;

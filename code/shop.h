@@ -1,4 +1,4 @@
-// The shop: a real room you walk into. Every fighter stands on a plinth, and someone minds the till.
+// the shop is an actual room you walk around in. fighters on plinths, a guy at the till
 #pragma once
 #include "models.h"
 

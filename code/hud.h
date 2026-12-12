@@ -1,4 +1,4 @@
-// The HUD. One rule: look at the game. The clock is always there. Everything else shows up when it matters, then leaves.
+// HUD. the clock is always on screen, everything else only shows up when it matters and then gets out of the way
 #pragma once
 
 static void soft(int f, float x, float y, float px, const std::string& s, Col c, int align = 0) { // clean type with a faint shadow
@@ -16,7 +16,8 @@ static std::string clock_text(float secs) { char b[16]; int s = int(ceilf(std::m
 
 // --- hints: one at a time, about what you're doing right now, until you've shown you know it -----------
 enum { H_RUSH, H_DIVE, H_SLIDE, H_RISER, H_WALL, H_DASH, H_BREAK, H_SMASH, H_REWIND, H_ROLL, HINT_COUNT };
-static const char* HINT_KEY[HINT_COUNT] = {"Click", "Click", "C", "Click", "Space", "Shift", "E", "Hold click", "Q", "Shift"};
+static const int HINT_ACT[HINT_COUNT] = {A_ATTACK, A_ATTACK, A_SLIDE, A_ATTACK, A_JUMP, A_DASH, A_KICK, A_ATTACK, A_REWIND, A_SLIDE};
+static std::string hint_key(int h) { return (h == H_SMASH ? "Hold " : "") + act_key(HINT_ACT[h]); }
 static const char* HINT_SAY[HINT_COUNT] = {"Rush: a flying punch while you sprint", "Dive kick while you fall", "Slide and keep your speed", "Riser: an uppercut out of a slide", "Kick off the wall. Click for a ricochet",
     "Dash in the air", "They're blocking. A kick breaks it", "Wind up a smash after a hit", "Low on time: rewind, or win a fight", "Roll as you land to keep your speed"};
 static int hint_done[HINT_COUNT];
@@ -53,9 +54,9 @@ static void draw_hint() {
     const float a = warmth("hint", held > 0 && shown >= 0, 10);
     if (a < 0.02f || shown < 0) return;
     size_t from = ui.size();
-    const float tw = text_w(SMALL, 17, HINT_SAY[shown]), kw = std::max(34.f, text_w(SMALL, 14, HINT_KEY[shown]) + 18), w = kw + tw + 34, x = VW / 2 - w / 2, y = VH - 232;
+    const float tw = text_w(SMALL, 17, HINT_SAY[shown]), kw = std::max(34.f, text_w(SMALL, 14, hint_key(shown)) + 18), w = kw + tw + 34, x = VW / 2 - w / 2, y = VH - 232;
     ui_rect(x, y, w, 44, {0.03f, 0.03f, 0.035f, 0.78f}); ui_rect(x, y + 41, w, 3, ACCENT);
-    keycap(x + 9, y + 7, HINT_KEY[shown]);
+    keycap(x + 9, y + 7, hint_key(shown));
     ink(SMALL, x + kw + 22, y + 11, 17, HINT_SAY[shown], WHITE);
     ui_xform(from, VW / 2, y + 22, lerpf(0.9f, 1, bounce(since * 1.5f)), 0, a);
 }
@@ -112,6 +113,13 @@ static void draw_dial(float x, float y, float R) {
     for (int i = 0; i < 20; i++) { float a = i * turn_, r = R + 1; ui_line(x + sinf(a) * (r - (i % 5 ? 3 : 6)), y - cosf(a) * (r - (i % 5 ? 3 : 6)), x + sinf(a) * r, y - cosf(a) * r, i % 5 ? 1.5f : 2.5f, STEEL); }
     ui_line(x + sinf(t * turn_) * (R - 22), y - cosf(t * turn_) * (R - 22), x + sinf(t * turn_) * (R + 1), y - cosf(t * turn_) * (R + 1), 4, WHITE);
     ink(BIG, x, y - 29, 48, std::to_string(int(ceilf(p.alive ? p.clock : 0))), low ? DANGER : WHITE, 1);
+    { // time changing hands shows beside the dial: green when you take it, red when it's taken
+        static float last = 0, sum = 0, show_t = 0; static bool was_alive = false;
+        const float d = p.clock - last;
+        if (p.alive && was_alive && fabsf(d) > 0.2f) { if (show_t <= 0 || (d > 0) != (sum > 0)) sum = 0; sum += d; show_t = 1.4f; } // ticking down is tiny per frame, so it never counts
+        last = p.clock; was_alive = p.alive; show_t -= ui_dt;
+        if (show_t > 0) { char b[16]; snprintf(b, sizeof b, "%+.1fs", sum); soft(BIG, x + R + 26, y - 30 - 10 * (1.4f - show_t), 30, b, fade(sum > 0 ? ACCENT : DANGER, std::min(1.f, show_t * 2)), 0); }
+    }
     float ring_ = low ? sinf(g.time * (t < 4 ? 60.f : 30.f)) * (t < 4 ? 0.07f : 0.03f) : 0;
     ui_xform(from, x, y, 1 + g.kill_pop * 0.2f, ring_ + g.kill_pop * 0.25f * sinf(g.time * 40));
 }
@@ -144,9 +152,9 @@ static void draw_hud() {
     ui_grad(0, 0, VW, 90, {0, 0, 0, 0.3f}, {0, 0, 0, 0}, false); ui_grad(0, VH - 170, VW, 170, {0, 0, 0, 0}, {0, 0, 0, 0.4f}, false); // so white text reads on white tiles
     // Match, small and out of the way
     int place = 1;
-    for (int i = 0; i < PLAYERS; i++) place += w.pl[i].kills > p.kills;
+    for (int i = 0; i < PLAYERS; i++) place += w.score(i) > w.score(ME);
     soft(SMALL, cx, 18, 21, w.overtime ? "Last one running wins" : clock_text(w.left), w.final_wind ? DANGER : Col{1, 1, 1, 0.9f}, 1);
-    if (w.countdown <= 0) soft(SMALL, cx, 44, 15, w.rule().teams ? "Blue " + std::to_string(w.team_kills(0)) + "   Red " + std::to_string(w.team_kills(1)) : w.rule().lives ? std::to_string(p.lives) + (p.lives == 1 ? " life left" : " lives left") : std::string(place_name(place)) + "   " + std::to_string(p.kills) + " of " + std::to_string(w.rule().goal), {1, 1, 1, 0.9f}, 1);
+    if (w.countdown <= 0) soft(SMALL, cx, 44, 15, w.rule().teams ? "Blue " + std::to_string(w.team_score(0)) + "   Red " + std::to_string(w.team_score(1)) : w.rule().lives ? std::to_string(p.lives) + (p.lives == 1 ? " life left" : " lives left") : std::string(place_name(place)) + "   " + std::to_string(w.score(ME)) + " of " + std::to_string(w.rule().goal) + (w.timed() ? "s" : ""), {1, 1, 1, 0.9f}, 1);
 
     if (keys[VK_TAB]) draw_scores();
     if (g.pop.t > 0) {
@@ -176,7 +184,7 @@ static void draw_hud() {
         disc(cx, cy, 3.6f, {0, 0, 0, 0.5f}); disc(cx, cy, 2.2f, can ? ACCENT : WHITE);
         if (p.act == CHARGING && p.charge > 0.12f) ui_slice(cx, cy, 17, 19.5f, 0, TAU * p.charge, p.charge >= 1 ? ACCENT : WHITE);
         if (p.guard >= 0) ui_slice(cx, cy, 17, 19.5f, -0.8f, 0.8f, p.guard < PARRY ? ACCENT : WHITE);
-        if (p.stun > 0) soft(SMALL, cx, cy + 74, 15, w.rule().clock ? "Stunned: Q to rewind out" : "Stunned", WHITE, 1); // below the bar, clear of the messages above
+        if (p.stun > 0) soft(SMALL, cx, cy + 74, 15, w.rule().clock ? "Stunned: " + act_key(A_REWIND) + " to rewind out" : std::string("Stunned"), WHITE, 1); // below the bar, clear of the messages above
         if (g.hitmark > 0) for (int k = 0; k < 4; k++) { float a = PI / 4 + k * PI / 2, r = 9 + 5 * g.hitmark; ui_line(cx + cosf(a) * r, cy + sinf(a) * r, cx + cosf(a) * (r + 9), cy + sinf(a) * (r + 9), 2.5f, fade(WHITE, g.hitmark)); }
     }
     if (w.rule().clock && p.clock < WARN) { // points at the nearest enemy
@@ -207,13 +215,14 @@ static void draw_hud() {
         soft(SMALL, cx - 124, y + 36, 24, std::to_string(int(ceilf(p.hp))), fade(c, hp), 2);
         ui_rect(cx - 204, y + 72, 80, 3, {0, 0, 0, 0.35f * hp}); ui_rect(cx - 124 - 80 * clampf(p.hp / p.most_hp(), 0, 1), y + 72, 80 * clampf(p.hp / p.most_hp(), 0, 1), 3, fade(c, hp));
     }
-    const struct { const char* name; float f; } waits[4] = {{p.gift().power ? "F" : "", p.gift().power ? std::max(0.f, p.power_cd / p.gift().wait) : 0.f}, {"Dash", p.k.dash_cd / (DASH_WAIT * p.gift().dash)}, {w.rule().clock ? "Rewind" : "", w.rule().clock ? p.rewind_cd / REWIND_WAIT : 0.f}, {"Kick", p.kick_cd / KICK_WAIT}};
+    const std::string pk = act_key(A_POWER);
+    const struct { const char* name; float f; } waits[4] = {{p.gift().power ? "Power" : "", p.gift().power ? std::max(0.f, p.power_cd / p.gift().wait) : 0.f}, {"Dash", p.k.dash_cd / (DASH_WAIT * p.gift().dash)}, {w.rule().clock ? "Rewind" : "", w.rule().clock ? p.rewind_cd / REWIND_WAIT : 0.f}, {"Kick", p.kick_cd / KICK_WAIT}};
     float x = cx + 124;
     for (auto& q : waits) {
-        float a = linger(std::string("w") + q.name, *q.name == 'F' || q.f > 0, 0.25f); // your power always shows
+        float a = linger(std::string("w") + q.name, *q.name == 'P' || q.f > 0, 0.25f); // your power always shows
         if (a < 0.02f) continue;
-        if (*q.name == 'F') ui_image(x - 6, y - 14, 62, 62, PIC_STYLE + p.form, a * (q.f <= 0 ? 1.f : 0.45f));
-        soft(SMALL, x, y + 44, 15, *q.name == 'F' && q.f <= 0 ? "F ready" : q.name, {1, 1, 1, 0.8f * a});
+        if (*q.name == 'P') ui_image(x - 6, y - 14, 62, 62, PIC_STYLE + p.form, a * (q.f <= 0 ? 1.f : 0.45f));
+        soft(SMALL, x, y + 44, 15, *q.name == 'P' ? (q.f <= 0 ? pk + " ready" : pk) : std::string(q.name), {1, 1, 1, 0.8f * a});
         ui_rect(x, y + 72, 52, 3, {0, 0, 0, 0.35f * a}); ui_rect(x, y + 72, 52 * (1 - clampf(q.f, 0, 1)), 3, fade(q.f <= 0 ? ACCENT : WHITE, a));
         x += 66 * a;
     }

@@ -1,4 +1,4 @@
-// The whole game without pictures or sound: arena, movement, fighting, clocks, rewind and bots.
+// the actual game, no graphics or sound: movement, fighting, clocks, rewind, bots
 // World::step takes one Input per player and nothing else, so a game server could run this file alone.
 #pragma once
 #include "rules.h"
@@ -47,6 +47,7 @@ struct Body { // everything about a player that can be sent over a network as it
     Input was;
     int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
+    float taken = 0; // seconds you've taken off other people's clocks: the score, in modes with a clock
     int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0, skin = 0; // aura: drip you can see across the map; skin: what your gloves look like
     int form = 0; // which style: see STYLES_
     float power_cd = 0, power_t = 0, slow = 0, special_cd = 0;
@@ -125,7 +126,16 @@ struct World : Match {
     void say(int type, int a = -1, int b = -1, V3 p = {}, V3 q = {}, int n = 0, float x = 0) { events.push_back({type, a, b, n, p, q, x}); }
     const Mode& rule() const { return MODES[mode]; }
     bool foe(int a, int b) const { return a != b && !(rule().teams && a % 2 == b % 2); }
-    int team_kills(int t) const { int n = 0; for (int i = t; i < PLAYERS; i += 2) n += pl[i].kills; return n; }
+    // With a clock (and no lives), time is the score: every hit takes seconds off them and puts them on you.
+    bool timed() const { return rule().clock && !rule().lives; }
+    int score(int i) const { return timed() ? int(pl[i].taken) : pl[i].kills; }
+    int team_score(int t) const { int n = 0; for (int i = t; i < PLAYERS; i += 2) n += score(i); return n; }
+    float take(int from, int to, float s) { // returns what actually moved: nobody's clock is taken right to zero by a hit
+        Player &p = pl[from], &q = pl[to];
+        s = std::min(s, std::max(0.f, q.clock - 0.2f));
+        q.clock -= s; p.clock = std::min(cap(), p.clock + s); p.taken += s;
+        return s;
+    }
     float cap() const { return final_wind || overtime ? FINAL_LIFE : LIFE; }
 
     // --- the train: five seconds of crossing at the end of every 45
@@ -187,6 +197,7 @@ struct World : Match {
             Player& k = pl[from];
             rewound = k.since_rewind < 1.5f;
             k.left_sum += k.clock;
+            if (timed()) k.taken += p.clock + 5; // you get whatever they had left, so a full clock is worth hunting
             k.kills++; k.streak++; k.best_streak = std::max(k.best_streak, k.streak);
             if (rewound) { k.rewind_kills++; k.life_rewind_kills++; }
             k.clock = cap();
@@ -195,7 +206,7 @@ struct World : Match {
             if (rule().teams && rule().clock) for (int j = from % 2; j < PLAYERS; j += 2) if (j != from && pl[j].alive) pl[j].clock = std::min(cap(), pl[j].clock + 3);
             if (k.streak == 3 || k.streak == 5 || k.streak == 8) say(E_STREAK, from, -1, k.p, {}, k.streak);
         }
-        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { if (rule().clock) pl[j].clock = std::min(cap(), pl[j].clock + 4); say(E_ASSIST, j, i); }
+        for (int j = 0; j < PLAYERS; j++) if (j != i && j != from && pl[j].alive && pl[j].dealt[i] >= 40) { if (rule().clock) { pl[j].clock = std::min(cap(), pl[j].clock + 4); pl[j].taken += timed() ? 4 : 0; } say(E_ASSIST, j, i); }
         for (auto& q : pl) q.dealt[i] = 0;
         say(E_KILL, i, from, p.p, p.v, how, rewound ? 1.f : 0.f);
     }
@@ -314,7 +325,7 @@ struct World : Match {
         if (!final_wind && rule().clock && !rule().lives && left < FINAL) { final_wind = true; say(E_FINAL); }
         // Is it over?
         auto finish = [&](int who) { over = true; winner = who; say(E_OVER, who); };
-        auto best_of = [&](int first, int hop) { int b = first; for (int i = first; i < PLAYERS; i += hop) if (pl[i].lives * 1000 + pl[i].kills > pl[b].lives * 1000 + pl[b].kills) b = i; return b; };
+        auto best_of = [&](int first, int hop) { int b = first; for (int i = first; i < PLAYERS; i += hop) if (pl[i].lives * 100000 + score(i) > pl[b].lives * 100000 + score(b)) b = i; return b; };
         if (rule().lives) {
             int running = 0, who = last_out;
             for (int i = 0; i < PLAYERS; i++) if (!pl[i].out) { running++; who = i; }
@@ -322,24 +333,24 @@ struct World : Match {
             return;
         }
         if (rule().teams) {
-            int a = team_kills(0), b = team_kills(1);
+            int a = team_score(0), b = team_score(1);
             if (a != b && (std::max(a, b) >= rule().goal || left <= 0)) finish(best_of(a > b ? 0 : 1, 2));
             left = std::max(left, 0.f); // level at the end: next kill wins
             return;
         }
         int top = 0, tied = 0;
-        for (auto& p : pl) top = std::max(top, p.kills);
-        for (auto& p : pl) tied += p.kills == top;
+        for (int i = 0; i < PLAYERS; i++) top = std::max(top, score(i));
+        for (int i = 0; i < PLAYERS; i++) tied += score(i) == top;
         if (overtime) {
             int standing = 0, who = last_out;
             for (int i = 0; i < PLAYERS; i++) if (pl[i].alive && !pl[i].out) { standing++; who = i; }
             if (standing <= 1) finish(who);
         } else if (top >= rule().goal || left <= 0) {
-            if (tied == 1) { for (int i = 0; i < PLAYERS; i++) if (pl[i].kills == top) finish(i); }
+            if (tied == 1) { for (int i = 0; i < PLAYERS; i++) if (score(i) == top) finish(i); }
             else { // tied: one life each, ten seconds, last one running wins
                 overtime = true; left = 0;
                 for (int i = 0; i < PLAYERS; i++) pl[i].alive = false;
-                for (int i = 0; i < PLAYERS; i++) if (pl[i].kills == top) spawn(i);
+                for (int i = 0; i < PLAYERS; i++) if (score(i) == top) spawn(i);
                 for (auto& p : pl) p.out = true;
                 for (int i = 0; i < PLAYERS; i++) if (pl[i].alive) pl[i].out = false;
                 say(E_FINAL);

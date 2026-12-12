@@ -1,4 +1,4 @@
-// Drawing what speed looks like. Comes after the animations, because fists leave trails.
+// draws the speed effects. has to come after anim.h since fists leave trails
 #pragma once
 // A repeatable random number for particle i, so effects can move without remembering anything.
 static float t_noise(int i, float age) { return float(i) * 1.7f + age * 9; }

@@ -1,4 +1,4 @@
-// How a fighter hits, blocks and gets knocked about.
+// hitting, blocking, getting knocked around
 #pragma once
 #include "sim.h"
 
@@ -52,7 +52,8 @@ inline void World::land(int i, int j, int how) {
     if (q.guard >= 0 && front) {
         if (how != KICK && q.guard < PARRY) { // caught it: they reel, you gain time
             p.stun = 0.8f; p.act = IDLE; p.v = d * -7.f; p.hit_t = 9;
-            if (rule().clock) q.clock = std::min(cap(), q.clock + 1); q.guard_cd = 0;
+            if (timed()) take(j, i, 1); else if (rule().clock) q.clock = std::min(cap(), q.clock + 1);
+            q.guard_cd = 0;
             say(E_PARRY, j, i, q.p);
             return;
         }
@@ -67,12 +68,12 @@ inline void World::land(int i, int j, int how) {
     }
     if (behind && how != KICK) { // the key
         dmg *= g.back;
-        if (rule().clock) { // and, where there's a clock, their time
-            float s = std::min(g.steal * p.gift().steal, std::max(0.f, q.clock - 0.2f));
-            q.clock -= s; p.clock = std::min(cap(), p.clock + s);
+        if (rule().clock) { // and, where there's a clock, a big chunk of their time
+            const float s = take(i, j, g.steal * p.gift().steal);
             say(E_STEAL, i, j, q.p, {}, 0, s);
         }
     }
+    if (timed()) take(i, j, how == SMASH ? 3.f : clean ? 1.f : 0.4f); // every hit takes a little time. weak ones barely any
     if (punch && clean) say(E_RHYTHM, i, j, q.p); // a clean hit: its own sound and spark
     p.hit_t = 0;
     harm(j, i, dmg, how);
@@ -94,7 +95,8 @@ inline void World::shove(int j, int by, V3 d, float knock, float stun) {
 inline void World::fight(int i, const Input& c) {
     Player& p = pl[i];
     const Glove& g = GLOVES[p.glove];
-    p.act_t += TICK; p.since += TICK; p.ready = std::min(1.f, p.ready + TICK / g.cool); // the bar refills from the moment you swing, like Minecraft p.hit_t += TICK; p.kick_cd -= TICK; p.guard_cd -= TICK; p.knock_t += TICK; p.tackle_cd -= TICK; p.special_cd -= TICK;
+    p.act_t += TICK; p.since += TICK; p.ready = std::min(1.f, p.ready + TICK / g.cool); // the bar refills from the moment you swing, like Minecraft
+    p.hit_t += TICK; p.kick_cd -= TICK; p.guard_cd -= TICK; p.knock_t += TICK; p.tackle_cd -= TICK; p.special_cd -= TICK;
     if (p.stun > 0) { p.stun -= TICK; p.act = IDLE; p.guard = -1; p.charge = 0; p.queued = false; return; }
     bool press = c.fire && !p.was.fire, free_ = p.act == IDLE || p.act == CHARGING;
     if (c.block && free_ && p.guard_cd <= 0) { p.act = IDLE; p.charge = 0; p.queued = false; p.guard = p.guard < 0 ? 0 : p.guard + TICK; return; }

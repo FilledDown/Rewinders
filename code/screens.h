@@ -1,4 +1,4 @@
-// What's drawn over the game: the HUD, and the menus. Flat, quiet, one accent colour.
+// menus + UI widgets. flat look, one accent colour, try to keep it that way
 #pragma once
 
 static const Col PAPER{1, 0.965f, 0.885f}, LINE{0.05f, 0.055f, 0.06f}, GREY{0.90f, 0.85f, 0.75f}, WHITE{1, 1, 1}, RED{0.90f, 0.29f, 0.22f}, BLUE{0.22f, 0.50f, 0.80f}, YELLOW{1, 0.78f, 0.24f}, GREEN{0.35f, 0.66f, 0.42f}, ORANGE{1, 0.56f, 0.22f}, MUTE{0.47f, 0.41f, 0.35f};
@@ -141,7 +141,7 @@ static Col swatch(int i) { V3 c = tint(i); return {powf(c.x, 1 / 2.2f), powf(c.y
 static std::vector<int> standings() {
     std::vector<int> o;
     for (int i = 0; i < PLAYERS; i++) o.push_back(i);
-    std::stable_sort(o.begin(), o.end(), [](int a, int b) { const Player &p = g.w.pl[a], &q = g.w.pl[b]; return p.lives != q.lives ? p.lives > q.lives : p.kills > q.kills; });
+    std::stable_sort(o.begin(), o.end(), [](int a, int b) { const Player &p = g.w.pl[a], &q = g.w.pl[b]; return p.lives != q.lives ? p.lives > q.lives : g.w.score(a) > g.w.score(b); });
     return o;
 }
 
@@ -598,7 +598,8 @@ static void page_progress(float t) {
 }
 
 // --- settings: four short lists instead of one long one, and the controls -------------------------
-static int settings_tab = 0;
+static int settings_tab = 0, listen_act = -1, listen_slot = 0; // listen_act: the action waiting for a new key
+static float listen_t;
 static void keycap(float x, float y, const std::string& k) { // a key, drawn like one
     const float w = std::max(34.f, text_w(SMALL, 14, k) + 18);
     ui_rect(x, y + 3, w, 30, {0, 0, 0, 0.5f}); ui_rect(x, y, w, 30, {0.92f, 0.9f, 0.85f}); ui_rect(x, y + 25, w, 5, {0.72f, 0.7f, 0.66f});
@@ -608,7 +609,7 @@ static void page_settings(float t) {
     size_t from = ui.size();
     ink(BIG, 48, 112, 48, "SETTINGS", WHITE);
     static const char* TABS[4] = {"Game", "Video", "Sound", "Controls"};
-    for (int i = 0; i < 4; i++) if (chip("st" + std::to_string(i), 48 + i * 112.f, 174, 106, TABS[i], settings_tab == i)) settings_tab = i;
+    for (int i = 0; i < 4; i++) if (chip("st" + std::to_string(i), 48 + i * 112.f, 174, 106, TABS[i], settings_tab == i)) { settings_tab = i; listen_act = -1; }
     reveal(from, t, 0);
     from = ui.size();
     const float x = 48, w = 560; float y = 232;
@@ -618,9 +619,27 @@ static void page_settings(float t) {
         slider("s5", x, y, w, "Mouse speed", save.sens, 0.2f, 3, pct(save.sens)); slider("s6", x, y, w, "Field of view", save.fov, 80, 125, std::to_string(int(save.fov + 0.5f)));
         slider("s7", x, y, w, "Camera lean", save.tilt, 0, 1.5f, pct(save.tilt)); slider("s9", x, y, w, "Screen shake", save.shake, 0, 1, pct(save.shake));
         flip("s10", "Hints while you play", save.hints); flip("s3", "Show keys on screen", save.keys);
-    } else if (settings_tab == 1) {
-        if (flip("s1", "Fullscreen", save.full)) set_fullscreen(save.full);
-        flip("s2", "High graphics", save.high); slider("s0", x, y, w, "Speed effects", save.fx, 0, 1, pct(save.fx));
+    } else if (settings_tab == 1) { // display on the left, how it looks on the right
+        auto pick = [&](const char* id, float px, float pw, const char* name, int& v, int n, const std::string& shown) { bool c = row(id, px, y, pw, name, shown, false, 44); if (c) { v = (v + 1) % n; write_save(); } return c; };
+        ink(SMALL, x, y, 14, "DISPLAY", SOFT); y += 24;
+        if (pick("v0", x, w, "Display mode", save.full, 2, save.full ? "Fullscreen" : "Window")) set_fullscreen(save.full);
+        if (pick("v1", x, w, "Window size", save.win, 5, save.win ? std::to_string(WIN_SIZES[save.win][0]) + " x " + std::to_string(WIN_SIZES[save.win][1]) : "Fit the screen") && !save.full) set_fullscreen(false);
+        slider("v2", x, y, w, "Render resolution", save.scale, 0.5f, 1, std::to_string(int(W * roundf(save.scale * 20) / 20)) + " x " + std::to_string(int(H * roundf(save.scale * 20) / 20)));
+        if (pick("v3", x, w, "VSync", save.vsync, 2, save.vsync ? "On" : "Off")) apply_vsync();
+        pick("v4", x, w, "Frame limit", save.cap, 6, save.vsync ? "Set by VSync" : save.cap ? std::to_string(FRAME_CAPS[save.cap]) + " fps" : "None");
+        pick("v5", x, w, "Show frame rate", save.show_fps, 2, save.show_fps ? "On" : "Off");
+        para(x, y + 12, 14, w, "F11 or Alt+Enter switches between fullscreen and a window at any time. Turn VSync off to use the frame limit.", SOFT);
+        const float gx = 660, gw = VW - 48 - gx; y = 232;
+        ink(SMALL, gx, y, 14, "GRAPHICS", SOFT); y += 24;
+        const int q = preset_now();
+        if (row("v6", gx, y, gw, "Quality", q < 0 ? "Custom" : QUALITY[q], false, 44)) { graphics_preset(q < 0 ? 2 : (q + 1) % 3); write_save(); }
+        static const char* AA[4] = {"Off", "2x", "4x", "8x"}, *LEVEL[4] = {"Off", "Low", "Medium", "High"};
+        pick("v7", gx, gw, "Anti-aliasing", save.aa, 4, AA[save.aa]);
+        pick("v8", gx, gw, "Shadows", save.shadows, 4, LEVEL[save.shadows]);
+        pick("v9", gx, gw, "Glow", save.glow, 2, save.glow ? "On" : "Off");
+        pick("v10", gx, gw, "Sun rays", save.sunrays, 2, save.sunrays ? "On" : "Off");
+        slider("s0", gx, y, gw, "Speed effects", save.fx, 0, 1, pct(save.fx));
+        slider("v11", gx, y, gw, "Brightness", save.bright, 0.7f, 1.3f, pct(save.bright));
     } else if (settings_tab == 2) {
         slider("s4", x, y, w, "Volume", save.volume, 0, 1, pct(save.volume)); slider("s8", x, y, w, "Music", save.music, 0, 1, pct(save.music));
         static int songs = -1;
@@ -634,15 +653,38 @@ static void page_settings(float t) {
         if (button("s13", x + 290, y, 270, 42, "Look for new songs", 17, false)) { songs = audio::load_mine(music_dir()); audio::use_mine = save.own_music != 0; }
         para(x, y + 58, 14, w, "Put .mp3 or .ogg files in the folder, then turn this on. They play in turn in the menus and in matches. The shop and the last 45 seconds keep their own music.", SOFT);
     } else {
-        static const char* KEYS[][2] = {{"W A S D", "Move"}, {"Space", "Jump. By a wall: run along it, then kick off"}, {"C", "Slide (Ctrl works too)"}, {"Shift", "Dash, in the air. On landing: roll"}, {"Left click", "Attack. Wait for the bar for full damage"},
-            {"Hold click", "After a hit: wind up a smash"}, {"Attack bar", "The bar under the crosshair refills after each swing. Past the mark, the hit is clean"}, {"Right click", "Block. At the last moment it stuns"}, {"E", "Kick. Breaks a block"}, {"Q", "Rewind. Your past self repeats your hits"}, {"F", "Your style's power"}, {"1 2 3 4", "Change gloves while waiting to spawn"}};
-        for (auto& k : KEYS) { keycap(x, y, k[0]); ink(SMALL, x + 130, y + 6, 16, k[1], WHITE); y += 38; }
+        if (listen_act >= 0) { // waiting for the new key: Esc gives up, Backspace empties the slot
+            listen_t += ui_dt;
+            for (int k = 1; k < 256 && listen_t > 0.15f; k++) if (hit[k]) {
+                if (k != VK_ESCAPE) set_key(listen_act, listen_slot, k == VK_BACK ? 0 : k);
+                listen_act = -1; mouse_hit = false; hit[k] = false; write_save(); audio::play(audio::CLICK, 0.5f); break;
+            }
+        }
+        ink(SMALL, x, y, 14, "CLICK A KEY TO CHANGE IT", SOFT); y += 24;
+        for (int a = 0; a < ACTS; a++) {
+            const bool over_row = hover(x, y, w, 33);
+            if (over_row) ui_rect(x, y, w, 33, {1, 1, 1, 0.04f});
+            ink(SMALL, x + 12, y + 7, 16, ACT_NAME[a], WHITE);
+            for (int k = 0; k < 2; k++) {
+                const float kx = x + w - 286 + k * 144;
+                const bool here = listen_act == a && listen_slot == k, over = hover(kx, y + 3, 136, 27);
+                const float glow_ = warmth("key" + std::to_string(a * 2 + k), over || here);
+                ui_rect(kx, y + 3, 136, 27, here ? fade(ACCENT, 0.35f + 0.2f * sinf(g.time * 8)) : Col{1, 1, 1, 0.07f + 0.1f * glow_});
+                ink(SMALL, kx + 68, y + 8, 14, here ? "Press a key..." : key_name(save.bind[a][k]), here || save.bind[a][k] ? WHITE : SOFT, 1);
+                if (clicked(over) && listen_act < 0) { listen_act = a; listen_slot = k; listen_t = 0; }
+            }
+            rule_(x, y + 33, w); y += 34;
+        }
+        y += 8;
+        if (button("kreset", x, y, 200, 36, "Reset to defaults", 15, false)) { memcpy(save.bind, ACT_KEYS, sizeof save.bind); listen_act = -1; write_save(); }
+        ink(SMALL, x + 216, y + 3, 13, "1 2 3 4: change gloves while you wait to spawn.", SOFT); ink(SMALL, x + 216, y + 19, 13, "Esc: pause.  F11: fullscreen.  Backspace empties a slot.", SOFT);
         static const char* SHOW[5] = {"Rush", "Dive kick", "Riser", "Ricochet", "Phase"}, *HOW_[5] = {"Click while sprinting", "Click while falling", "Click while sliding", "Click on a wall", "Click after a dash"};
         ink(SMALL, 660, 232, 14, "ATTACKS THAT COME OUT OF MOVING", SOFT);
         for (int i = 0; i < 5; i++) { const float px = 660 + (i % 3) * 196.f, py = 256 + (i / 3) * 216.f; card_back(px, py, 186, 204, 0, ACCENT); ui_image(px + 18, py + 2, 150, 150, PIC_MOVE + i); ink(BIG, px + 14, py + 146, 22, up(SHOW[i]), WHITE); ink(SMALL, px + 14, py + 176, 13, HOW_[i], ACCENT); }
     }
     reveal(from, t, 1);
 }
+static std::string score_text(int i) { return std::to_string(g.w.score(i)) + (g.w.timed() ? "s" : ""); }
 static void score_rows(float x, float y, float w) {
     auto o = standings();
     for (int k = 0; k < PLAYERS; k++) {
@@ -651,7 +693,7 @@ static void score_rows(float x, float y, float w) {
         Col c = o[k] == ME ? ACCENT : WHITE;
         rule_(x, yy, w);
         ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k])); ui_avatar(x + 38, yy + 5, 30, o[k]);
-        ink(SMALL, x + 78, yy + 9, 19, shown_name(o[k]), c); ink(SMALL, x + w - 100, yy + 13, 13, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
+        ink(SMALL, x + 78, yy + 9, 19, shown_name(o[k]), c); ink(SMALL, x + w - 100, yy + 13, 13, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, score_text(o[k]), c, 2);
     }
 }
 #include "home.h"
@@ -707,7 +749,7 @@ static void draw_menus() {
         if (!menu && pick_ == (int)names.size() - 1) { to_menu(); return; } // Leave match. Quitting the game is a button on Home.
         if (pick_ >= 0 && (reel.t < 0 || reel.t > REEL_TIME)) { g.tab = pick_; reel.t = -1; if (setup) close_setup(); }
         page = !menu && !g.tab ? "" : names[g.tab];
-        if (page != g.page) { g.page = page; page_t = 0; typing.clear(); net_note.clear(); }
+        if (page != g.page) { g.page = page; page_t = 0; typing.clear(); net_note.clear(); listen_act = -1; }
         if (setup == SETUP_FRIENDS && net_address.empty()) net_address = testing ? "192.168.1.20" : net::my_address();
         if ((setup == SETUP_FRIENDS || searching >= 0) && !testing) finder.look(now()); else finder.close();
         g.try_style = save.style; g.try_paint = save.paint;
@@ -720,36 +762,81 @@ static void draw_menus() {
     if (g.state == OVER) {
         const Player& me = g.w.pl[ME];
         const Mode& m = g.w.rule();
-        float t = g.state_t;
-        ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, 0.86f * smooth(0, 0.5f, t)}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(VW * 0.6f, 0, VW * 0.4f, VH, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.92f * smooth(0, 0.5f, t)}, true);
-        int win = g.w.winner;
-        bool won = win >= 0 && (win == ME || (m.teams && win % 2 == ME % 2));
-        std::string big = won ? "You win" : win < 0 ? "Draw" : m.teams ? (win % 2 ? "Red wins" : "Blue wins") : shown_name(win) + " wins";
+        const int win = g.w.winner;
+        const bool won = win >= 0 && (win == ME || (m.teams && win % 2 == ME % 2));
+        const std::string big = won ? "Victory" : win < 0 ? "Draw" : m.teams ? (win % 2 ? "Red wins" : "Blue wins") : shown_name(win) + " wins";
+        if (g.over_page == 0) { // the podium: cards pop up under the top three, then on to the results
+            const float t = g.state_t;
+            ui_grad(0, 0, VW, 200, {0.03f, 0.03f, 0.035f, 0.8f * smooth(0, 0.4f, t)}, {0.03f, 0.03f, 0.035f, 0}, false);
+            size_t from = ui.size();
+            ink(BIG, VW / 2, 22, 80, up(big), won ? ACCENT : WHITE, 1);
+            ui_xform(from, VW / 2, 66, lerpf(1.6f, 1, bounce(t * 1.2f)), 0, smooth(0, 0.15f, t));
+            ink(SMALL, VW / 2, 116, 17, std::string(m.name) + " on " + MAP_NAMES[std::max(0, map_now)], SOFT, 1);
+            static const char* PLACE[3] = {"1ST", "2ND", "3RD"};
+            const Col MEDAL[3] = {{1, 0.78f, 0.28f}, {0.78f, 0.8f, 0.86f}, {0.85f, 0.52f, 0.3f}};
+            const auto top = podium();
+            for (int k = 0; k < 3; k++) {
+                float sx, sy;
+                if (!to_screen(podium_spot(k) - V3{0, PODIUM_H[k], 0}, sx, sy)) continue; // the foot of their block
+                const float f = t - PODIUM_IN[k]; if (f < 0) continue;
+                const int who = top[k]; const float w = k ? 220.f : 260.f, h = k ? 92.f : 108.f, x = sx - w / 2, y = std::min(sy + 14, VH - h - 60);
+                from = ui.size();
+                card_back(x, y, w, h, who == ME ? 0.6f : 0, MEDAL[k]);
+                ui_rect(x, y, w, 4, MEDAL[k]);
+                ink(BIG, x + 16, y + 12, k ? 34 : 42, PLACE[k], MEDAL[k]);
+                ui_avatar(x + w - 52, y + 14, 38, who);
+                ink(SMALL, x + 16, y + h - 42, k ? 17 : 20, shown_name(who), who == ME ? ACCENT : WHITE);
+                ink(SMALL, x + 16, y + h - 20, 13, score_text(who) + (g.w.timed() ? " taken" : " kills"), SOFT);
+                ui_xform(from, sx, y + h / 2, lerpf(0.4f, 1, bounce(f * 1.4f)), (1 - smooth(0, 0.3f, f)) * (k == 1 ? -0.3f : 0.3f), smooth(0, 0.12f, f));
+            }
+            const float left = PODIUM_TIME - t;
+            if (t > 1) ink(SMALL, VW / 2, VH - 40, 15, "Click for the full results", fade(WHITE, 0.45f + 0.25f * sinf(t * 4)), 1);
+            meter(VW / 2 - 80, VH - 16, 160, 1 - std::max(0.f, left) / PODIUM_TIME, {1, 1, 1, 0.3f});
+            if (left <= 0 || (t > 1 && (mouse_hit || hit[VK_RETURN] || hit[VK_SPACE]))) { g.over_page = 1; g.page_t = 0; mouse_hit = false; hit[VK_RETURN] = false; }
+            return;
+        }
+        // The results, Halo style: everyone in one table, then your rewards and what's next
+        const float t = g.page_t;
+        ui_rect(0, 0, VW, VH, {0.03f, 0.03f, 0.035f, 0.86f * smooth(0, 0.3f, t)});
         size_t from = ui.size();
-        ink(BIG, 48, 34, 78, up(won ? "Victory" : big), won ? ACCENT : WHITE);
-        ui_xform(from, 48, 90, lerpf(1.25f, 1, smooth(0, 0.35f, t)), 0, smooth(0, 0.2f, t));
-        ink(SMALL, 50, 128, 18, std::string(m.name) + " on " + MAP_NAMES[std::max(0, map_now)], SOFT);
-        auto o = standings();
+        ink(BIG, 48, 30, 64, up(big), won ? ACCENT : WHITE);
+        { const int played = int(std::max(0.f, m.secs - g.w.left)); char b[24]; snprintf(b, sizeof b, "%d:%02d played", played / 60, played % 60);
+          ink(SMALL, 52, 104, 17, std::string(m.name) + " on " + MAP_NAMES[std::max(0, map_now)] + "   -   " + b, SOFT); }
+        reveal(from, t, 0);
+        const float x0 = 48, x1 = VW - 48, tw = x1 - x0;
+        struct Colm { const char* name; float at; };
+        const Colm C[6] = {{g.w.timed() ? "TIME TAKEN" : "KILLS", tw - 470}, {"KILLS", tw - 375}, {"DEATHS", tw - 285}, {"BEST RUN", tw - 190}, {"OUT OF TIME", tw - 85}, {"", tw}};
+        from = ui.size();
+        ink(SMALL, x0 + 12, 146, 12, "PLAYER", SOFT);
+        for (int c = 0; c < 5; c++) if (c || g.w.timed()) ink(SMALL, x0 + C[c].at, 146, 12, C[c].name, SOFT, 1);
+        reveal(from, t - 0.1f, 0);
+        auto o = podium();
         for (int k = 0; k < PLAYERS; k++) {
             from = ui.size();
-            const Player& p = g.w.pl[o[k]];
-            float y = 178 + k * 43.f;
-            Col c = o[k] == ME ? ACCENT : WHITE;
-            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_avatar(86, y + 5, 32, o[k]); ink(SMALL, 130, y + 10, 20, shown_name(o[k]), c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
-            reveal(from, t - 0.3f, k);
+            const int i = o[k]; const Player& p = g.w.pl[i];
+            const float y = 168 + k * 44.f;
+            const Col c = i == ME ? ACCENT : WHITE;
+            ui_rect(x0, y, tw, 40, i == ME ? fade(ACCENT, 0.12f) : Col{1, 1, 1, k % 2 ? 0.025f : 0.05f});
+            ui_rect(x0, y, 4, 40, swatch(i));
+            ink(BIG, x0 + 16, y + 4, 26, std::to_string(k + 1), k < 3 ? Col{1, 0.78f, 0.28f} : SOFT);
+            ui_avatar(x0 + 52, y + 4, 32, i);
+            ink(SMALL, x0 + 94, y + 9, 19, shown_name(i), c);
+            ink(SMALL, x0 + 94 + text_w(SMALL, 19, shown_name(i)) + 12, y + 13, 13, STYLES_[p.form].name, TIER_COL[p.form_tier()]);
+            const std::string v[5] = {score_text(i), std::to_string(p.kills), std::to_string(p.deaths), std::to_string(p.best_streak), std::to_string(p.timeouts)};
+            for (int col_ = 0; col_ < 5; col_++) if (col_ || g.w.timed()) ink(SMALL, x0 + C[col_].at, y + 9, 19, v[col_], col_ ? WHITE : c, 1);
+            reveal(from, t - 0.15f, k);
         }
-        float rx = VW - 328;
-        char b[32]; snprintf(b, sizeof b, "%.1f", me.kills ? me.left_sum / me.kills : 0.f);
-        const struct { const char* n; std::string v; } st[6] = {{"Kills", std::to_string(me.kills)}, {"Deaths", std::to_string(me.deaths)}, {"Rewind kills", std::to_string(me.rewind_kills)}, {"Best run", std::to_string(me.best_streak)}, {"Ran out of time", std::to_string(me.timeouts)}, {"Seconds to spare", b}};
-        for (int i = 0; i < 6; i++) { from = ui.size(); float x = rx + (i % 2) * 150, y = 178 + (i / 2) * 92.f; ink(BIG, x, y, 40, st[i].v, WHITE); ink(SMALL, x, y + 50, 15, st[i].n, SOFT); reveal(from, t - 0.5f, i, 26); }
-        float f; int lv = level(&f);
-        ink(SMALL, rx, 474, 16, "Level " + std::to_string(lv), SOFT); ink(SMALL, rx + 280, 474, 16, "+" + thousands(with_bonus(me.kills * COINS_KILL) + with_bonus(won ? COINS_WIN : COINS_LOSS)) + " coins", ACCENT, 2); meter(rx, 502, 280, f * smooth(0.6f, 1.6f, t));
-        bool ready = t > 1;
+        // you: level, coins, and the way out
         from = ui.size();
-        bool again = false, home = false;
-        if (online == GUEST) ink(SMALL, rx, 560, 17, "Waiting for the host...", SOFT); else again = big_button("again", rx, 536, 280, 68, "PLAY AGAIN", 28);
-        home = button("home", rx, 624, 280, 44, "Menu", 18, false);
-        reveal(from, t - 0.7f, 0, 26);
+        const float by = 168 + PLAYERS * 44.f + 16;
+        float f; const int lv = level(&f);
+        ink(SMALL, x0, by, 15, "Level " + std::to_string(lv), SOFT); meter(x0, by + 26, 300, f * smooth(0.4f, 1.4f, t));
+        ink(SMALL, x0 + 330, by, 15, "+" + thousands(with_bonus(me.kills * COINS_KILL) + with_bonus(won ? COINS_WIN : COINS_LOSS)) + " coins", ACCENT);
+        bool again = false;
+        if (online == GUEST) ink(SMALL, x1 - 520, by + 8, 17, "Waiting for the host...", SOFT); else again = big_button("again", x1 - 520, by - 6, 300, 60, "PLAY AGAIN", 26);
+        const bool home = button("home", x1 - 200, by - 6, 200, 60, "Menu", 18, false);
+        reveal(from, t - 0.5f, 0, 26);
+        const bool ready = t > 0.6f;
         if (ready && online != GUEST && (again || hit[VK_RETURN])) return begin();
         if (ready && home) return to_menu();
     }
@@ -767,9 +854,9 @@ static void draw_keys(float x, float y) { // x is the right edge
     const Input& c = g.in[ME];
     const float s = 34, gap = 6;
     float left = x - (s * 3 + gap * 2);
-    cap(left + s + gap, y, s, "W", c.z > 0.3f);
-    cap(left, y + 38, s, "A", c.x < -0.3f); cap(left + s + gap, y + 38, s, "S", c.z < -0.3f); cap(left + (s + gap) * 2, y + 38, s, "D", c.x > 0.3f);
-    cap(left - 50, y + 76, 50 - gap, "C", c.slide); cap(left, y + 76, s * 3 + gap * 2, "", c.jump);
+    cap(left + s + gap, y, s, act_key(A_FORWARD), c.z > 0.3f);
+    cap(left, y + 38, s, act_key(A_LEFT), c.x < -0.3f); cap(left + s + gap, y + 38, s, act_key(A_BACK), c.z < -0.3f); cap(left + (s + gap) * 2, y + 38, s, act_key(A_RIGHT), c.x > 0.3f);
+    cap(left - 50, y + 76, 50 - gap, act_key(A_SLIDE), c.slide); cap(left, y + 76, s * 3 + gap * 2, "", c.jump);
 }
 #include "hud.h"
 
@@ -819,6 +906,9 @@ static void draw_ui(float dt) {
     if (g.state == PLAY) draw_hud();
     draw_menus();
     if (!account.empty()) draw_radio();
+    static int frames = 0, fps = 0; static double since = now(); // the frame rate, counted over half a second
+    frames++; if (now() - since >= 0.5) { fps = int(frames / (now() - since) + 0.5); frames = 0; since = now(); }
+    if (save.show_fps) ink(SMALL, VW - 10, 4, 13, std::to_string(fps) + " fps", SOFT, 2);
     flush_ui();
 }
 static void flush_ui() {

@@ -1,4 +1,4 @@
-// Every number that sets how the game plays.
+// all the gameplay numbers live here. balance changes go in this file
 #pragma once
 #include "core.h"
 
@@ -16,14 +16,14 @@ constexpr float DASH_TIME = 0.15f, DASH_SPEED = 17, DASH_WAIT = 2.2f;
 // earlier, it's weak (WEAK_FLOOR of the damage at an empty bar, rising with the bar).
 constexpr float CLEAN = 0.8f, WEAK_FLOOR = 0.2f;
 
-// Every way to play. lives: 0 means come back forever. goal: kills to win, 0 for none.
+// Every way to play. lives: 0 means come back forever. goal: kills to win (seconds taken, with a clock), 0 for none.
 struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; };
 inline const Mode MODES[] = {
-    {"Rewinders", "A kill refills your clock. First to 25.", false, 0, true, 25, 300, 1},
-    {"Team Rewinders", "Four against four. Kills help your team. To 50.", true, 0, true, 50, 300, 1},
+    {"Rewinders", "Every hit takes their time. First to take ten minutes of it.", false, 0, true, 600, 300, 1},
+    {"Team Rewinders", "Four against four. Take twenty minutes of theirs as a team.", true, 0, true, 1200, 300, 1},
     {"Elimination", "Three lives each. Last one running wins.", false, 3, true, 0, 300, 1},
     {"Free for All", "No clock to worry about. First to 25.", false, 0, false, 25, 300, 1},
-    {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 25, 300, 0.45f},
+    {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 600, 300, 0.45f},
 };
 constexpr int MODE_COUNT = 5;
 constexpr int FIGHTER_COUNT = 10, TRAIL_COUNT = 10, TRAIL_NONE = 4, FINISHER_COUNT = 10, VICTORY_COUNT = 10, AURA_COUNT = 10, SKIN_COUNT = 24; // what the shop sells

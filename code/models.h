@@ -1,4 +1,4 @@
-// Everything you can see, built from triangles: the station, the train, the tin fighters and their weapons.
+// builds the station, the train and the old tin fighters out of triangles in code
 #pragma once
 #include "mesh.h"
 #include "sim.h"

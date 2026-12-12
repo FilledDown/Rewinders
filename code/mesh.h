@@ -1,4 +1,4 @@
-// Shapes made from triangles.
+// triangle soup helpers
 #pragma once
 #include "core.h"
 

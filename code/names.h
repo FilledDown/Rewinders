@@ -1,4 +1,4 @@
-// Names: which letters are allowed, and which words aren't. Used for your own name, for every name that arrives over the network, and for the save file.
+// name filtering. used for your name, names coming in over the network, and the save file
 #pragma once
 #include <string>
 #include <cctype>
