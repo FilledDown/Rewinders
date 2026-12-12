@@ -633,8 +633,8 @@ static void page_settings(float t) {
         if (button("s13", x + 290, y, 270, 42, "Look for new songs", 17, false)) { songs = audio::load_mine(music_dir()); audio::use_mine = save.own_music != 0; }
         para(x, y + 58, 14, w, "Put .mp3 or .ogg files in the folder, then turn this on. They play in turn in the menus and in matches. The shop and the last 45 seconds keep their own music.", SOFT);
     } else {
-        static const char* KEYS[][2] = {{"W A S D", "Move"}, {"Space", "Jump. By a wall: run along it, then kick off"}, {"C", "Slide (Ctrl works too)"}, {"Shift", "Dash, in the air. On landing: roll"}, {"Left click", "Attack. Click again as each punch lands, not before"},
-            {"Hold click", "After a hit: wind up a smash"}, {"Timing", "Click in rhythm for harder hits. Mash and you're winded"}, {"Right click", "Block. At the last moment it stuns"}, {"E", "Kick. Breaks a block"}, {"Q", "Rewind. Your past self repeats your hits"}, {"F", "Your style's power"}, {"1 2 3 4", "Change gloves while waiting to spawn"}};
+        static const char* KEYS[][2] = {{"W A S D", "Move"}, {"Space", "Jump. By a wall: run along it, then kick off"}, {"C", "Slide (Ctrl works too)"}, {"Shift", "Dash, in the air. On landing: roll"}, {"Left click", "Attack. Wait for the bar for full damage"},
+            {"Hold click", "After a hit: wind up a smash"}, {"Attack bar", "The bar under the crosshair refills after each swing. Past the mark, the hit is clean"}, {"Right click", "Block. At the last moment it stuns"}, {"E", "Kick. Breaks a block"}, {"Q", "Rewind. Your past self repeats your hits"}, {"F", "Your style's power"}, {"1 2 3 4", "Change gloves while waiting to spawn"}};
         for (auto& k : KEYS) { keycap(x, y, k[0]); ink(SMALL, x + 130, y + 6, 16, k[1], WHITE); y += 38; }
         static const char* SHOW[5] = {"Rush", "Dive kick", "Riser", "Ricochet", "Phase"}, *HOW_[5] = {"Click while sprinting", "Click while falling", "Click while sliding", "Click on a wall", "Click after a dash"};
         ink(SMALL, 660, 232, 14, "ATTACKS THAT COME OUT OF MOVING", SOFT);

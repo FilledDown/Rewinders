@@ -6,12 +6,12 @@
 // --- fighting: what can stop you ---------------------------------------------
 enum { PUNCH, HOOK, SMASH, KICK, TACKLE, STOMP, SLAM, RUSH, DIVE, RISER, RICOCHET, PHASE, ECHO, POWER, BY_TRAIN, BY_CLOCK, HOWS };
 // back: damage times this when you hit the key on their back. steal: seconds you take off their clock doing it.
-struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; int chain; }; // chain: hits in a combo
+struct Glove { const char *name, *feel; float jab, hook, smash, gap, reach, knock, back, steal, arc; int chain; float cool; }; // chain: clean hits in a combo; cool: seconds to fill the attack bar
 inline const Glove GLOVES[4] = {
-    {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f, 3},
-    {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f, 3},
-    {"hammers", "slow and huge. send people flying into walls.", 23, 39, 60, 0.45f, 2.8f, 1.7f, 1.3f, 2.5f, 0.65f, 2},
-    {"pinchers", "quick claws. made for stealing time from behind.", 12, 21, 36, 0.25f, 2.6f, 0.5f, 1.8f, 5.0f, 0.70f, 4},
+    {"springers", "gloves on springs. long reach, good at everything.", 14, 25, 42, 0.30f, 3.0f, 1, 1.4f, 2.5f, 0.70f, 3, 0.62f},
+    {"clappers", "cymbals. fast, and they hit everyone in front of you.", 11, 19, 32, 0.24f, 2.6f, 0.8f, 1.4f, 2.5f, 0.25f, 3, 0.5f},
+    {"hammers", "slow and huge. send people flying into walls.", 23, 39, 60, 0.45f, 2.8f, 1.7f, 1.3f, 2.5f, 0.65f, 2, 0.95f},
+    {"pinchers", "quick claws. made for stealing time from behind.", 12, 21, 36, 0.25f, 2.6f, 0.5f, 1.8f, 5.0f, 0.70f, 4, 0.45f},
 };
 constexpr float PARRY = 0.2f, CHARGE = 0.6f, KICK_WAIT = 1.4f;
 
@@ -39,9 +39,8 @@ struct Body { // everything about a player that can be sent over a network as it
     bool alive = false, ground = false, started = false, low = false, out = false;
     float slide = 0, slide_cd = 0, coyote = 0, jump_buf = 0, stride = 0;
     int glove = 0, act = IDLE, combo = 0, knock_by = -1;
-    bool struck = false, queued = false, sweet = false; // struck: this swing has already done its damage; sweet: the next blow was timed well
-    int mash = 0, rhythm = 0; // mash: blows thrown too early this swing; rhythm: well-timed hits in a row
-    float winded = 0, extra = 0, build = 0; // winded: caught mashing; extra: recovery after a miss; build: how far into a sprint you are
+    bool struck = false, queued = false; // struck: this swing has already done its damage
+    float ready = 1, power = 1, build = 0; // ready: the attack bar, 0 to 1; power: how hard this swing hits; build: how far into a sprint you are
     float act_t = 0, since = 9, charge = 0, guard = -1, guard_cd = 0, stun = 0, kick_cd = 0, knock_t = 9, hit_t = 9, tackle_cd = 0;
     float rewind_cd = 0, rewinding = -1, since_rewind = 9;
     Parkour k;
@@ -167,7 +166,7 @@ struct World : Match {
         p.yaw = atan2f(at.x, at.z); p.pitch = 0;
         p.hp = p.most_hp(); p.power_t = p.slow = p.special_cd = 0; p.clock = cap(); p.age = 0; p.alive = true; p.started = false; p.ground = true; p.low = false;
         p.slide = p.slide_cd = p.stun = p.kick_cd = p.guard_cd = p.tackle_cd = p.charge = p.rewind_cd = 0; p.act = IDLE; p.guard = -1; p.queued = p.slam = false;
-        p.winded = p.extra = p.build = 0; p.mash = p.rhythm = 0; p.sweet = false;
+        p.build = 0; p.ready = 1; p.power = 1;
         p.rewinding = -1; p.since_rewind = p.hurt_t = p.hit_t = p.knock_t = p.since = 9; p.knock_by = -1; p.hurt_by = -1; p.streak = 0; p.life_rewind_kills = 0;
         p.past.clear(); p.tape.clear(); p.k = {};
         memset(p.dealt, 0, sizeof p.dealt);

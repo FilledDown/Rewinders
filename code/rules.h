@@ -12,8 +12,9 @@ constexpr float HX = 40, HZ = 30; // half the biggest arena's size
 constexpr int GX = int(HX * 2), GZ = int(HZ * 2); // the bots' map of where you can stand, one cell a metre
 constexpr float HIT_SLACK = 0.45f, ARC_SLACK = 0.12f; // blows reach a little further and wider than they look, so hitting feels fair
 constexpr float DASH_TIME = 0.15f, DASH_SPEED = 17, DASH_WAIT = 2.2f;
-// Rhythm: a blow thrown before CHAIN_OPEN of the last one is a mash. Two mashes in one swing wind you. Inside the sweet spot, your next hit lands harder.
-constexpr float CHAIN_OPEN = 0.45f, SWEET_FROM = 0.6f, SWEET_TO = 0.92f, WINDED = 0.45f, WHIFF = 0.35f, RHYTHM_DMG = 0.1f; constexpr int RHYTHM_MAX = 4;
+// Attack cooldown, like Minecraft: after each swing a bar refills at your weapon's speed. Swing at CLEAN or more and the hit is clean;
+// earlier, it's weak (WEAK_FLOOR of the damage at an empty bar, rising with the bar).
+constexpr float CLEAN = 0.8f, WEAK_FLOOR = 0.2f;
 
 // Every way to play. lives: 0 means come back forever. goal: kills to win, 0 for none.
 struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; };

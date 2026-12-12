@@ -140,21 +140,21 @@ static void animate(float dt) {
         const bool hand_blow = p.act == JABBING || p.act == HOOKING || p.act == SMASHING || p.act == KICKING;
         const float u = hand_blow && p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 1, hit_at = hand_blow ? p.impact() / p.swing() : 0.3f;
         const float side_ = p.act == KICKING ? -1.f : p.act == HOOKING || p.act == SMASHING || p.combo % 2 ? 1.f : -1.f;
-        const float amp = p.act == SMASHING ? 0.62f : p.act == HOOKING ? 0.48f : p.act == KICKING ? 0.3f : 0.26f;
+        const float amp = p.act == SMASHING ? 0.45f : p.act == HOOKING ? 0.32f : p.act == KICKING ? 0.22f : 0.16f;
         float coil = 0, lunge = 0, dip = 0;
         if (hand_blow && u < 1) {
             if (u < hit_at * 0.65f) { coil = -0.55f * amp; dip = 0.05f; } // anticipation
-            else if (u < hit_at + 0.12f) { coil = 1.15f * amp; lunge = amp * 0.42f; dip = -0.02f; } // the drive
+            else if (u < hit_at + 0.12f) { coil = 1.0f * amp; lunge = amp * 0.3f; dip = -0.02f; } // the drive
             else coil = 0.25f * amp; // follow-through
         }
         if (p.act == CHARGING) { coil = -0.5f * std::min(1.f, p.charge + 0.3f); dip = 0.08f; } // loading up, coiled
-        f.coil.go(coil * side_, 260, 15, dt); f.lunge.go(lunge, 300, 20, dt); f.dip.go(dip, 220, 18, dt);
+        f.coil.go(coil * side_, 320, 30, dt); f.lunge.go(lunge, 360, 34, dt); f.dip.go(dip, 260, 30, dt); // stiff and well damped: it lands and stops, no wobble
         f.rig.q[HIPS] = about(Y, f.coil.x * 0.45f) * f.rig.q[HIPS];
         f.rig.q[CHEST] = about(Y, f.coil.x * 0.7f) * about(X, -f.lunge.x * 0.5f) * f.rig.q[CHEST];
         f.rig.q[NECK] = about(Y, -f.coil.x * 0.55f) * f.rig.q[NECK]; // eyes stay on the target while the body turns under them
         f.rig.loc += V3{0, -f.dip.x - std::max(0.f, 1 - f.squash) * 0.55f, -f.lunge.x * 0.5f}; // landing sinks the hips instead of squashing the body
         // Getting hit: bent away from the blow, a stagger, and the head whipping a moment later
-        f.kx.go(0, 150, 11, dt); f.kz.go(0, 150, 11, dt); f.whip.go(f.kz.x, 90, 9, dt);
+        f.kx.go(0, 180, 22, dt); f.kz.go(0, 180, 22, dt); f.whip.go(f.kz.x, 140, 20, dt);
         f.rig.q[BELLY] = about(Z, -f.kx.x * 0.35f) * about(X, f.kz.x * 0.3f) * f.rig.q[BELLY];
         f.rig.q[CHEST] = about(Z, -f.kx.x * 0.45f) * about(X, f.kz.x * 0.45f) * f.rig.q[CHEST];
         f.rig.q[SKULL] = about(X, (f.whip.x - f.kz.x) * 0.8f + f.kz.x * 0.3f) * f.rig.q[SKULL];
@@ -242,11 +242,11 @@ static void animate_hands(float dt) {
     to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
     // Throw the shoulder into every blow, then let it come back past where it started
     const bool blow_ = p.act == JABBING || p.act == HOOKING || p.act == SMASHING;
-    const float hit_at = blow_ ? p.impact() / p.swing() : 0.3f, side_ = p.act == JABBING && p.combo % 2 == 0 ? -1.f : 1.f, amp = p.act == SMASHING ? 1.f : p.act == HOOKING ? 0.8f : 0.5f;
+    const float hit_at = blow_ ? p.impact() / p.swing() : 0.3f, side_ = p.act == JABBING && p.combo % 2 == 0 ? -1.f : 1.f, amp = p.act == SMASHING ? 0.75f : p.act == HOOKING ? 0.5f : 0.32f;
     float drive = 0, push = 0;
     if (blow_ && t < 1) { if (t < hit_at * 0.65f) { drive = -0.5f * amp; push = -0.3f * amp; } else if (t < hit_at + 0.12f) { drive = amp; push = amp; } else drive = 0.2f * amp; }
     if (p.act == CHARGING) { drive = -0.6f * std::min(1.f, p.charge + 0.3f); push = -0.5f; }
-    h.drive.go(drive * side_, 240, 14, dt); h.push.go(push, 280, 17, dt); h.kick.go(0, 220, 13, dt); h.drop.go(g.dip, 110, 9, dt);
+    h.drive.go(drive * side_, 320, 28, dt); h.push.go(push, 340, 30, dt); h.kick.go(0, 260, 26, dt); h.drop.go(g.dip, 140, 18, dt);
     h.idle += dt;
     // Which animation
     std::string n = "idle"; float at = h.idle, melt = 0.16f; bool flip = false, hit_ = false, open = false;
@@ -289,13 +289,13 @@ static void animate_hands(float dt) {
 }
 // Hit-stop: both fighters freeze for a few frames, then the one hit is knocked the way the blow went.
 static void feel_hit(int victim, int by, bool big, float power, bool by_me) {
-    const float stop = big ? 0.085f : power < 0.6f ? 0.045f : 0.06f;
+    const float stop = big ? 0.06f : power < 0.6f ? 0.03f : 0.045f;
     figures[victim].stop = stop;
     if (by >= 0) {
         figures[by].stop = stop;
         const Player &a = g.w.pl[victim], &b = g.w.pl[by];
         V3 d = norm(a.p - b.p + V3{0.001f, 0, 0});
-        const float k = big ? 7.f : 1 + 4 * power;
+        const float k = big ? 4.f : 1 + 2.2f * power;
         figures[victim].kx.v += dot(d, V3{cosf(a.yaw), 0, -sinf(a.yaw)}) * k;
         figures[victim].kz.v -= dot(d, V3{-sinf(a.yaw), 0, -cosf(a.yaw)}) * k;
     }

@@ -120,8 +120,13 @@ static int self_test() {
         };
         auto run = [&](int ticks, std::function<void(int)> each = [](int) {}) { for (int i = 0; i < ticks; i++) { each(i); w.step(in); } };
         face(2, PI);
-        run(70, [&](int i) { in[0].fire = i % 6 < 3; });
-        check(w.pl[1].hp <= 100 - (GLOVES[0].jab * 2 + GLOVES[0].hook) + 1, "three clicks throw a jab, a jab and a hook");
+        const int gap = int(GLOVES[0].cool * 60) + 4; // a click each time the attack bar is full
+        run(gap * 3, [&](int i) { in[0].fire = i % gap < 3; });
+        check(w.pl[1].hp <= 100 - (GLOVES[0].jab * 2 + GLOVES[0].hook) + 1, "three clean clicks throw a jab, a jab and a hook");
+        face(2, PI);
+        run(20, [&](int i) { in[0].fire = i < 3; }); const float first = 100 - w.pl[1].hp;
+        run(20, [&](int i) { in[0].fire = i < 3; }); const float second = 100 - w.pl[1].hp - first; // clicked again before the bar filled
+        check(first > GLOVES[0].jab * 0.9f && second > 0 && second < first * 0.6f, "clicking before the bar fills hits weak");
         face(2, PI);
         in[0].fire = true; run(58);
         float charged = w.pl[0].charge, before = w.pl[1].hp;

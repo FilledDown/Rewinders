@@ -42,11 +42,13 @@ inline void World::land(int i, int j, int how) {
     if (!foe(i, j) || (!q.started && q.age < 2)) return;
     const Glove& g = GLOVES[p.glove];
     V3 d = q.p - p.p; d.y = 0; d = norm(d);
-    float dmg = (how == PUNCH || how == HOOK ? 1 + RHYTHM_DMG * p.rhythm : 1.f) * (how == PUNCH ? g.jab : how == HOOK ? g.hook : how == SMASH ? g.smash * lerpf(0.7f, 1, p.charge) : how == RUSH ? 26 : how == DIVE ? 24 : how == RISER ? 22 : how == RICOCHET ? 30 : how == PHASE ? 20 : 14);
+    const bool punch = how == PUNCH || how == HOOK, clean = !punch || p.power >= 1;
+    float dmg = (punch ? p.power : 1.f) * (how == PUNCH ? g.jab : how == HOOK ? g.hook : how == SMASH ? g.smash * lerpf(0.7f, 1, p.charge) : how == RUSH ? 26 : how == DIVE ? 24 : how == RISER ? 22 : how == RICOCHET ? 30 : how == PHASE ? 20 : 14);
     dmg *= 1 + 0.6f * clampf((hypotf(p.v.x, p.v.z) - RUN) / 9, 0, 1); // speed is damage
     bool front = dot(facing(q.yaw, 0), d) < -0.25f, behind = dot(facing(q.yaw, 0), d) > 0.45f;
     float knock = how == PUNCH ? 3.f : how == HOOK ? 8.f : how == PHASE || how == RISER ? 2.f : how == RUSH ? 11.f : 13.f, stun = how == PUNCH ? 0.13f : how == HOOK ? 0.2f : how == SMASH ? 0.45f : 0.35f;
     if (how != KICK) knock *= g.knock;
+    if (!clean) { knock *= 0.5f * p.power; stun = 0; } // a weak hit taps them; only clean hits stagger
     if (q.guard >= 0 && front) {
         if (how != KICK && q.guard < PARRY) { // caught it: they reel, you gain time
             p.stun = 0.8f; p.act = IDLE; p.v = d * -7.f; p.hit_t = 9;
@@ -69,8 +71,7 @@ inline void World::land(int i, int j, int how) {
         q.clock -= s; p.clock = std::min(cap(), p.clock + s);
         say(E_STEAL, i, j, q.p, {}, 0, s);
     }
-    const bool counter = (q.act == JABBING || q.act == HOOKING || q.act == SMASHING || q.act == KICKING) && q.act_t < q.impact(); // caught them winding up
-    if (counter) { dmg *= 1.4f; stun = std::max(stun, 0.3f); q.act = IDLE; q.queued = false; say(E_COUNTER, i, j, q.p); }
+    if (punch && clean) say(E_RHYTHM, i, j, q.p); // a clean hit: its own sound and spark
     p.hit_t = 0;
     harm(j, i, dmg, how);
     if (how == RISER) { // up you both go
@@ -84,17 +85,16 @@ inline void World::shove(int j, int by, V3 d, float knock, float stun) {
     Player& q = pl[j];
     if (q.power_t > 0 && q.gift().power == UNSTOPPABLE) return;
     q.v = V3{q.v.x * 0.3f, q.v.y, q.v.z * 0.3f} + d * knock;
-    if (knock > 5) { q.v.y = std::max(q.v.y, knock * 0.36f); q.ground = false; q.knock_t = 0; q.knock_by = by; }
+    if (knock > 5) { q.v.y = std::max(q.v.y, knock * 0.24f); q.ground = false; q.knock_t = 0; q.knock_by = by; }
     q.k.move = ON_FEET; q.k.wall = {}; q.k.dash_t = 9; q.k.rising = false; q.slide = 0; q.guard = -1;
     q.stun = std::max(q.stun, stun);
-    q.rhythm = 0; q.mash = 0; q.sweet = false; // getting hit breaks your rhythm
 }
 inline void World::fight(int i, const Input& c) {
     Player& p = pl[i];
     const Glove& g = GLOVES[p.glove];
-    p.act_t += TICK; p.since += TICK; p.winded -= TICK; p.hit_t += TICK; p.kick_cd -= TICK; p.guard_cd -= TICK; p.knock_t += TICK; p.tackle_cd -= TICK; p.special_cd -= TICK;
+    p.act_t += TICK; p.since += TICK; p.ready = std::min(1.f, p.ready + TICK / g.cool); // the bar refills from the moment you swing, like Minecraft p.hit_t += TICK; p.kick_cd -= TICK; p.guard_cd -= TICK; p.knock_t += TICK; p.tackle_cd -= TICK; p.special_cd -= TICK;
     if (p.stun > 0) { p.stun -= TICK; p.act = IDLE; p.guard = -1; p.charge = 0; p.queued = false; return; }
-    bool press = c.fire && !p.was.fire && p.winded <= 0, free_ = p.act == IDLE || p.act == CHARGING;
+    bool press = c.fire && !p.was.fire, free_ = p.act == IDLE || p.act == CHARGING;
     if (c.block && free_ && p.guard_cd <= 0) { p.act = IDLE; p.charge = 0; p.queued = false; p.guard = p.guard < 0 ? 0 : p.guard + TICK; return; }
     if (p.guard >= 0) p.guard_cd = 0.25f; // so tapping block can't parry everything
     p.guard = -1;
@@ -108,19 +108,18 @@ inline void World::fight(int i, const Input& c) {
         }
         if (press || p.queued) {
             p.queued = false;
-            p.combo = p.since < 0.55f ? (p.combo + 1) % g.chain : 0;
-            swing(i, p.combo == g.chain - 1 ? HOOKING : JABBING);
+            const bool clean = p.ready >= CLEAN;
+            p.power = clean ? 1.f : WEAK_FLOOR + (1 - WEAK_FLOOR) * p.ready * p.ready; // how charged the bar was decides how hard it lands
+            p.combo = clean && p.since < 0.9f ? (p.combo + 1) % g.chain : 0; // only clean hits build to the heavy one
+            p.ready = 0;
+            swing(i, p.combo == g.chain - 1 && clean ? HOOKING : JABBING);
         }
     } else if (p.act == CHARGING) {
         float before = p.charge;
         p.charge = std::min(1.f, p.act_t / CHARGE);
         if (before < 1 && p.charge >= 1) say(E_CHARGE, i, -1, p.p);
-        if (!c.fire) { if (p.charge > 0.4f) swing(i, SMASHING); else p.act = IDLE; }
+        if (!c.fire) { if (p.charge > 0.4f) { p.power = 1; p.ready = 0; swing(i, SMASHING); } else p.act = IDLE; }
     } else {
-        if (press && p.act < RUSHING && p.act != CHARGING) { // timing: too early is a mash, the sweet spot powers the next blow
-            const float u = p.act_t / std::max(p.swing(), 0.01f);
-            if (u < CHAIN_OPEN) p.mash++; else { p.queued = true; p.sweet = u >= SWEET_FROM && u <= SWEET_TO; }
-        }
         if (p.act == DIVING) { // a dive hits whatever it meets on the way down
             if (p.act_t > 0.05f && !p.struck) if (int j = in_reach(i, 2.2f, 0.4f); j >= 0) { p.struck = true; land(i, j, DIVE); p.v = {-p.v.x * 0.25f, 7.5f, -p.v.z * 0.25f}; p.k.air = 0; p.k.dash_cd = std::min(p.k.dash_cd, 0.2f); }
             if (p.ground || p.act_t >= p.swing()) { p.act = IDLE; p.since = 0; }
@@ -152,7 +151,6 @@ inline void World::fight(int i, const Input& c) {
                     if (len(d) < reach + HIT_SLACK && dot(norm(d), facing(p.yaw, p.pitch)) > arc - ARC_SLACK && sees(p.eye(), pl[j].eye())) land(i, j, how);
                 }
             } else if (int j = in_reach(i, reach, arc); j >= 0) land(i, j, how);
-                else if (how == PUNCH || how == HOOK) { p.extra = p.swing() * WHIFF; p.rhythm = 0; } // a miss leaves you open
                 else if (how == SMASH && p.hit_t > 0) {
                     V3 f = facing(p.yaw, p.pitch);
                     if (wall_ray(p.eye(), f, 2.8f) < 2.8f) { // nobody there, but a wall or the floor: spring off it
@@ -163,11 +161,8 @@ inline void World::fight(int i, const Input& c) {
                     }
                 }
         }
-        if (p.act != IDLE && p.act_t >= p.swing() + p.extra) {
+        if (p.act != IDLE && p.act_t >= p.swing()) {
             bool punch = p.act == JABBING || p.act == HOOKING;
-            if (punch && p.mash >= 2) { p.queued = false; p.combo = 0; p.rhythm = 0; p.winded = WINDED; say(E_WINDED, i, -1, p.p); } // mashing: the chain breaks and you're open
-            else if (punch && p.queued && p.sweet && p.hit_t < p.swing()) { p.rhythm = std::min(RHYTHM_MAX, p.rhythm + 1); say(E_RHYTHM, i, -1, p.p, {}, p.rhythm); }
-            p.mash = 0; p.extra = 0; p.sweet = false;
             p.act = IDLE; p.since = 0;
             if (punch && c.fire && !p.queued) { p.act = CHARGING; p.act_t = 0; } // keep holding to wind up a smash
         }

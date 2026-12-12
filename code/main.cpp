@@ -50,7 +50,6 @@ static struct Game {
     float turn_x = 0, turn_y = 0, lean = 0, lean_v = 0, dip = 0, dip_v = 0, kill_pop = 0;
     std::vector<Bit> bits; std::vector<Chunk> chunks; std::vector<Beam> beams; std::vector<Ghost> ghosts; std::vector<Feed> feed; std::vector<Corpse> corpses;
     int watch = -1; V3 watch_cam; bool watch_snap = true; // who you're watching while dead or out, and where the camera is
-    int combo_n = 0; float combo_t = 9, combo_pop = 0; // your hits in a row, how long since the last, and the pop when it goes up
     float tick_at[PLAYERS] = {}, key[PLAYERS] = {}, land = 0, slow = 0; // slow: a moment of slow motion after you win a fight
     bool tock = false;
 } g;
@@ -149,18 +148,18 @@ static void react(const Event& e) {
         if (e.b >= 0 && e.n != SLAM) at += norm(w.pl[e.b].p - e.p) * 0.35f;
         for (int i = 0; i < 2; i++) g.bits.push_back({at, {}, i ? V3{3, 2.2f, 0.7f} : V3{2.5f, 0.8f, 0.2f}, 0.09f, 0.09f, (i ? 0.25f : 0.55f) * (big ? 1.5f : 1), 0});
         V3 spark = e.b >= 0 ? bright(e.b) * 2.2f : V3{2.2f, 1.6f, 0.5f};
-        spray(at, spark, big ? 24 : 12, big ? 7.f : 4.5f, 0.026f, 0.4f);
-        spray(at, {0.5f, 0.45f, 0.4f}, big ? 8 : 4, 2, 0.16f, 0.35f, -0.2f);
+        spray(at, spark, big ? 14 : 7, big ? 6.f : 4.f, 0.024f, 0.35f);
+        spray(at, {0.5f, 0.45f, 0.4f}, big ? 5 : 2, 2, 0.14f, 0.3f, -0.2f);
         squish(e.a, big ? -8.f : -4.f);
         audio::Id id = e.n == SLAM ? audio::BOOM : big ? audio::SMASH_ : audio::PUNCH_;
         float rate = e.n == PUNCH ? 1.15f : e.n == HOOK ? 0.9f : 1.f;
         if (by_me || mine) audio::play(id, by_me ? 0.95f : 0.8f, rate * rng.in(0.95f, 1.05f)); else sound(id, at, 1, rate);
         feel_hit(e.a, e.b, big, power, by_me);
-        for (int s = 0; s < (big ? 9 : 6); s++) { V3 dir = norm(V3{rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}); g.beams.push_back({at + dir * 0.06f, at + dir * (big ? 0.62f : 0.34f) * rng.in(0.6f, 1), {3, 2.6f, 1.8f}, big ? 0.034f : 0.02f, 0.1f, 0.1f}); } // a star where it landed
-        if (by_me) { audio::play(audio::CONFIRM, 0.85f, (big ? 0.85f : 1.f) + 0.06f * w.pl[ME].rhythm); g.combo_n = g.combo_t < 1.1f ? g.combo_n + 1 : 1; g.combo_t = 0; g.combo_pop = 1; }
+        for (int s = 0; s < (big ? 6 : 4); s++) { V3 dir = norm(V3{rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}); g.beams.push_back({at + dir * 0.05f, at + dir * (big ? 0.45f : 0.25f) * rng.in(0.6f, 1), {3, 2.6f, 1.8f}, big ? 0.028f : 0.016f, 0.08f, 0.08f}); } // a small star where it landed
+        if (by_me) audio::play(audio::CONFIRM, w.pl[ME].power >= 1 ? 0.85f : 0.45f, big ? 0.85f : w.pl[ME].power >= 1 ? 1.f : 1.2f); // a clean hit snaps; a weak one ticks
         if (mine) audio::play(audio::TAKEN, 0.8f, big ? 0.85f : 1.f);
-        if (by_me) { g.hitmark = 1; g.look = e.a; g.look_t = 2; g.hit_kick = power; g.shake = std::max(g.shake, 0.22f + 0.25f * power); g.lean_v += (e.n == PUNCH && w.pl[ME].combo % 2 == 0 ? -0.5f : 0.5f) * power; }
-        if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.014f); g.lean_v += rng.in(-1, 1) * (1 + power); g.dip_v -= 0.8f * power; g.shake = std::max(g.shake, 0.3f + 0.25f * power); audio::play(audio::OUCH, 0.4f); }
+        if (by_me) { g.hitmark = 1; g.look = e.a; g.look_t = 2; g.hit_kick = power * 0.6f; g.shake = std::max(g.shake, 0.1f + 0.14f * power); g.lean_v += (e.n == PUNCH && w.pl[ME].combo % 2 == 0 ? -0.25f : 0.25f) * power; }
+        if (mine) { g.hurt = std::min(1.f, g.hurt + e.x * 0.012f); g.lean_v += rng.in(-0.5f, 0.5f) * (1 + power); g.dip_v -= 0.5f * power; g.shake = std::max(g.shake, 0.18f + 0.15f * power); }
         break;
     }
     case E_BLOCK: spray(e.p + V3{0, 1.2f, 0}, {1.6f, 1.6f, 1.8f}, 8, 4, 0.03f, 0.3f); mine || (playing() && e.b == ME) ? audio::play(audio::BLOCK_, 0.8f) : sound(audio::BLOCK_, e.p, 0.8f); break;
@@ -245,18 +244,8 @@ static void react(const Event& e) {
         if (mine) g.rush = 1;
         break;
     }
-    case E_WINDED: // caught mashing: a stumble, a puff, and a word in your ear
-        spray(e.p + V3{0, 1.9f, 0}, {0.8f, 0.85f, 0.9f}, 10, 2, 0.06f, 0.5f, 3);
-        if (mine) { g.kill_t = 1.1f; g.kill_a = "Too fast"; g.kill_b = "Click in time with your punches"; audio::play(audio::DRY, 0.9f, 0.7f); g.dip_v -= 1.2f; } else sound(audio::DRY, e.p, 0.6f, 0.7f);
-        break;
-    case E_COUNTER: // hit them while they were winding up
-        spray(e.p + V3{0, 1.3f, 0}, {3, 2.4f, 0.8f}, 16, 6, 0.04f, 0.35f);
-        if (playing() && e.a == ME) { g.kill_t = 0.9f; g.kill_a = "Counter!"; g.kill_b = "Caught them winding up"; audio::play(audio::PARRY_, 0.6f, 1.4f); }
-        if (playing() && e.b == ME) { g.kill_t = 0.9f; g.kill_a = "Countered"; g.kill_b = "Don't swing into a punch"; }
-        break;
-    case E_RHYTHM: // a well-timed chain: each one rings a little higher
-        if (mine) audio::play(audio::TINK, 0.55f, 0.8f + 0.15f * e.n);
-        ring(e.p + V3{0, 1.2f, 0}, {0, 1, 0}, 0.6f + 0.15f * e.n, bright(e.a) * 1.4f, 0.25f);
+    case E_RHYTHM: // a clean hit: a crisp ring where it landed
+        ring(e.p + V3{0, 1.2f, 0}, g.cam - e.p, 0.35f, {2.6f, 2.4f, 2}, 0.12f);
         break;
     case E_ECHO: if (online == GUEST) w.echoes.push_back({e.a, 0, w.pl[e.a].tape}); break;
     case E_ASSIST: if (mine) { audio::play(audio::DING, 0.6f, 0.8f); g.kill_t = 1.1f; g.kill_a = "Assist"; g.kill_b = "+6 seconds"; save.xp += 5; } break;
@@ -404,7 +393,6 @@ static void update(float real) {
     float dt = g.state == PAUSE && online == OFFLINE ? 0 : g.slow > 0 ? real * 0.3f : real;
     g.slow = std::max(0.f, g.slow - real);
     auto fade = [&](float& x, float rate) { x = toward(x, 0, dt * rate); };
-    g.combo_t += dt; fade(g.combo_pop, 5);
     fade(g.hitmark, 6); fade(g.hurt, 1.4f); fade(g.shake, 1.6f); fade(g.kill_t, 1); fade(g.pop.t, 1); fade(g.kill_pop, 4); fade(g.look_t, 1); fade(g.hit_kick, 5); fade(g.rush, 4);
     g.step_off *= 1 - ease(14, dt);
     if (dt > 0) { animate(dt); animate_hands(dt); }

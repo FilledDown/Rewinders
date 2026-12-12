@@ -176,7 +176,7 @@ static void draw_hud() {
         disc(cx, cy, 3.6f, {0, 0, 0, 0.5f}); disc(cx, cy, 2.2f, can ? ACCENT : WHITE);
         if (p.act == CHARGING && p.charge > 0.12f) ui_slice(cx, cy, 17, 19.5f, 0, TAU * p.charge, p.charge >= 1 ? ACCENT : WHITE);
         if (p.guard >= 0) ui_slice(cx, cy, 17, 19.5f, -0.8f, 0.8f, p.guard < PARRY ? ACCENT : WHITE);
-        if (p.stun > 0) soft(SMALL, cx, cy - 52, 17, "Q to rewind out", WHITE, 1);
+        if (p.stun > 0) soft(SMALL, cx, cy + 40, 15, "Stunned: Q to rewind out", WHITE, 1); // below the bar, clear of the messages above
         if (g.hitmark > 0) for (int k = 0; k < 4; k++) { float a = PI / 4 + k * PI / 2, r = 9 + 5 * g.hitmark; ui_line(cx + cosf(a) * r, cy + sinf(a) * r, cx + cosf(a) * (r + 9), cy + sinf(a) * (r + 9), 2.5f, fade(WHITE, g.hitmark)); }
     }
     if (p.clock < WARN) { // points at the nearest enemy
@@ -185,28 +185,14 @@ static void draw_hud() {
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
     if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, shown_name(g.look) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
-    { // the timing bar, like a cooldown: red is too early (a mash), green is the sweet spot, the tick is where you are
-        const bool swinging = p.act == JABBING || p.act == HOOKING;
-        const float u = swinging ? clampf(p.act_t / std::max(p.swing(), 0.01f), 0, 1) : 1, a = linger("tbar", swinging || p.winded > 0 || (p.since < 0.55f && p.act == IDLE), 0.3f);
+    { // the attack bar, like Minecraft's: it fills after each swing; once it passes the mark the next hit is clean
+        const float r = p.ready, a = linger("cool", r < 1, 0.2f);
         if (a > 0.02f && p.alive) {
-            const float bw = 96, bx = cx - bw / 2, by = cy + 54;
-            ui_rect(bx - 2, by - 2, bw + 4, 10, {0, 0, 0, 0.55f * a});
-            ui_rect(bx, by, bw * CHAIN_OPEN, 6, fade(DANGER, 0.55f * a)); ui_rect(bx + bw * CHAIN_OPEN, by, bw * (SWEET_FROM - CHAIN_OPEN), 6, {1, 1, 1, 0.25f * a});
-            ui_rect(bx + bw * SWEET_FROM, by, bw * (SWEET_TO - SWEET_FROM), 6, fade(ACCENT, 0.85f * a)); ui_rect(bx + bw * SWEET_TO, by, bw * (1 - SWEET_TO), 6, {1, 1, 1, 0.25f * a});
-            if (swinging) ui_rect(bx + bw * u - 1.5f, by - 4, 3, 14, fade(WHITE, a));
-            if (p.winded > 0) ui_rect(bx, by, bw, 6, fade(DANGER, clampf(p.winded * 3, 0, 1) * a));
-            for (int k = 0; k < GLOVES[p.glove].chain; k++) { const bool lit = k <= p.combo && (swinging || p.since < 0.55f); ui_rect(bx + k * 14.f, by + 12, 10, 4, fade(lit ? WHITE : Col{1, 1, 1, 0.3f}, a)); } // where you are in the chain
+            const float bw = 44, bx = cx - bw / 2, by = cy + 22, clean_ = r >= CLEAN;
+            ui_rect(bx - 1, by - 1, bw + 2, 6, {0, 0, 0, 0.5f * a});
+            ui_rect(bx, by, bw * r, 4, fade(clean_ ? WHITE : Col{0.6f, 0.6f, 0.62f}, a));
+            ui_rect(bx + bw * CLEAN - 0.5f, by - 2, 1, 8, fade(WHITE, 0.7f * a)); // the mark
         }
-    }
-    if (g.combo_n >= 2 && g.combo_t < 1.6f) { // hits in a row, getting bigger
-        size_t from = ui.size(); const float a = clampf((1.6f - g.combo_t) * 3, 0, 1), s = 1 + 0.35f * g.combo_pop;
-        const Col c = g.combo_n >= 5 ? Col{1, 0.55f, 0.2f} : g.combo_n >= 3 ? ACCENT : WHITE;
-        soft(BIG, cx + 70, cy - 30, 34, std::to_string(g.combo_n), fade(c, a)); soft(SMALL, cx + 72 + text_w(BIG, 34, std::to_string(g.combo_n)) + 4, cy - 14, 14, g.combo_n >= 5 ? "HITS!" : "HITS", fade(c, a));
-        ui_xform(from, cx + 80, cy - 12, s, -0.08f * g.combo_pop);
-    }
-    { // rhythm: four pips under the crosshair, lit by well-timed hits in a row
-        const float a = linger("rhythm", p.rhythm > 0, 0.8f);
-        if (a > 0.02f) for (int k = 0; k < RHYTHM_MAX; k++) { const float x = cx - 27 + k * 18, y = cy + 40; const Col c = k < p.rhythm ? ACCENT : Col{1, 1, 1, 0.25f}; ui_tri(x, y - 5, x + 5, y, x, y + 5, fade(c, a)); ui_tri(x, y - 5, x - 5, y, x, y + 5, fade(c, a)); }
     }
     if (g.kill_t > 0) {
         float a = clampf(g.kill_t * 4, 0, 1);
