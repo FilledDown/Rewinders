@@ -32,7 +32,6 @@ static int hint_now() {
     if (want(H_SMASH, g.hitmark > 0.3f)) return H_SMASH;
     if (want(H_WALL, dot(k.wall, k.wall) > 0)) return H_WALL;
     if (want(H_RISER, p.slide > 0)) return H_RISER;
-    if (want(H_ROLL, !p.ground && p.v.y < -14)) return H_ROLL;
     if (want(H_DIVE, !p.ground && k.air > 0.35f && p.v.y < 1)) return H_DIVE;
     if (want(H_DASH, !p.ground && k.air > 0.15f && k.dash_cd <= 0)) return H_DASH;
     if (want(H_RUSH, p.ground && sp > RUN * 1.1f)) return H_RUSH;

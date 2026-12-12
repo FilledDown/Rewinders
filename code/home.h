@@ -246,7 +246,7 @@ static void page_home(float t) {
         break;
     case AD_NEWS:
         ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.5", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "BETTER MAPS", WHITE);
-        para(tx, ty + 62, 14, w - 36, "More cover on Terminus and Skyline, rolling fixed, resolution fixed. Click for the full notes.", SOFT);
+        para(tx, ty + 62, 14, w - 36, "More cover on Terminus and Skyline, resolution fixed. Click for the full notes.", SOFT);
         if (clicked(over)) g.tab = 1;
         break;
     case AD_DISCORD:
@@ -342,7 +342,7 @@ static void page_profile(float t) {
 // --- the Community page ---
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
-    {"December 2026", "1.5  BETTER MAPS", {"Terminus got benches, a newsstand, trolleys, ticket gates and departure boards. More to fight around.", "Skyline got low walls along the roof edges, plus vents, skylights and lights over the plaza.", "Rolling works off any jump now. Press slide just before you land.", "Resolution actually changes the picture in fullscreen.", "Effects don't float around in the menus anymore.", ""}},
+    {"December 2026", "1.5  BETTER MAPS", {"Terminus got benches, a newsstand, trolleys, ticket gates and departure boards. More to fight around.", "Skyline got low walls along the roof edges, plus vents, skylights and lights over the plaza.", "Rolling is rare now: slide just before you land and about 1 time in 20 you roll.", "Resolution actually changes the picture in fullscreen.", "Effects don't float around in the menus anymore.", ""}},
     {"December 2026", "1.4  1V1", {"1v1 is here as a limited-time mode. Hit Play 1v1 on the right of Home.", "It finds whoever else is looking, from any league. Nobody on? You get a bot, and a real player takes its place if they join.", "An arrow always points at your opponent in 1v1, the maps are big for two.", "The Discord is up. Button's on Home and on Community.", "", ""}},
     {"December 2026", "1.3  TIME IS THE SCORE", {"Every hit takes time off them and puts it on you. The scoreboard counts seconds now, not kills.", "A kill takes whatever they had left. Hunt the full clocks.", "A podium for the top 3 after every match, then the full results.", "Change any key in Settings. Proper video settings too, and F11 for fullscreen.", "Fixed blocking sometimes not working. Holding slide doesn't chain slides anymore.", "One window per account, so you can't join your own match twice."}},
     {"14 December 2026", "1.2  ACCOUNTS", {"Accounts with a password, remembered on your PC until you log out.", "Profile pictures, on your profile and in the player list.", "Friends, and a death cam that follows whoever got you.", "An attack bar like Minecraft: wait for the mark for a clean hit. New hit sounds.", "Spectate when you're out in Elimination. Depot dressed properly.", "Every fighter and style now named for a part of a watch."}},

@@ -187,7 +187,7 @@ static int self_test() {
         World w = quiet(7);
         Input in[PLAYERS];
         auto seen = [&](int type) { bool yes = false; for (auto& e : w.events) yes |= e.type == type && e.a == 0; return yes; };
-        auto go = [&](V3 at, float yaw) { place(w, 0, at); w.pl[0].k = {}; w.pl[0].clock = LIFE; w.pl[0].hp = 100; w.pl[0].ground = false; w.events.clear(); in[0] = {}; in[0].yaw = yaw; in[0].z = 1; w.pl[0].was = {}; w.time = 1; };
+        auto go = [&](V3 at, float yaw) { place(w, 0, at); w.pl[0].k = {}; w.pl[0].slide = w.pl[0].slide_cd = 0; w.pl[0].clock = LIFE; w.pl[0].hp = 100; w.pl[0].ground = false; w.events.clear(); in[0] = {}; in[0].yaw = yaw; in[0].z = 1; w.pl[0].was = {}; w.time = 1; };
         go({-12, 0.01f, 7}, PI);
         for (int i = 0; i < 60; i++) w.step(in);
         check(seen(E_VAULT) && w.pl[0].p.y > 0.85f, "running at a low wall vaults it");
@@ -204,10 +204,23 @@ static int self_test() {
         go({24, 12, 9.5f}, 0);
         in[0].z = 0;
         for (int i = 0; i < 120 && !w.pl[0].ground; i++) { in[0].slide = w.pl[0].p.y < 3.2f; w.step(in); }
-        check(seen(E_ROLL) && !seen(E_HARD), "pressing slide before a big landing rolls");
-        go({-12, 0.01f, 8}, 0); w.pl[0].ground = true; in[0].z = 1;
-        for (int i = 0; i < 120; i++) { in[0].jump = i >= 2 && i < 6; in[0].slide = i > 10 && w.pl[0].v.y < -3 && w.pl[0].p.y < 0.5f; w.step(in); }
-        check(seen(E_ROLL) && !seen(E_DASH), "an ordinary jump rolls too, and slide just before landing doesn't dash");
+        check(!seen(E_DASH) && (seen(E_ROLL) || seen(E_HARD)), "slide right before a big landing doesn't dash");
+        { // its own world, so 20000 ticks of jumping doesn't disturb the tests after it
+            World r; r.begin(5, 0.5f); r.countdown = 0; place(r, 0, {-12, 0.01f, 8}); r.pl[0].k = {}; r.pl[0].yaw = 0;
+            Input ri[PLAYERS] = {};
+            int rolls = 0, jumps = 0;
+            for (int i = 0; i < 400 * 50; i++) { // 400 jumps in place, slide pressed just before each landing
+                Player& q = r.pl[0];
+                ri[0].jump = i % 50 >= 2 && i % 50 < 6; ri[0].slide = i % 50 > 10 && q.v.y < -3 && q.p.y < 0.5f;
+                r.left = 300; q.clock = LIFE; q.hp = 100; // way longer than a match, don't let anything end
+                r.step(ri);
+                for (auto& ev : r.events) { rolls += ev.type == E_ROLL && ev.a == 0; jumps += ev.type == E_JUMP && ev.a == 0; }
+                r.events.clear();
+                if (q.ground && (fabsf(q.p.z - 8) > 2 || fabsf(q.p.x + 12) > 2)) { q.p = {-12, q.p.y, 8}; q.v.x = q.v.z = 0; } // rolls push you forward, keep it in place
+            }
+            fprintf(log, "      %d rolls in %d jumps\n", rolls, jumps);
+            check(jumps > 300 && rolls >= jumps / ROLL_ODDS / 3 && rolls <= jumps * 3 / ROLL_ODDS, "rolls only happen about 1 time in 20");
+        }
         go({24, 12, 9.5f}, 0);
         in[0].z = 0;
         for (int i = 0; i < 120 && !w.pl[0].ground; i++) w.step(in);
@@ -225,7 +238,7 @@ static int self_test() {
         for (auto& e : w.events) dashes += e.type == E_DASH && e.a == 0;
         check(dashes == 1, "you can't dash again straight away");
         go({-29, 0.92f, 13.2f}, -PI / 2);
-        for (int i = 0; i < 90; i++) { in[0].slide = i > 25; in[0].jump = i > 40 && i < 60; w.step(in); if (i == 44) dashed = speed(); }
+        for (int i = 0; i < 90; i++) { in[0].slide = in[0].slide || (i > 25 && speed() > 6); in[0].jump = i > 40 && i < 60; w.step(in); if (i == 44) dashed = speed(); } // slide pressed once you're actually moving
         check(dashed > SLIDE - 1.5f, "jumping out of a slide keeps its speed");
         go({-12, 0.01f, 8}, 0); w.pl[0].ground = true;
         for (int i = 0; i < 150; i++) { in[0].slide = i > 30; w.step(in); }

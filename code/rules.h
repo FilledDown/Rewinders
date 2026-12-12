@@ -12,6 +12,7 @@ constexpr float HX = 40, HZ = 30;
 constexpr int GX = int(HX * 2), GZ = int(HZ * 2); // bot nav grid, 1 cell per metre
 constexpr float HIT_SLACK = 0.45f, ARC_SLACK = 0.12f; // a bit of slack so hits feel fair
 constexpr float DASH_TIME = 0.15f, DASH_SPEED = 17, DASH_WAIT = 2.2f;
+constexpr int ROLL_ODDS = 20; // slide before landing only rolls 1 time in this many
 // attack cooldown like minecraft. swing at CLEAN or above for a clean hit,
 // earlier is weak (WEAK_FLOOR damage at an empty bar, scaling up)
 constexpr float CLEAN = 0.8f, WEAK_FLOOR = 0.2f;

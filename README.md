@@ -21,7 +21,7 @@ Default keys. You can change all of them in Settings > Controls.
 | W A S D | Move. You speed up the longer you keep running |
 | Space | Jump. Next to a wall you'll wall run, jump again to kick off |
 | C | Slide. Let go and press again for another one |
-| Shift | Dash, only in the air. Press slide right before you land to roll |
+| Shift | Dash, only in the air. Slide right before you land and every so often (about 1 in 20) you'll roll |
 | Left click | Attack. Wait for the bar under the crosshair to fill for a clean hit |
 | Hold left click | After a hit, winds up a smash |
 | Right click | Block. Block right as they swing and they get stunned |

@@ -201,7 +201,8 @@ inline void World::travel(int i, const Input& c, V3 wish, V3 ahead, bool on_wall
     if (!land_) return;
     k.land_t = 0;
     if (p.slam) { p.slam = false; shock(i, 4.4f, 44); return; }
-    const bool roll = k.prime < 0.4f && fall < -5; // any real jump, not just big drops
+    // 1 in ROLL_ODDS. hashed from the tick and player instead of rng so host and guest agree
+    const bool roll = k.prime < 0.4f && fall < -5 && hash3(int(time * 60 + 0.5f), i, 7, 0x5011) % ROLL_ODDS == 0;
     if (fall > -HARD_FALL && !roll) { if (fall < -4) say(E_LAND, i, -1, p.p, {}, 0, -fall); return; }
     V3 f{p.v.x, 0, p.v.z};
     if (roll) { // slide right before landing = roll
