@@ -34,7 +34,7 @@ inline Input unpack(const Press& p) {
     return c;
 }
 inline Look_ sane(Look_ l) {
-    l.style = std::clamp(l.style, 0, 5); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, 4); l.finisher = std::clamp(l.finisher, 0, 3); l.glove = std::clamp(l.glove, 0, 3); l.form = std::clamp(l.form, 0, STYLE_COUNT - 1);
+    l.style = std::clamp(l.style, 0, FIGHTER_COUNT - 1); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, TRAIL_COUNT - 1); l.finisher = std::clamp(l.finisher, 0, FINISHER_COUNT - 1); l.glove = std::clamp(l.glove, 0, 3); l.form = std::clamp(l.form, 0, STYLE_COUNT - 1);
     l.name[15] = 0;
     for (char* c = l.name; *c; c++) if (*c < 32 || *c > 126) *c = '?';
     if (!l.name[0]) strcpy_s(l.name, "Player");
@@ -226,7 +226,7 @@ struct Client {
             Player& p = w.pl[i];
             V3 shown = p.p;
             (Body&)p = s.body[i];
-            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, 5); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, 4); p.finisher = std::clamp(p.finisher, 0, 3); p.act = std::clamp(p.act, 0, int(PHASING)); p.form = std::clamp(p.form, 0, STYLE_COUNT - 1); p.name[15] = 0;
+            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, FIGHTER_COUNT - 1); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, TRAIL_COUNT - 1); p.finisher = std::clamp(p.finisher, 0, FINISHER_COUNT - 1); p.act = std::clamp(p.act, 0, int(PHASING)); p.form = std::clamp(p.form, 0, STYLE_COUNT - 1); p.name[15] = 0;
             p.k.zip = 0;
             if (!std::isfinite(p.p.x + p.p.y + p.p.z + p.v.x + p.v.y + p.v.z)) { p.p = shown; p.v = {}; }
             if (i != slot && !first && len(shown - p.p) < 2.5f) p.p = mix(shown, p.p, 0.4f); // others glide to where they are

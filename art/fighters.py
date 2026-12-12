@@ -177,6 +177,74 @@ def bulwark():  # heavy armour
         t.box("hips", "iron", (s * .14, .93, -.02), (.02, .075, .07), rot=(0, 0, s * 8), bevel=.015)
     t.ring("hips", "iron", (0, 1.01, 0), .146, .024, rot=(90, 0, 0), squash=(1, .8)); t.box("hips", "plate", (0, .93, -.115), (.05, .075, .016), rot=(-6, 0, 0), bevel=.014, taper=(1.3, 1))
 
+def static():  # a television where the head should be
+    t = Model("fighter6")
+    torso(t, "charcoal", 1.0, .95); sleeves(t, "grey", .98); hands(t, "rubber"); trousers(t, "charcoal", .98, 1.0); boots(t, "iron", "rubber", top=.3, k=1.08, trim="glow")
+    t.soft("chest,neck", "rubber", [[(0, 1.44, .01, .055), (0, 1.53, .006, .05)]])
+    t.box("head", "plate", (0, 1.68, .01), (.135, .105, .115), bevel=.018)  # the set
+    t.box("head", "visor", (0, 1.68, -.103), (.108, .082, .012), bevel=.01)  # the screen
+    for s in (-1, 1): t.box("head", "glow", (s * .04, 1.70, -.117), (.018, .014, .004), bevel=.003)  # eyes on the screen
+    t.box("head", "glow", (0, 1.645, -.117), (.045, .006, .004), bevel=.002)
+    for k in range(5): t.box("head", "iron", (.135, 1.635 + k * .02, .03), (.006, .006, .06), bevel=.002)  # vents
+    for s, a in ((-1, -24), (1, 18)): t.path("head", "steel", [((s * .04, 1.78, .03), 1), ((s * .08, 1.86, .04), .8), ((s * .11, 1.92, .045), .6)], .006); t.ball("head", "glow", (s * .11, 1.925, .045), .012)
+    t.box("chest", "plate", (0, 1.33, -.12), (.11, .08, .02), bevel=.012); t.box("chest", "glow", (0, 1.33, -.141), (.07, .01, .004), bevel=.002)
+    for k in range(3): t.box("chest", "glow", (-.06 + k * .06, 1.28, -.141), (.012, .012, .004), bevel=.002)
+    t.box("chest", "iron", (0, 1.30, .125), (.10, .12, .035), bevel=.012)  # a battery on the back
+    for s, L in SIDES:
+        x = s * .185
+        t.soft("clav" + L + ",arm" + L, "plate", [[(x * 1.04, 1.45, 0, .07, .075, .05), (x * 1.08, 1.40, 0, .062, .07, .055)]])
+        t.box("fore" + L, "plate", (x, 1.02, 0), (.058, .09, .058), bevel=.012); t.ring("fore" + L, "glow", (x, .955, 0), .058, .006, rot=(90, 0, 0))
+        t.box("thigh" + L, "plate", (s * .1, .75, -.07), (.06, .08, .016), bevel=.012); t.box("shin" + L, "plate", (s * .095, .40, -.06), (.05, .09, .016), bevel=.012)
+    belt(t, "iron")
+def ronin():  # wanderer under a wide straw hat
+    t = Model("fighter7")
+    torso(t, "paint", 1.0, .92); sleeves(t, "paint", 1.12, flare=1.35); hands(t, "strap"); trousers(t, "black", 1.05, 1.45, 1.3, end=.17); boots(t, "black", "sole", top=.18, k=.92); neck_and_head(t, "skin")
+    t.spin("head", "gold", (0, 0, 0), [(.0, 1.885), (.05, 1.87), (.17, 1.80), (.27, 1.745), (.275, 1.73), (.0, 1.75)], n=8)  # the hat, eight-sided
+    t.ring("head", "strap", (0, 1.74, 0), .098, .008, rot=(90, 0, 0))
+    t.soft("head", "black", [[(0, 1.63, -.06, .07, .05, .045), (0, 1.60, -.085, .06, .03, .035)]], voxel=.007)  # a cloth over the mouth
+    for s in (-1, 1): t.box("head", "visor", (s * .035, 1.68, -.088), (.018, .006, .004), bevel=.002)
+    t.soft("chest,neck,tailA,tailB", "red", [[(-.09, 1.47, .02, .05), (0, 1.46, -.08, .055), (.09, 1.47, .02, .05), (0, 1.48, .085, .05), (-.09, 1.47, .02, .05)]])  # scarf
+    cloth(t, "red", .05, .045, 1.25, True, .1, y0=1.46)
+    t.soft("hips,belly", "paintdark", [[(0, 1.02, 0, .14, .11, .05)]])  # the sash
+    t.path("hips", "black", [((-.15, 1.03, .02), 1), ((-.2, .95, -.05), 1), ((-.24, .80, -.14), 1)], .012)  # a scabbard at the hip
+    t.box("hips", "gold", (-.152, 1.03, .03), (.018, .018, .018), bevel=.006)
+    for s, L in SIDES:
+        x = s * .185
+        for i in range(4): t.ring("fore" + L, "bone", (x, .99 - i * .022, 0), .045, .009, rot=(90 + (6 if i % 2 else -6), 0, 0))
+        t.box("shin" + L, "bone", (s * .095, .28, 0), (.06, .045, .06), bevel=.01)
+def monarch():  # crowned, caped, and sure of it
+    t = Model("fighter8")
+    torso(t, "black", 1.02, .95); sleeves(t, "black", 1.0); hands(t, "gold", 1.1); trousers(t, "black", 1.0, 1.0); boots(t, "black", "gold", top=.32, k=1.04, trim="gold"); neck_and_head(t, "rubber")
+    t.soft("head", "mask", [[(0, 1.68, -.02, .09, .095, .095)], [(0, 1.62, -.05, .06, .055, .05)]])  # a smooth porcelain mask
+    for s in (-1, 1): t.box("head", "visor", (s * .036, 1.685, -.105), (.024, .008, .006), rot=(0, 0, s * -10), bevel=.003); t.box("head", "glow", (s * .036, 1.685, -.111), (.016, .003, .004), rot=(0, 0, s * -10), bevel=.001)
+    t.ring("head", "gold", (0, 1.78, .0), .092, .016, rot=(90, 0, 0))
+    for k in range(8):
+        import math as _m
+        a = k * _m.tau / 8; t.box("head", "gold", (_m.sin(a) * .1, 1.83, _m.cos(a) * .1), (.016, .04 if k % 2 == 0 else .026, .01), rot=(0, _m.degrees(a), 0), bevel=.005)
+    t.ball("head", "red", (0, 1.83, -.1), .012)
+    t.soft("chest,clavL,clavR,tailA,tailB,tailC", "paint", [[(-.2, 1.45, .06, .06, .03), (0, 1.47, .1, .1, .03), (.2, 1.45, .06, .06, .03)], [(-.2, 1.40, .12, .07, .02), (-.25, 1.0, .2, .1, .02), (-.3, .45, .22, .1, .02)], [(.2, 1.40, .12, .07, .02), (.25, 1.0, .2, .1, .02), (.3, .45, .22, .1, .02)], [(0, 1.38, .13, .12, .02), (0, .95, .21, .16, .02), (0, .42, .24, .18, .02)]])  # the cape
+    t.soft("chest,clavL,clavR", "gold", [[(-.21, 1.47, .02, .05, .04), (-.1, 1.48, -.06, .04), (.1, 1.48, -.06, .04), (.21, 1.47, .02, .05, .04)]])  # a gold collar
+    t.path("chest", "gold", [((0, 1.44, -.11), 1), ((0, 1.30, -.13), 1.3), ((0, 1.18, -.11), 1)], .01); t.box("chest", "red", (0, 1.31, -.138), (.022, .03, .008), rot=(0, 0, 45), bevel=.006)
+    belt(t, "gold")
+    for s, L in SIDES:
+        x = s * .185
+        t.soft("clav" + L + ",arm" + L, "gold", [[(x * 1.05, 1.46, 0, .072, .07, .055), (x * 1.1, 1.41, 0, .066, .066, .055)]])
+        t.ring("fore" + L, "gold", (x, .95, 0), .046, .012, rot=(90, 0, 0))
+def vandal():  # paints the town, then fights in it
+    t = Model("fighter9")
+    torso(t, "paint", 1.04, 1.0); sleeves(t, "paint", 1.08, flare=1.1); hands(t, "rubber"); trousers(t, "grey", 1.02, 1.18, .95); boots(t, "bone", "sole", top=.22, k=1.1, trim="paint"); neck_and_head(t, "rubber")
+    t.soft("head", "black", [[(0, 1.72, .01, .1, .065, .105)], [(0, 1.69, -.1, .095, .012, .07)]], smooth=4)  # a cap with its peak forwards
+    t.box("head", "paint", (0, 1.75, -.02), (.06, .012, .06), bevel=.006)
+    t.soft("head", "iron", [[(0, 1.62, -.07, .075, .05, .05)]]); t.box("head", "visor", (0, 1.675, -.1), (.075, .022, .01), bevel=.008)  # gas mask and goggles
+    for s in (-1, 1): t.spin("head", "steel", (s * .065, 1.60, -.105), [(.0, .03), (.03, .03), (.032, 0), (.0, 0)], rot=(90, s * 30, 0), n=8); t.ball("head", "glow", (s * .035, 1.676, -.112), .013)
+    t.box("chest", "charcoal", (0, 1.28, .14), (.1, .14, .05), bevel=.02)  # backpack
+    for s in (-1, 1):
+        t.tube("chest", "steel", (s * .06, 1.45, .155), .025, .14); t.box("chest", "glow" if s > 0 else "red", (s * .06, 1.53, .155), (.012, .012, .012), bevel=.004)  # spray cans sticking out
+        t.path("chest", "strap", [((s * .12, 1.45, -.05), 1), ((s * .13, 1.25, -.11), 1), ((s * .12, 1.15, -.05), 1)], .013)
+    for k, (x, y, z, r) in enumerate([(.08, 1.25, -.13, .03), (-.05, 1.36, -.135, .02), (.12, .70, -.08, .025), (-.14, .5, -.07, .02)]): t.box("chest" if y > 1 else ("thighR" if x > 0 else "shinL"), ("glow", "red", "gold", "glow")[k], (x, y, z), (r, r * .8, .006), rot=(0, 0, k * 37), bevel=.004)  # paint splashes
+    belt(t, "strap"); pouches(t, (-.15,))
+    for s, L in SIDES: t.ring("fore" + L, "paintdark", (s * .185, .945, 0), .046, .014, rot=(90, 0, 0))
+
 # ------------------------------------------------------------------ weapons, worn on both fists
 def weapons():
     t = Model("glove0")  # pistons
@@ -220,4 +288,4 @@ def weapons():
             t.path("hand" + L, "glow", [((out + s * .013, .83, z), 1), ((out + s * .020, .76, z * 1.1), 1), ((out + s * .008, .69, z * 1.25), .2)], .0036)
 
 def everything():
-    for f in (ash, circuit, oni, kitsune, revenant, bulwark, weapons): f()
+    for f in (ash, circuit, oni, kitsune, revenant, bulwark, static, ronin, monarch, vandal, weapons): f()

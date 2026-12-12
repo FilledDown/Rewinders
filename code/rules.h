@@ -20,6 +20,7 @@ inline const Mode MODES[] = {
     {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 25, 300, 0.45f},
 };
 constexpr int MODE_COUNT = 5;
+constexpr int FIGHTER_COUNT = 10, TRAIL_COUNT = 10, TRAIL_NONE = 4, FINISHER_COUNT = 10, VICTORY_COUNT = 10; // what the shop sells
 
 // Styles: what you roll for. The rarer the tier, the more it gives you, and the stronger the players you are matched with.
 enum { COMMON, RARE, EPIC, LEGENDARY, MYTHIC, TIERS };

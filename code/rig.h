@@ -36,7 +36,7 @@ struct Clip { int frames = 0; float secs = 1; bool loop = false; const float* da
 constexpr int FISTS = 15;
 struct Fists { float v[FISTS] = {}; };
 struct Art {
-    Batch body[6], arms[6], legs[6], gear[4];
+    Batch body[FIGHTER_COUNT], arms[FIGHTER_COUNT], legs[FIGHTER_COUNT], gear[4];
     std::map<std::string, Clip> clips, fists;
 };
 inline Art art;
@@ -98,7 +98,7 @@ inline void load_art() {
         p += corners * 4;
         int i = name.back() - '0';
         if (name.rfind("glove", 0) == 0) art.gear[i & 3] = make_batch(all);
-        else { art.body[i % 6] = make_batch(all); art.arms[i % 6] = make_batch(arms); art.legs[i % 6] = make_batch(legs); }
+        else { i %= FIGHTER_COUNT; art.body[i] = make_batch(all); art.arms[i] = make_batch(arms); art.legs[i] = make_batch(legs); }
     }
     static std::vector<std::vector<float>> keep; // aligned copies
     keep.reserve(128);

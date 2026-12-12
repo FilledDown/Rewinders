@@ -104,7 +104,7 @@ struct World : Match {
                 do pl[i].form = roll_style(rng.f(), rng.f(), clampf(skill + 0.1f, 0.2f, 1)); while (league >= 0 && pl[i].form_tier() != league && rng.f() < 0.97f);
             }
             pl[i].glove = i ? rng.below(4) : 0;
-            pl[i].style = i % 3;
+            pl[i].style = (i * 7) % FIGHTER_COUNT;
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
         }
         for (int i = 0; i < PLAYERS; i++) spawn(i);

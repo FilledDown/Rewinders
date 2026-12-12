@@ -14,6 +14,71 @@ static float linger(const std::string& id, bool on, float secs) {
 static const char* place_name(int n) { static const char* T[8] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"}; return T[std::clamp(n, 1, 8) - 1]; }
 static std::string clock_text(float secs) { char b[16]; int s = int(ceilf(std::max(0.f, secs))); snprintf(b, sizeof b, "%d:%02d", s / 60, s % 60); return b; }
 
+// --- hints: one at a time, about what you're doing right now, until you've shown you know it -----------
+enum { H_RUSH, H_DIVE, H_SLIDE, H_RISER, H_WALL, H_DASH, H_BREAK, H_SMASH, H_REWIND, H_ROLL, HINT_COUNT };
+static const char* HINT_KEY[HINT_COUNT] = {"Click", "Click", "C", "Click", "Space", "Shift", "E", "Hold click", "Q", "Shift"};
+static const char* HINT_SAY[HINT_COUNT] = {"Rush: a flying punch while you sprint", "Dive kick while you fall", "Slide and keep your speed", "Riser: an uppercut out of a slide", "Kick off the wall. Click for a ricochet",
+    "Dash in the air", "They're blocking. A kick breaks it", "Wind up a smash after a hit", "Low on time: rewind, or win a fight", "Roll as you land to keep your speed"};
+static int hint_done[HINT_COUNT];
+static void learn(int h) { if (++hint_done[h] >= 3 && !(save.learned >> h & 1)) { save.learned |= 1 << h; } } // three times and it stops reminding you
+static int hint_now() {
+    const World& w = g.w; const Player& p = w.pl[ME]; const Parkour& k = p.k;
+    if (!save.hints || !me_alive() || w.countdown > 0 || p.act != IDLE && p.act != CHARGING) return -1;
+    const float sp = hypotf(p.v.x, p.v.z);
+    auto want = [&](int h, bool when) { return when && !(save.learned >> h & 1); };
+    if (want(H_BREAK, g.look_t > 0 && w.pl[g.look].alive && w.pl[g.look].guard >= 0 && len(w.pl[g.look].p - p.p) < 3.5f)) return H_BREAK;
+    if (want(H_REWIND, w.rule().clock && p.clock < 6 && p.rewind_cd <= 0 && p.clock > REWIND_COST + 1)) return H_REWIND;
+    if (want(H_SMASH, g.hitmark > 0.3f)) return H_SMASH;
+    if (want(H_WALL, dot(k.wall, k.wall) > 0)) return H_WALL;
+    if (want(H_RISER, p.slide > 0)) return H_RISER;
+    if (want(H_ROLL, !p.ground && p.v.y < -14)) return H_ROLL;
+    if (want(H_DIVE, !p.ground && k.air > 0.35f && p.v.y < 1)) return H_DIVE;
+    if (want(H_DASH, !p.ground && k.air > 0.15f && k.dash_cd <= 0)) return H_DASH;
+    if (want(H_RUSH, p.ground && sp > 10.5f)) return H_RUSH;
+    if (want(H_SLIDE, p.ground && sp > 7)) return H_SLIDE;
+    return -1;
+}
+static void draw_hint() {
+    static int shown = -1, was = 0; static float held = 0, since = 9;
+    { // doing the thing teaches it: watch for each move starting
+        const Player& p = g.w.pl[ME]; const Parkour& k = p.k;
+        const bool now_[HINT_COUNT] = {p.act == RUSHING, p.act == DIVING, p.slide > 0, p.act == RISING, p.act == REBOUNDING || k.kick_t < 0.05f, k.dash_t < 0.05f, p.act == KICKING && shown == H_BREAK, p.act == CHARGING, p.rewinding >= 0, k.roll_t < 0.05f};
+        int f = 0; for (int i = 0; i < HINT_COUNT; i++) f |= int(now_[i]) << i;
+        if (me_alive()) for (int i = 0; i < HINT_COUNT; i++) if ((f >> i & 1) && !(was >> i & 1)) learn(i);
+        was = f;
+    }
+    const int h = hint_now();
+    if (h >= 0) { if (h != shown && held <= 0.05f) { shown = h; since = 0; } if (h == shown) held = 1.2f; } // stays a moment after it stops applying, so it doesn't flicker
+    held = std::max(0.f, held - ui_dt); since += ui_dt;
+    const float a = warmth("hint", held > 0 && shown >= 0, 10);
+    if (a < 0.02f || shown < 0) return;
+    size_t from = ui.size();
+    const float tw = text_w(SMALL, 17, HINT_SAY[shown]), kw = std::max(34.f, text_w(SMALL, 14, HINT_KEY[shown]) + 18), w = kw + tw + 34, x = VW / 2 - w / 2, y = VH - 232;
+    ui_rect(x, y, w, 44, {0.03f, 0.03f, 0.035f, 0.78f}); ui_rect(x, y + 41, w, 3, ACCENT);
+    keycap(x + 9, y + 7, HINT_KEY[shown]);
+    ink(SMALL, x + kw + 22, y + 11, 17, HINT_SAY[shown], WHITE);
+    ui_xform(from, VW / 2, y + 22, lerpf(0.9f, 1, bounce(since * 1.5f)), 0, a);
+}
+// --- names over heads: everyone you can see, fading with distance --------------------------------------
+static void draw_names() {
+    const World& w = g.w;
+    for (int i = 0; i < PLAYERS; i++) {
+        const Player& q = w.pl[i];
+        if (i == ME || !q.alive || q.cloaked()) continue;
+        const V3 head = where(i) + V3{0, 2.1f, 0}, d = head - g.cam; const float dist = len(d);
+        float a = 1 - smooth(14, 30, dist);
+        if (a < 0.02f || dot(d, col(g.cam_b, 2)) > 0) continue; // behind you
+        if (wall_ray(g.cam, d * (1 / dist), dist) < dist - 0.4f) continue; // behind a wall
+        float x, y; if (!to_screen(head, x, y)) continue;
+        const float px = lerpf(16, 11, smooth(4, 26, dist));
+        const Col team = swatch(i);
+        const std::string tag = q.name;
+        const float tw = text_w(SMALL, px, tag);
+        ui_rect(x - tw / 2 - 8, y - px - 4, tw + 16, px + 9, {0.02f, 0.02f, 0.03f, 0.45f * a}); ui_rect(x - tw / 2 - 8, y + 5, tw + 16, 2, fade(team, a));
+        ink(SMALL, x, y - px - 2, px, tag, fade(w.foe(ME, i) ? WHITE : Col{0.6f, 0.85f, 1}, a), 1);
+    }
+}
+
 static void draw_dial(float x, float y, float R) {
     const Player& p = g.w.pl[ME];
     float turn_ = TAU / LIFE, t = clampf(g.dial, 0, LIFE);
@@ -46,6 +111,7 @@ static void draw_hud() {
     World& w = g.w;
     const Player& p = w.pl[ME];
     const float cx = VW / 2, cy = VH / 2, sp = hypotf(p.v.x, p.v.z);
+    draw_names();
     // Wind, when you are really moving
     float wind = p.alive ? std::max(clampf((sp - 12) / 5, 0, 1) * 0.28f, g.rush * 0.4f) * save.fx : 0;
     if (wind > 0.01f) {
@@ -124,4 +190,5 @@ static void draw_hud() {
         x += 66 * a;
     }
     if (save.keys) draw_keys(VW - 30, VH - 150);
+    draw_hint();
 }

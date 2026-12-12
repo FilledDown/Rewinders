@@ -29,6 +29,7 @@ static struct Figure {
     Spring1 lean, tip, twist, nod, flinch, tail[3], sway;
     Spring1 coil, lunge, dip, kx, kz, whip, look; // the body behind each blow, getting hit, and the head leading turns
     float stop = 0, yaw_was = 0; // stop: hit-stop, the pose held for a few frames when a blow lands
+    bool held = false; // just came out of a hit-stop, so blend out of the frozen pose instead of jumping
     V3 v, fist[2]; // fist: where they last were in the world
     Swoosh trail[2];
 } figures[PLAYERS];
@@ -84,7 +85,8 @@ static void animate(float dt) {
         const Player& p = g.w.pl[i];
         Figure& f = figures[i];
         const Parkour& k = p.k;
-        if (f.stop > 0) { f.stop -= dt; f.v = p.v; f.yaw_was = p.yaw; for (int n = 0; n < 2; n++) f.trail[n].add(f.fist[n]); continue; } // hit-stop: hold the pose
+        if (f.stop > 0) { f.stop -= dt; f.held = true; f.v = p.v; f.yaw_was = p.yaw; for (int n = 0; n < 2; n++) f.trail[n].add(f.fist[n]); continue; } // hit-stop: hold the pose
+        const bool was_held = f.held;
         V3 ahead{-sinf(p.yaw), 0, -cosf(p.yaw)}, side{cosf(p.yaw), 0, -sinf(p.yaw)};
         float sp = hypotf(p.v.x, p.v.z), fwd = dot(p.v, ahead), across = dot(p.v, side);
         f.idle += dt;
@@ -95,9 +97,10 @@ static void animate(float dt) {
         Choice c = whole_body(p, f.idle, f.phase);
         Rig pose = sample(*c.clip, c.t);
         if (c.clip == &clip("run")) { if (run < 1) pose = crossfade(sample(clip("walk"), f.phase), pose, run); if (sp < 2.5f) pose = crossfade(sample(clip("idle"), f.idle), pose, smooth(0.4f, 2.5f, sp)); }
-        if (c.clip != f.base) {
+        if (c.clip != f.base || f.held) {
             f.base = c.clip;
-            f.body.start(pose, c.melt);
+            f.body.start(pose, f.held ? 0.08f : c.melt);
+            f.held = false;
         }
         f.body.go(pose, dt);
         // Hips turn towards where you are going, shoulders stay on the target
@@ -109,11 +112,13 @@ static void animate(float dt) {
         bool again = fists && (fists != f.over || p.act_t < f.act_was); // a new punch, even if it's the same kind
         f.act_was = p.act_t;
         if (fists) { f.over = fists; f.over_t = p.act == JABBING || p.act == HOOKING || p.act == SMASHING ? p.act_t / std::max(p.swing(), 0.01f) * fists->secs : f.idle; }
-        f.fists = fists ? std::min(1.f, f.fists + dt / 0.04f) : std::max(0.f, f.fists - dt / 0.2f);
+        const bool fresh = (again && f.fists < 0.999f) || (was_held && fists); // a blow starting while the arms are elsewhere: start it from where they are on screen
+        f.fists = fresh ? 1.f : fists ? std::min(1.f, f.fists + dt / 0.04f) : std::max(0.f, f.fists - dt / 0.2f);
         if (f.over && f.fists > 0) {
             if (!fists) f.over_t += dt;
             Rig o = sample(*f.over, f.over_t);
-            if (again && f.fists > 0.2f) f.hands.start(o, 0.07f);
+            if (fresh) { f.hands.last = f.rig; f.hands.start(o, 0.09f); }
+            else if (again) f.hands.start(o, 0.07f);
             f.hands.go(o, dt);
             float w = f.fists * f.fists * (3 - 2 * f.fists), legs = w * (1 - smooth(0.5f, 3, sp)) * (p.ground ? 1 : 0);
             for (int b = 0; b < BONES; b++) pose.q[b] = slerp(pose.q[b], o.q[b], b == HIPS ? std::max(legs, w * 0.4f) : is_leg(b) ? legs : w);
@@ -212,7 +217,7 @@ template <class F> static void fighter(int i, V3 at, float yaw, const Look& l, F
 // Your fists follow curves drawn in art/fight.py. The elbows work themselves out.
 static struct Hands {
     Fists now_, gap; float t = 1, secs = 0.1f; const Clip* clip_ = nullptr; bool flip = false; float act_was = 9, idle = 0;
-    float sway_x = 0, sway_y = 0, air = 0, grip = 1, left = 0, right = 0, stop = 0;
+    float sway_x = 0, sway_y = 0, air = 0, grip = 1, left = 0, right = 0, stop = 0; bool held = false;
     Spring1 sx, sy, drive, push, kick, drop; // springs, so the arms overshoot and settle instead of sliding into place
     V3 fist[2]; Swoosh trail[2];
 } hand_state;
@@ -223,7 +228,7 @@ static void animate_hands(float dt) {
     Hands& h = hand_state;
     V3 right{cosf(p.yaw), 0, -sinf(p.yaw)};
     auto to = [&](float& x, float goal, float rate = 12) { x = lerpf(x, goal, ease(rate, dt)); };
-    if (h.stop > 0) { h.stop -= dt; return; } // hit-stop
+    if (h.stop > 0) { h.stop -= dt; h.held = true; return; } // hit-stop
     float sp = hypotf(p.v.x, p.v.z), wall = dot(k.wall, right), t = p.swing() > 0 ? clampf(p.act_t / p.swing(), 0, 1) : 0;
     h.sx.go(clampf(g.turn_x * 0.02f, -0.06f, 0.06f), 150, 13, dt); h.sy.go(clampf(g.turn_y * 0.018f, -0.05f, 0.05f), 150, 13, dt); h.sway_x = h.sx.x; h.sway_y = h.sy.x;
     to(h.air, p.ground ? 0.f : clampf(-p.v.y * 0.1f, -1, 1), 9);
@@ -263,7 +268,7 @@ static void animate_hands(float dt) {
     const Clip* c = &fist_clip_(n);
     Fists want = sample_fists(*c, at);
     if (flip) want = mirrored(want);
-    if (c != h.clip_ || flip != h.flip || (hit_ && p.act_t < h.act_was)) { for (int i = 0; i < FISTS; i++) h.gap.v[i] = h.now_.v[i] - want.v[i]; h.t = 0; h.secs = melt; }
+    if (c != h.clip_ || flip != h.flip || (hit_ && p.act_t < h.act_was) || h.held) { if (h.held) melt = 0.07f; h.held = false; for (int i = 0; i < FISTS; i++) h.gap.v[i] = h.now_.v[i] - want.v[i]; h.t = 0; h.secs = melt; }
     h.clip_ = c; h.flip = flip; h.act_was = p.act_t;
     h.t = std::min(1.f, h.t + dt / h.secs);
     float left = 1 - h.t * h.t * (3 - 2 * h.t);
@@ -342,7 +347,8 @@ static void animate_stage(float dt) {
     const bool look = false, gloves = g.page == "Loadout", play = g.page == "Home" || g.page.empty(), styles = g.page == "Styles";
     static const char* SHOW[4][3] = {{"jabL0", "jabR0", "hook0"}, {"jabL1", "jabR1", "hook1"}, {"jabL2", "jabR2", "hook2"}, {"jabL3", "jabR3", "hook3"}};
     int blow = int(g.show_off / 0.42f);
-    const Clip* want = g.state == OVER ? &clip("winner") : (gloves || look) && blow < 3 ? &clip(SHOW[save.glove][blow]) : styles ? &clip("winner") : &clip("idle");
+    const Clip& mine = clip("win" + std::to_string(save.victory)); // your victory animation, from the shop
+    const Clip* want = g.state == OVER ? (g.w.winner == ME ? &mine : &clip("win0")) : (gloves || look) && blow < 3 ? &clip(SHOW[save.glove][blow]) : styles ? &mine : &clip("idle");
     if (want != s.clip) { s.clip = want; s.t = 0; Rig first = sample(*want, 0); s.melt.start(first, g.show_off < 2 ? 0.08f : 0.3f); }
     Rig pose = sample(*s.clip, s.t);
     s.melt.go(pose, dt);

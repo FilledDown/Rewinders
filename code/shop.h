@@ -4,9 +4,10 @@
 
 static const V3 SHOP_AT{0, 100, 0}; // far above the maps, where nobody can see it
 static const V3 TILL{7.4f, 0, -2.35f}, FITTING{5.7f, 0.12f, 0.3f}; // where the keeper stands, and where you try things on
-static struct Shop { int shelf = 0, pick[4] = {-1, -1, -1, -1}, greeting = 0; float since = 0, talk = 0, cheer = 9, cam_x = 4.6f, cam_z = 5.4f; std::string says; Figure fig[8]; bool was = false; } shop;
+static struct Shop { int shelf = 0, pick[5] = {-1, -1, -1, -1, -1}, greeting = 0; float since = 0, talk = 0, cheer = 9, cam_x = 4.6f, cam_z = 5.4f; std::string says; Figure fig[FIGHTER_COUNT + 2]; bool was = false; } shop;
 static bool in_shop() { return g.state == MENU && g.page == "Shop"; }
-static V3 plinth(int i) { return {-5.f + i * 2.f, 0.36f, -1.9f}; }
+static V3 plinth(int i) { return {-8.f + i * 1.45f, 0.36f, -1.9f}; }
+constexpr int KEEPER = FIGHTER_COUNT, YOU = FIGHTER_COUNT + 1; // shop.fig: the plinths, then the keeper, then you
 static void say(const std::string& s) { shop.says = s; shop.talk = 0; }
 static const Sky SHOP_SKY = {norm({0.35f, 0.8f, 0.62f}), hex(0xFFD9B0) * 0.75f, hex(0x14101C), hex(0x1C1622), hex(0x6A5A78) * 0.75f, hex(0x4A3428) * 0.7f, 0.004f, V3{1.0f, 0.62f, 0.32f} * 1.7f};
 static const Sky& sky_now() { return in_shop() ? SHOP_SKY : arena.sky; }
@@ -26,12 +27,12 @@ static Mesh make_shop() {
     slab(m, {0, 0.14f, -3.95f}, {9, 0.14f, 0.06f}, dark, ENAMEL); slab(m, {0, 4.55f, -3.9f}, {9, 0.16f, 0.16f}, dark, IRON);
     for (float x : {-6.f, -2.f, 2.f, 6.f}) slab(m, {x, 4.75f, 0}, {0.14f, 0.16f, 5}, dark, IRON);
     std::vector<V3> lights;
-    for (int i = 0; i < 6; i++) { // plinths, each under its own lamp
+    for (int i = 0; i < FIGHTER_COUNT; i++) { // plinths, each under its own lamp
         V3 p = plinth(i);
-        slab(m, {p.x, 0.16f, p.z}, {0.66f, 0.16f, 0.66f}, dark, ENAMEL); slab(m, {p.x, 0.34f, p.z}, {0.58f, 0.02f, 0.58f}, hex(0x8A8794), STONE); slab(m, {p.x, 0.30f, p.z}, {0.675f, 0.018f, 0.675f}, VOLT * 0.8f, GLOW);
+        slab(m, {p.x, 0.16f, p.z}, {0.56f, 0.16f, 0.56f}, dark, ENAMEL); slab(m, {p.x, 0.34f, p.z}, {0.5f, 0.02f, 0.5f}, hex(0x8A8794), STONE); slab(m, {p.x, 0.30f, p.z}, {0.575f, 0.018f, 0.575f}, VOLT * 0.8f, GLOW);
         slab(m, {p.x, 4.15f, p.z + 0.5f}, {0.012f, 0.45f, 0.012f}, INK, IRON); m.add(of(lathe({{0.05f, 0.26f}, {0.28f, 0}, {0.26f, -0.02f}, {0, 0.02f}}, 8, false, plain(dark)), IRON), move({p.x, 3.5f, p.z + 0.5f})); slab(m, {p.x, 3.5f, p.z + 0.5f}, {0.13f, 0.05f, 0.13f}, hex(0xFFC88A), GLOW);
         lights.push_back({p.x, 3.3f, p.z + 0.5f});
-        slab(m, {p.x, 2.0f, -3.96f}, {0.8f, 1.55f, 0.03f}, hex(0x2A2232), ENAMEL); // a panel behind each one
+        slab(m, {p.x, 2.0f, -3.96f}, {0.62f, 1.55f, 0.03f}, hex(0x2A2232), ENAMEL); // a panel behind each one
     }
     // The counter, its till, and the paint on the shelves behind
     slab(m, {7.4f, 0.52f, -1.3f}, {1.55f, 0.52f, 0.36f}, wood, WOOD); slab(m, {7.4f, 1.08f, -1.3f}, {1.65f, 0.05f, 0.46f}, hex(0x8C6446), WOOD); slab(m, {7.4f, 0.96f, -0.93f}, {1.55f, 0.02f, 0.02f}, paint::HOT, GLOW);
@@ -50,8 +51,7 @@ static Mesh make_shop() {
     for (int y = 0; y < 5; y++) for (int x = 0; SIGN[y][x]; x++) if (SIGN[y][x] == '1') slab(m, {-1.3f + x * 0.17f, 4.2f - y * 0.17f - 0.1f, -3.86f}, {0.072f, 0.072f, 0.04f}, paint::HOT, GLOW);
     for (float s : {-1.f, 1.f}) { m.add(of(ring(0.36f, 0.035f, VOLT, 12, 4), GLOW), move({s * 2.2f, 3.8f, -3.86f})); slab(m, move({s * 2.2f, 3.8f, -3.86f}) * rotZ(0.7f) * move({0, 0.12f, 0}), {0.025f, 0.14f, 0.02f}, VOLT, GLOW); }
     lights.push_back({0, 3.6f, -2.6f});
-    // Crates and a rug, so it feels lived in
-    for (auto [x, z, s] : {std::tuple{-8.2f, -3.2f, 0.55f}, {-8.35f, -1.9f, 0.4f}, {-8.1f, 0.2f, 0.5f}}) slab(m, move({x, s, z}) * rotY(x * 3), {s, s, s}, wood, WOOD);
+    // A rug, so it feels lived in
     slab(m, {0, 0.012f, 1.6f}, {4.6f, 0.012f, 1.5f}, hex(0x4A1F38), WOOD); slab(m, {0, 0.014f, 1.6f}, {4.3f, 0.012f, 1.25f}, hex(0x2C1A30), WOOD);
     for (auto& v : m.v) { float l = 0.05f; for (auto& q : lights) { V3 d = q - v.p; float r = len(d); l += std::max(0.15f, dot(d, v.n) / r) * 1.5f / (1 + r * r * 0.5f); } v.lamp = std::min(l, 1.6f); }
     return m;
@@ -62,16 +62,16 @@ static void animate_shop(float dt) {
     if (here && !s.was) {
         static const char* HELLO[4] = {"Back again? Good. Spend something.", "Everything here is looks. Winning is on you.", "Take your time. Yours is running out anyway.", "Coins on the counter, please."};
         say(HELLO[s.greeting++ % 4]); audio::play(audio::DING, 0.8f, 0.8f); s.cam_x = 3; s.cam_z = 7.5f; s.shelf = 0;
-        s.pick[0] = save.style; s.pick[1] = save.paint; s.pick[2] = save.trail; s.pick[3] = save.finisher;
+        s.pick[0] = save.style; s.pick[1] = save.paint; s.pick[2] = save.trail; s.pick[3] = save.finisher; s.pick[4] = save.victory;
     }
     s.was = here;
     if (!here) return;
     s.since += dt; s.talk += dt; s.cheer += dt;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < FIGHTER_COUNT + 2; i++) {
         Figure& f = s.fig[i];
         f.idle += dt;
-        const bool keeper = i == 6, chosen = i == s.pick[0] && s.shelf == 0;
-        const Clip* want = keeper ? &clip(s.cheer < 1.3f ? "hook0" : "winner") : chosen && fmodf(s.since, 3) < 0.9f ? &clip(fmodf(s.since, 3) < 0.45f ? "jabL0" : "jabR0") : i == 7 && s.cheer < 1.2f ? &clip("winner") : &clip("idle");
+        const bool keeper = i == KEEPER, chosen = i == s.pick[0] && s.shelf == 0;
+        const Clip* want = keeper ? &clip(s.cheer < 1.3f ? "hook0" : "winner") : chosen && fmodf(s.since, 3) < 0.9f ? &clip(fmodf(s.since, 3) < 0.45f ? "jabL0" : "jabR0") : i == YOU && s.shelf == 4 ? &clip("win" + std::to_string(std::max(0, s.pick[4]))) : i == YOU && s.cheer < 1.2f ? &clip("win" + std::to_string(save.victory)) : &clip("idle");
         if (want != f.base) { f.base = want; f.over_t = 0; f.body.start(sample(*want, 0), 0.2f); }
         f.over_t += dt;
         Rig pose = sample(*want, want->loop ? f.idle + i * 0.37f : f.over_t);
@@ -79,29 +79,23 @@ static void animate_shop(float dt) {
         for (int n = 0; n < 3; n++) f.rig.q[TAIL_A + n] = about({1, 0, 0}, -0.06f - 0.03f * sinf(g.time * 1.3f - n + i));
     }
     // The camera strolls over to whatever you are looking at
-    float x = s.shelf ? 4.7f : plinth(std::max(0, s.pick[0])).x - 1.05f;
+    float x = s.shelf ? 4.7f : std::max(-6.8f, plinth(std::max(0, s.pick[0])).x - 1.05f); // never into the wall
     s.cam_x = lerpf(s.cam_x, x, ease(3.2f, dt)); s.cam_z = lerpf(s.cam_z, s.shelf ? 4.6f : 3.6f, ease(3.2f, dt));
 }
 template <class F> static void draw_shop(F f) {
     f(models.shop, move(SHOP_AT), Look{});
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < FIGHTER_COUNT; i++) {
         Look l{PAINTS[save.paint], bright_of(PAINTS[save.paint]), i == shop.pick[0] && !shop.shelf ? 0.7f : 0.2f};
         draw_figure(i, move(SHOP_AT + plinth(i)) * rotY(PI + 0.25f * sinf(g.time * 0.4f + i)), shop.fig[i], -1, l, false, f);
     }
     Look k{hex(0xE0A81E), hex(0xFFC860), 0.4f};
-    draw_figure(4, move(SHOP_AT + TILL) * rotY(PI + 0.25f), shop.fig[6], -1, k, false, f);
+    draw_figure(4, move(SHOP_AT + TILL) * rotY(PI + 0.25f), shop.fig[KEEPER], -1, k, false, f);
     V3 c = PAINTS[std::max(0, shop.pick[1])];
-    draw_figure(save.style, move(SHOP_AT + FITTING) * rotY(PI + 0.2f + (shop.shelf ? 0.5f * sinf(g.time * 0.6f) : 0)), shop.fig[7], save.glove, Look{c, bright_of(c), 0.5f}, false, f);
-}
-static V3 trail_colour(int t, V3 own) {
-    if (t == 1) return {1, 0.72f, 0.2f};
-    if (t == 2) return {0.7f, 0.95f, 1};
-    if (t == 3) { float h = fmodf(g.time * 0.5f, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return mix({c(0), c(4), c(2)}, {1, 1, 1}, 0.15f); }
-    return bright_of(own);
+    draw_figure(save.style, move(SHOP_AT + FITTING) * rotY(PI + 0.2f + (shop.shelf ? 0.5f * sinf(g.time * 0.6f) : 0)), shop.fig[YOU], save.glove, Look{c, bright_of(c), 0.5f}, false, f);
 }
 static void streak(V3 a, V3 b, float w, V3 c, float alpha);
 static void shop_effects() { // the trail you are looking at, wound round you
-    if (shop.shelf != 2 || shop.pick[2] == 4) return;
+    if (shop.shelf != 2 || shop.pick[2] == TRAIL_NONE) return;
     V3 c = trail_colour(shop.pick[2], PAINTS[save.paint]) * 1.6f;
     for (int s = 0; s < 2; s++) for (int k = 0; k < 40; k++) {
         auto at = [&](int n) { float u = n / 40.f, a = g.time * 2.4f - u * 7 + s * PI; return SHOP_AT + FITTING + V3{cosf(a) * 0.7f, 0.25f + u * 1.7f, sinf(a) * 0.7f}; };

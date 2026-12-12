@@ -14,15 +14,23 @@ static std::vector<Shard> shards;
 static Trail trails[PLAYERS];
 
 static V3 bright_of(V3 c) { float m = std::max(c.x, std::max(c.y, c.z)); return mix(c * (1 / std::max(m, 0.05f)), {1, 1, 1}, 0.2f); }
-static const char* TRAILS[5] = {"Your colour", "Gold", "Frost", "Rainbow", "None"};
-static V3 bright(int i) {
-    int t = g.w.pl[i].trail;
-    if (t == 1) return {1, 0.72f, 0.2f};
-    if (t == 2) return {0.7f, 0.95f, 1};
-    if (t == 3) { float h = fmodf(g.time * 0.5f + i * 0.13f, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return mix({c(0), c(4), c(2)}, {1, 1, 1}, 0.15f); }
-    return bright_of(tint(i));
+static const char* TRAILS[TRAIL_COUNT] = {"Your colour", "Gold", "Frost", "Rainbow", "None", "Ember", "Toxic", "Void", "Static", "Clockwork"};
+static V3 trail_colour(int t, V3 own, float seed = 0) { // the light a fighter's trail and fists leave
+    const float k = g.time + seed;
+    switch (t) {
+    case 1: return {1, 0.72f, 0.2f};
+    case 2: return {0.7f, 0.95f, 1};
+    case 3: { float h = fmodf(k * 0.5f, 1) * 6; auto c = [&](float o) { return clampf(fabsf(fmodf(h + o, 6.f) - 3) - 1, 0, 1); }; return mix({c(0), c(4), c(2)}, {1, 1, 1}, 0.15f); }
+    case 5: return V3{1, 0.34f + 0.16f * sinf(k * 17), 0.08f} * (0.85f + 0.25f * sinf(k * 29)); // flickers like a fire
+    case 6: return V3{0.55f, 1, 0.15f} * (0.8f + 0.25f * sinf(k * 6));
+    case 7: return V3{0.5f, 0.18f, 1} * (0.7f + 0.3f * sinf(k * 2));
+    case 8: return fmodf(k * 23.7f, 1) < 0.5f ? V3{1, 1, 1} : V3{0.45f, 0.85f, 1}; // crackles
+    case 9: return V3{1, 0.78f, 0.36f} * (0.65f + 0.6f * expf(-fmodf(k, 1) * 6)); // brightens on every tick of a second
+    }
+    return bright_of(own);
 }
-static float heat_of(const Player& p) { return p.trail == 4 ? 0.f : p.k.dash_t < 0.3f ? 1.f : smooth(10, 15, len(p.v)); }
+static V3 bright(int i) { return trail_colour(g.w.pl[i].trail, tint(i), i * 0.13f); }
+static float heat_of(const Player& p) { return p.trail == TRAIL_NONE ? 0.f : p.k.dash_t < 0.3f ? 1.f : smooth(10, 15, len(p.v)); }
 static void ring(V3 p, V3 n, float to, V3 c, float life = 0.4f) {
     n = norm(n);
     V3 x = norm(cross(n, fabsf(n.y) > 0.8f ? V3{1, 0, 0} : V3{0, 1, 0}));

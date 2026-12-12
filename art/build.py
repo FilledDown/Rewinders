@@ -2,7 +2,7 @@
 # Builds every fighter, weapon and animation, saves rewinders.blend to look at and change, and writes art.bin, which goes inside the game.
 import bpy, bmesh, sys, os, struct, math
 here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, here)
-import body, fighters, moves, fight
+import body, fighters, moves, fight, victory
 from body import BONES, PARENT, HEAD, END, MATS, G
 from mathutils import Quaternion, Vector
 from mathutils.bvhtree import BVHTree
@@ -97,7 +97,7 @@ def spread(p):  # shares each bend between neighbouring bones, the way a real sp
         p["knuc" + L] = (0, 0, 80 * s); p["tip" + L] = (0, 0, 92 * s)
     p["loc"] = tuple(v * 1.2 for v in p.get("loc", (0, 0, 0)))
     return p
-GROUNDED = {"idle", "walk", "land", "stun", "block", "kick", "phase", "winner"} | {f"{n}{g}" for n in ("jabL", "jabR", "hook", "smash", "charge") for g in range(4)}
+GROUNDED = {"idle", "walk", "land", "stun", "block", "kick", "phase", "winner"} | set(victory.CLIPS) | {f"{n}{g}" for n in ("jabL", "jabR", "hook", "smash", "charge") for g in range(4)}
 def lowest(hip, rot):  # the height of the lower foot
     at, turned, low = {}, {}, 9
     for i, b in enumerate(BONES):
@@ -109,7 +109,7 @@ def lowest(hip, rot):  # the height of the lower foot
     return low
 arm.animation_data_create()
 clips = []
-for name, (secs, loop, keys) in {**moves.CLIPS, **fight.CLIPS}.items():
+for name, (secs, loop, keys) in {**moves.CLIPS, **fight.CLIPS, **victory.CLIPS}.items():
     act = bpy.data.actions.new(name); act.use_fake_user = True; arm.animation_data.action = act
     last = {}
     for t, pose in keys:

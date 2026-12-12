@@ -16,6 +16,7 @@ static int self_test() {
     FILE* log; fopen_s(&log, (test_dir + "\\log.txt").c_str(), "w");
     if (!log) return 1;
     bool ok = true;
+    save.signed_in = 1;
     auto check = [&](bool good, const char* what) { fprintf(log, "%s  %s\n", good ? "ok  " : "FAIL", what); fflush(log); ok &= good; };
 
     // --- rules
@@ -367,7 +368,8 @@ static int self_test() {
     snap("01-menu");
     save.kills = 130; save.xp = 900; save.with[0] = 90;
     save.coins = 1240; save.styles = 0x1595; save.form = 8;
-    for (int t = 0; t < 8; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    save.signed_in = 0; for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); save.signed_in = 1;
+    for (int t = 0; t < 7; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
     for (int k = SETUP_FIND; k <= SETUP_FRIENDS; k++) { g.tab = 0; setup = k; setup_t = 0; for (int i = 0; i < 60; i++) frame_(); snap("02-setup" + std::to_string(k)); }
     setup = SETUP_NONE;
     g.tab = 2; roll(); for (int i = 0; i < 100; i++) frame_(); snap("17-roll-a"); for (int i = 0; i < 280; i++) frame_(); snap("17-roll-b");
@@ -406,18 +408,22 @@ static int self_test() {
     { // how far any joint turns in one frame, over twenty seconds of bots fighting
         std::vector<float> turns_;
         Rig old[PLAYERS]; bool had[PLAYERS] = {};
+        float worst_seen = 0; int worst_bone = 0, worst_act = 0; std::string worst_clip;
         for (int i = 0; i < 1200 && g.state == PLAY; i++) {
             frame_();
             for (int k = 0; k < PLAYERS; k++) {
                 const Player& p = g.w.pl[k];
                 if (!p.alive || p.age < 0.5f) { had[k] = false; continue; }
-                for (int b = 0; b < BONES && had[k]; b++) { Quat d = figures[k].rig.q[b] * conj(old[k].q[b]); turns_.push_back(2 * acosf(clampf(fabsf(d.w), 0, 1)) * 180 / PI); }
+                for (int b = 0; b < BONES && had[k]; b++) {
+                    Quat d = figures[k].rig.q[b] * conj(old[k].q[b]); const float a = 2 * acosf(clampf(fabsf(d.w), 0, 1)) * 180 / PI; turns_.push_back(a);
+                    if (a > worst_seen) { worst_seen = a; worst_bone = b; worst_act = p.act; worst_clip.clear(); for (auto& [n, c] : art.clips) if (&c == figures[k].base) worst_clip = n; }
+                }
                 old[k] = figures[k].rig; had[k] = true;
             }
         }
         std::sort(turns_.begin(), turns_.end());
         float usual = turns_.empty() ? 0 : turns_[turns_.size() / 2], fast = turns_.empty() ? 0 : turns_[size_t(turns_.size() * 0.999)], worst = turns_.empty() ? 0 : turns_.back();
-        fprintf(log, "      joints turn %.1f degrees a frame, 999 in 1000 under %.0f, worst %.0f\n", usual, fast, worst);
+        fprintf(log, "      joints turn %.1f degrees a frame, 999 in 1000 under %.0f, worst %.0f (bone %d, %s, act %d)\n", usual, fast, worst, worst_bone, worst_clip.c_str(), worst_act);
         check(turns_.size() > 10000 && fast < 45 && worst < 160, "animations never snap");
     }
     // Trails: wait for someone to get going, then look at them from the side

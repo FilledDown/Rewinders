@@ -1,12 +1,21 @@
 # The fighting animations. Every blow winds up, snaps out fast, hangs for a moment, then recovers.
+import math
 from moves import mix, flip, stand, STAND, GUARD, CLIPS, FALL_A, TUCK
 
 def ease(a, b, t):  # part of the way (or past) from one pose to another
     z = (0, 0, 0)
     return {k: tuple(x + (y - x) * t for x, y in zip(a.get(k, z), b.get(k, z))) for k in set(a) | set(b)}
+# How far through the strike each part of the body is at the halfway point. The hips and legs lead, the chest follows,
+# the upper arm comes next and the forearm unfolds last, so the fist travels in a curve and snaps out at the end.
+LEAD = {"loc": .7, "hips": .78, "thighL": .75, "thighR": .75, "shinL": .7, "shinR": .7, "footL": .7, "footR": .7, "chest": .62, "head": .45, "armL": .5, "armR": .5, "foreL": .18, "foreR": .18}
+def arc(a, b):
+    z = (0, 0, 0)
+    return {k: tuple(x + (y - x) * LEAD.get(k, .5) for x, y in zip(a.get(k, z), b.get(k, z))) for k in set(a) | set(b)}
 def blow(secs, wind, out, after=None, t=(.15, .31, .46, .68), end=STAND):
     """t: when it is wound up, when it lands, how long it hangs, and the follow-through."""
-    return (secs, False, [(0, ease(STAND, wind, .55)), (t[0] * secs, wind), (t[1] * secs, out), (t[2] * secs, ease(wind, out, 1.07)), (t[3] * secs, after or ease(out, end, .6)), (secs, end)])
+    after = after or ease(out, end, .6)
+    return (secs, False, [(0, ease(STAND, wind, .4)), (t[0] * .55 * secs, ease(STAND, wind, .88)), (t[0] * secs, wind), ((t[0] + (t[1] - t[0]) * .55) * secs, arc(wind, out)), (t[1] * secs, out),
+        (t[2] * secs, ease(wind, out, 1.07)), (t[3] * secs, after), ((t[3] + (1 - t[3]) * .55) * secs, ease(after, end, 1.08)), (secs, end)])  # ...and it settles just past rest before it stops
 LUNGE = dict(thighL=(44, 10, -8), shinL=(-44, 0, 0), footL=(2, 0, 4), thighR=(-34, -8, 10), shinR=(-18, 0, 0), footR=(6, 0, 0))
 PIVOT = dict(thighL=(30, 6, -8), shinL=(-36, 0, 0), thighR=(-26, 16, 8), shinR=(-30, 0, 0), footR=(-14, 0, 0))
 SQUAT = dict(thighL=(62, 6, -14), shinL=(-74, 0, 0), footL=(14, 0, 4), thighR=(34, -8, 16), shinR=(-84, 0, 0), footR=(44, 0, 0))
@@ -75,7 +84,15 @@ for g, js in enumerate(((jab0, cross0, hook0, smash0), (jabL1, jabR1, hook1, sma
     for n, c in zip(("jabL", "jabR", "hook", "smash"), js): CLIPS[f"{n}{g}"] = c
 for g, w in enumerate((WIND0, WIND1, WIND2, WIND3)): CLIPS[f"charge{g}"] = (.5, True, [(0, w), (.25, mix(w, dict(chest=tuple(v * 1.07 for v in w["chest"])))), (.5, w)])
 bounce = S(loc=(0, -.02, -.01), chest=(-7, 9, 0), armL=(43, 6, -11), armR=(30, -4, 13), thighL=(19, 8, -9), shinL=(-20, 0, 0), thighR=(-11, -10, 11), shinR=(-18, 0, 0), footR=(22, 0, -6))
-CLIPS.update({"idle": (.84, True, [(0, STAND), (.4, bounce), (.84, STAND)]), "kick": kick, "rush": rush, "dive": dive, "riser": riser, "ricochet": ricochet, "phase": phase,
+def idle_keys():  # four bounces, the weight drifting from foot to foot and the guard breathing with it
+    keys = []
+    for i in range(9):
+        k = i % 8; drift = math.sin(k / 8 * math.tau); up = i % 2 == 0
+        p = mix(STAND if up else bounce, dict(hips=(-2, -26 + 5 * drift, 2 * drift), head=(6 - 2 * drift, 17 - 6 * drift, 0), loc=(.025 * drift, -.07 if up else -.095, 0)))
+        p["armL"] = (40 + 6 * drift, 6, -12); p["armR"] = (26 - 5 * drift, -4, 14)
+        keys.append((i * .21, p))
+    return keys
+CLIPS.update({"idle": (1.68, True, idle_keys()), "kick": kick, "rush": rush, "dive": dive, "riser": riser, "ricochet": ricochet, "phase": phase,
     "block": (1.2, True, [(0, GUARD), (.6, mix(GUARD, dict(loc=(0, -.135, 0)))), (1.2, GUARD)]),
     "winner": (3, True, [(0, WINNER), (1.5, mix(WINNER, dict(chest=(8, 2, 0), head=(9, 6, -6), loc=(.01, -.015, 0)))), (3, WINNER)])})
 
@@ -88,8 +105,12 @@ def swap(p): return fp((-p[6],) + tuple(p[7:12]), (-p[0],) + tuple(p[1:6]), (p[1
 nL, nR = hand(-.17, -.205, -.37), hand(.185, -.225, -.335)
 N = fp(nL, nR)
 def part(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
+def bend(wind, out):  # halfway through a blow: the fist has moved across and up, but stays close until the arm snaps straight
+    w = [.55, .62, .28, .7, .7, .5]
+    return tuple(a + (b - a) * (w[i % 6] if i < 12 else .4) for i, (a, b) in enumerate(zip(wind, out)))
 def swing(wind, out, follow=None, t=(.14, .31, .45, .68)):
-    return (1, False, [(0, part(N, wind, .5)), (t[0], wind), (t[1], out), (t[2], part(wind, out, 1.05)), (t[3], follow or part(out, N, .55)), (1, N)])
+    follow = follow or part(out, N, .55)
+    return (1, False, [(0, part(N, wind, .5)), (t[0], wind), ((t[0] + t[1]) / 2, bend(wind, out)), (t[1], out), (t[2], part(wind, out, 1.05)), (t[3], follow), (t[3] + (1 - t[3]) * .55, part(follow, N, 1.06)), (1, N)])
 def both(x, y, z, roll=40, pole=35, cam=(0, 0, 0)): return fp(hand(-x, y, z, roll, pole), hand(x, y, z, roll, pole), cam)
 FP = {
     "idle": (1.7, True, [(0, N), (.8, fp(hand(-.168, -.193, -.375), hand(.183, -.234, -.33)))]),

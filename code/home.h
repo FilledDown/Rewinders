@@ -147,6 +147,32 @@ static void draw_setup() {
     reveal(from, t, 8, 26);
 }
 
+// --- signing in: the name everyone sees over your head ---------------------------------------------
+static bool profile_open = false;
+static void draw_sign_in(float t) {
+    const bool editing = save.signed_in != 0;
+    ui_rect(0, 0, VW, VH, {0.025f, 0.025f, 0.03f, editing ? 0.94f : 1});
+    for (int k = -4; k < 30; k++) { float sx = k * 70 + fmodf(g.time * 12, 70.f); ui_tri(sx, VH, sx + 26, VH, sx + 326, 0, {1, 1, 1, 0.014f}); ui_tri(sx, VH, sx + 326, 0, sx + 300, 0, {1, 1, 1, 0.014f}); }
+    logo(VW / 2 - 280, 120, 11, editing ? 9 : t);
+    size_t from = ui.size();
+    const float w = 560, x = VW / 2 - w / 2, y = 290;
+    card_back(x, y, w, 300, 0.5f, ACCENT);
+    ink(BIG, x + 30, y + 24, 38, editing ? "YOUR PROFILE" : "SIGN IN", WHITE);
+    ink(SMALL, x + 32, y + 72, 16, "Pick the name everyone sees over your head.", SOFT);
+    if (typing.empty() && t < 0.1f) typing = "signname"; // the cursor is already in the box
+    for (char& c : save.name) if (c == ' ') c = '_';
+    text_box("signname", x + 30, y + 112, w - 60, save.name, 12, "Your name", false);
+    const bool good = save.name.size() >= 3;
+    ink(SMALL, x + 32, y + 160, 13, good ? std::to_string(save.name.size()) + " of 12 letters" : "At least 3 letters", good ? SOFT : Col{1, 0.45f, 0.4f});
+    // a little card of how you'll look to everyone else
+    const Col me = raw(PAINTS[save.paint]);
+    block(x + 32, y + 196, 26, me, blend(me, LINE, 0.5f)); ink(SMALL, x + 74, y + 196, 18, save.name.empty() ? "..." : save.name, WHITE); ink(SMALL, x + 74, y + 218, 13, "Level " + std::to_string(level()) + (save.title ? "   " + std::string(FEATS[save.title - 1].name) : ""), SOFT);
+    const bool go = big_button("signgo", x + w - 230, y + 196, 200, 64, editing ? "SAVE" : "PLAY", 30, ACCENT, good) || (good && hit[VK_RETURN]);
+    para(x, y + 320, 13, w, "Your name and progress are kept on this PC. Online accounts, so they follow you to any computer, come later.", SOFT);
+    if (editing && button("signback", VW - 168, 112, 120, 40, "Back   Esc", 16, false) || (editing && hit[VK_ESCAPE])) { profile_open = false; typing.clear(); }
+    reveal(from, t, 0, 0);
+    if (go) { save.signed_in = 1; profile_open = false; typing.clear(); write_save(); audio::play(audio::OK, 0.7f); }
+}
 // --- home --------------------------------------------------------------------------------------
 static void page_home(float t) {
     daily_check();
@@ -182,7 +208,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 0.8", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "BLOCK PARTY", WHITE); para(x + 14, yy + 68, 14, w - 28, "New fighters, real weight in every blow, a soundtrack.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 0.9", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "READY TO FIGHT", WHITE); para(x + 14, yy + 68, 14, w - 28, "Four new fighters, ten victory animations, ten of everything.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -192,7 +218,8 @@ static void page_home(float t) {
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
-    {"11 December 2026", "0.8  BLOCK PARTY", {"Every fighter rebuilt from blocks.", "Blows have weight now: a wind-up, the drive, the follow-through.", "Landing a hit freezes both of you for a beat, then knocks them back.", "Recorded sounds and a real soundtrack.", "Find Match and Practice ask what you want to play.", "Daily jobs, a featured mode and a deal every day."}},
+    {"12 December 2026", "0.9  READY TO FIGHT", {"Ten of everything in the shop, and Victories: ten animations for when you win.", "Four new fighters: Static, Ronin, Monarch and Vandal.", "Smoother blows: the hips lead, the fist arcs and snaps out, then settles.", "Sign in with your name. Everyone's name floats over their head.", "Hints while you play, until you've got the hang of it.", "C slides. Shift dashes in the air. Settings and Progress, tidied up."}},
+    {"11 December 2026", "0.8  BLOCK PARTY", {"Every fighter rebuilt from blocks, with hit-stop and real sound.", "Find Match and Practice ask what you want to play.", "Daily jobs, a featured mode and a deal every day.", "", "", ""}},
     {"10 December 2026", "0.7  COINS, ROLLS AND STYLES", {"Coins for every fight you win, spent in the shop.", "A roll every ten kills. Sixteen styles, five tiers.", "Leagues: your best style decides who you meet.", "", "", ""}},
     {"10 December 2026", "0.6  NIGHT ARENAS", {"Terminus and Skyline after dark.", "Attacks that change with how you move: rush, dive, riser, ricochet, phase.", "Rewind echoes that repeat your hits.", "", "", ""}},
 };
@@ -202,7 +229,7 @@ static void page_community(float t) {
     ink(BIG, 48, 112, 48, "COMMUNITY", WHITE); ink(SMALL, 50, 166, 17, "What's new, what's on today, and where to find everyone else.", SOFT);
     reveal(from, t, 0);
     float y = 214; // news, newest first
-    for (int n = 0; n < 3; n++) {
+    for (int n = 0; n < 4; n++) {
         from = ui.size();
         const News& e = NEWS[n];
         int lines = 0; for (auto* l : e.lines) lines += *l ? 1 : 0;

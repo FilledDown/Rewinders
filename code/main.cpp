@@ -259,7 +259,7 @@ static void react(const Event& e) {
     }
 }
 // How a beaten toy comes apart. The winner chooses.
-static const char* FINISHERS[4] = {"Shards", "Burst", "Stopwatch", "Rewound"};
+static const char* FINISHERS[FINISHER_COUNT] = {"Shards", "Burst", "Stopwatch", "Rewound", "Confetti", "Lightning", "Implode", "Ink", "Spiral", "Jackpot"};
 static void finish(const Corpse& q) {
     V3 at = q.p + V3{0, 1, 0};
     auto any = [](float a) { return V3{rng.in(-a, a), rng.in(-a, a), rng.in(-a, a)}; };
@@ -267,7 +267,26 @@ static void finish(const Corpse& q) {
     if (q.finisher == 1) for (int i = 0; i < int(50 * std::max(0.3f, save.fx)); i++) shard(at + any(0.3f), any(4) + V3{0, 4, 0}, bright_of(PAINTS[rng.below(PAINT_COUNT)]), rng.in(0.08f, 0.2f), rng.in(0.6f, 1.2f));
     else if (q.finisher == 2) { for (V3 n : {V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1}}) ring(at, n, 1.6f, {1.8f, 1.2f, 0.4f}, 0.6f); for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.3f), any(4) + V3{0, 3, 0}, rng.f() * 6, rng.in(-15, 15), rng.in(1.2f, 2.2f), 0.09f, paint::BRASSY, i % 3 == 0}); }
     else if (q.finisher == 3) { for (int i = 0; i < 14; i++) { V3 p = q.p + any(0.5f); p.y = q.p.y; g.beams.push_back({p, p + V3{0, rng.in(1.5f, 4), 0}, bright_of(q.paint) * 1.5f, 0.05f, 0.6f, 0.6f}); } ring(q.p + V3{0, 0.1f, 0}, {0, 1, 0}, 1.8f, bright_of(q.paint), 0.6f); for (int i = 0; i < 16; i++) shard(at + any(0.6f), V3{0, rng.in(2, 5), 0}, bright_of(q.paint), 0.14f, 0.7f); }
-    else { for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.25f), q.v * 0.5f + any(3) + V3{0, 3, 0}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? q.paint : paint::BRASSY, i == 0}); spray(at, {1.6f, 1.2f, 0.5f}, 18, 5, 0.04f, 0.6f); }
+    else if (q.finisher == 3) { for (int i = 0; i < 12; i++) g.chunks.push_back({at + any(0.25f), q.v * 0.5f + any(3) + V3{0, 3, 0}, rng.f() * 6, rng.in(-12, 12), rng.in(1.6f, 3), rng.in(0.07f, 0.17f), i % 3 ? q.paint : paint::BRASSY, i == 0}); spray(at, {1.6f, 1.2f, 0.5f}, 18, 5, 0.04f, 0.6f); }
+    else if (q.finisher == 4) { // confetti: paper of every colour, fluttering down
+        for (int i = 0; i < 60; i++) g.bits.push_back({at + any(0.3f), any(3) + V3{0, rng.in(4, 7), 0}, bright_of(PAINTS[rng.below(PAINT_COUNT)]) * 1.4f, rng.in(1.2f, 2), 2, rng.in(0.03f, 0.06f), 5});
+        sound(audio::DING, at, 0.6f, 1.3f);
+    } else if (q.finisher == 5) { // lightning: a crooked bolt from the sky
+        V3 top = q.p + V3{rng.in(-1, 1), 9, rng.in(-1, 1)}, was = top;
+        for (int k = 1; k <= 9; k++) { V3 p = mix(top, at, k / 9.f) + (k < 9 ? V3{rng.in(-0.5f, 0.5f), 0, rng.in(-0.5f, 0.5f)} : V3{}); g.beams.push_back({was, p, {1.6f, 1.9f, 3}, 0.09f, 0.35f, 0.35f}); was = p; }
+        ring(q.p + V3{0, 0.05f, 0}, {0, 1, 0}, 2.4f, {1.4f, 1.8f, 3}, 0.5f); spray(at, {1.6f, 1.9f, 3}, 30, 7, 0.04f, 0.5f); sound(audio::BOOM, at, 1, 1.5f);
+    } else if (q.finisher == 6) { // implode: everything rushes into a point, then a flash
+        for (int i = 0; i < 40; i++) { V3 d = norm(any(1)); shard(at + d * 1.6f, d * -3.2f, bright_of(q.paint), 0.12f, 0.5f); }
+        ring(at, g.cam - at, 0.4f, {2, 2, 2}, 0.5f); ring(at, g.cam - at, 2.2f, bright_of(q.paint) * 1.5f, 0.3f);
+    } else if (q.finisher == 7) { // ink: a splash of black that stains the floor
+        spray(at, {0.03f, 0.03f, 0.04f}, 40, 5, 0.12f, 0.9f, -0.2f);
+        for (int i = 0; i < 3; i++) ring(q.p + V3{0, 0.03f, 0}, {0, 1, 0}, 0.8f + i * 0.6f, {0.15f, 0.15f, 0.2f}, 0.8f);
+    } else if (q.finisher == 8) { // spiral: shards climbing a corkscrew
+        for (int i = 0; i < 36; i++) { float a = i * 0.55f, y = i * 0.07f; shard(q.p + V3{cosf(a) * 0.6f, y, sinf(a) * 0.6f}, V3{-sinf(a) * 2, 3, cosf(a) * 2}, i % 2 ? bright_of(q.paint) : V3{1, 1, 1}, 0.11f, 0.4f + i * 0.02f); }
+    } else { // jackpot: a fountain of coins
+        for (int i = 0; i < 22; i++) g.chunks.push_back({at + any(0.2f), any(2.5f) + V3{0, rng.in(4, 7), 0}, rng.f() * 6, rng.in(-14, 14), rng.in(1.6f, 2.6f), 0.11f, paint::BRASSY, false});
+        sound(audio::COINS, at, 1); sound(audio::DING, at, 0.7f, 1.5f);
+    }
 }
 static Input my_input() {
     Input c;
@@ -277,7 +296,7 @@ static Input my_input() {
     c.z = float(keys['W'] || keys[VK_UP]) - float(keys['S'] || keys[VK_DOWN]);
     c.fire = keys[VK_LBUTTON] || g.latch.fire;
     c.jump = keys[VK_SPACE] || g.latch.jump;
-    c.slide = keys[VK_SHIFT] || keys[VK_CONTROL] || keys['C'] || g.latch.slide;
+    c.slide = keys[VK_CONTROL] || keys['C'] || (keys[VK_SHIFT] && !g.w.pl[ME].ground) || g.latch.slide; // C slides; Shift only dashes, in the air
     c.rewind = keys['Q'] || g.latch.rewind;
     c.kick = keys['E'] || keys['V'] || keys[VK_XBUTTON1] || g.latch.kick;
     c.block = keys[VK_RBUTTON] || g.latch.block;
@@ -333,7 +352,7 @@ static void update(float real) {
         g.turn_y = lerpf(g.turn_y, clampf(mdy * 0.0021f * save.sens / std::max(real, 0.001f), -9, 9), ease(14, real));
         float sens = 0.0021f * save.sens;
         if (me_alive() || w.countdown > 0) { g.yaw = wrap(g.yaw - mdx * sens); g.pitch = clampf(g.pitch - mdy * sens, -1.5f, 1.5f); }
-        g.latch.fire |= hit[VK_LBUTTON]; g.latch.jump |= hit[VK_SPACE]; g.latch.slide |= hit[VK_SHIFT] || hit[VK_CONTROL] || hit['C'];
+        g.latch.fire |= hit[VK_LBUTTON]; g.latch.jump |= hit[VK_SPACE]; g.latch.slide |= hit[VK_CONTROL] || hit['C'] || (hit[VK_SHIFT] && !g.w.pl[ME].ground);
         g.latch.rewind |= hit['Q']; g.latch.kick |= hit['E'] || hit['V'] || hit[VK_XBUTTON1]; g.latch.block |= hit[VK_RBUTTON]; g.latch.power |= hit['F'];
         bool choosing = !me_alive() || w.countdown > 0;
         for (int k = 0; k < 4; k++) if (choosing && hit['1' + k]) { save.glove = k; write_save(); audio::play(audio::CLICK); }
@@ -616,6 +635,28 @@ static void find_step(float real) {
     if (searching > 5) { searching = -1; guest.close(); ranked = true; host_match(); }
 }
 
+// The first thing you see: the logo stacks itself up while the game loads behind it.
+static void loading_frame(float progress) {
+    if (testing) return;
+    static const double start = now();
+    MSG m; while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+    const float t = float(now() - start);
+    g.time = t; VW = VH * W / H; ui.clear(); ui_dt = 1 / 60.f;
+    ui_rect(0, 0, VW, VH, {0.03f, 0.03f, 0.035f, 1});
+    for (int k = -4; k < 30; k++) { float sx = k * 70 + fmodf(t * 12, 70.f); ui_tri(sx, VH, sx + 26, VH, sx + 326, 0, {1, 1, 1, 0.014f}); ui_tri(sx, VH, sx + 326, 0, sx + 300, 0, {1, 1, 1, 0.014f}); }
+    logo(VW / 2 - 280, VH / 2 - 110, 11, t);
+    const int N = 24, done = int(progress * N);
+    for (int k = 0; k < N; k++) {
+        const bool on = k < done, next = k == done;
+        const float lift = next ? -4 - 4 * sinf(t * 10) : 0;
+        block(VW / 2 - N * 11 + k * 22, VH / 2 + 50 + lift, 16, on ? ACCENT : next ? Col{0.5f, 0.55f, 0.3f} : Col{0.15f, 0.15f, 0.17f}, on ? Col{0.42f, 0.55f, 0.06f} : Col{0.07f, 0.07f, 0.08f});
+    }
+    static const char* TIPS[] = {"Every kill winds your clock back up.", "Rewinding leaves an echo that repeats your hits.", "A kick breaks a block.", "Slide into someone, then click: riser.", "Today's featured mode pays half again."};
+    ink(SMALL, VW / 2, VH / 2 + 100, 16, TIPS[(GetTickCount() / 60000) % 5], SOFT, 1);
+    ink(SMALL, VW / 2, VH - 64, 13, progress < 1 ? "Loading" : "Ready", fade(WHITE, 0.45f + 0.25f * sinf(t * 4)), 1);
+    flush_ui();
+    SwapBuffers(dc);
+}
 static void load_map(int map) { // shortcut: the old map's mesh stays on the graphics card (a few MB), free it if there are ever many maps
     build_arena(map);
     if (testing && !p_ui.id) return;
@@ -636,11 +677,14 @@ static void setup_graphics() {
     stream(vao_fx, vbo_fx, sizeof(FxVtx), {3, 4, 2});
     stream(vao_ui, vbo_ui, sizeof(UiVtx), {2, 2, 4});
     make_fonts();
+    loading_frame(0.1f);
     load_art();
+    loading_frame(0.45f);
     Mesh train = make_train(), cube;
     slab(cube, V3{}, {0.5f, 0.5f, 0.5f}, PAINT, ENAMEL);
     models.train = make_batch(train); models.cube = make_batch(cube);
     Mesh room = make_shop(); models.shop = make_batch(room);
+    loading_frame(0.6f);
     glBindVertexArray(0);
     glGenTextures(1, &shadow_tex); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW, SHADOW, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
@@ -672,7 +716,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
     load_save();
     build_arena(save.map);
-    open_window();
+    open_window(save.full != 0);
     if (testing) { W = 1600; H = 900; }
     setup_graphics();
     load_map(save.map);
@@ -682,7 +726,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     SystemParametersInfo(SPI_GETSTICKYKEYS, sizeof sticky, &sticky, 0);
     quiet = sticky;
     if (!(quiet.dwFlags & SKF_STICKYKEYSON)) { quiet.dwFlags &= ~(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY); SystemParametersInfo(SPI_SETSTICKYKEYS, sizeof quiet, &quiet, 0); }
+    loading_frame(0.7f);
     audio::start();
+    draw_icons(); // every menu picture, drawn once now so the menus open instantly
+    for (double begun = now(); running && (!audio::ready || now() - begun < 1.4); ) loading_frame(0.8f + 0.2f * std::min(1.f, float(now() - begun) / 1.4f) * (audio::ready ? 1.f : 0.9f));
+    loading_frame(1);
     to_menu();
     double last = now();
     while (running) {

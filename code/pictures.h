@@ -1,7 +1,7 @@
-// Little 3D pictures for the menus, drawn by the game itself: weapons, fighters, styles, modes and moves. 64 tiles on one sheet.
+// Little 3D pictures for the menus, drawn by the game itself: weapons, fighters, styles, modes, moves and victories. Ten by ten tiles on one sheet; the bottom two rows hold the map photos.
 #pragma once
 
-enum { PIC_GEAR = 0, PIC_FACE = 4, PIC_STYLE = 10, PIC_MODE = 26, PIC_MOVE = 31, PIC_KEEPER = 36, PICTURES = 37, PIC_SHEET = 2048, PIC_TILE = 256 };
+enum { PIC_GEAR = 0, PIC_FACE = 4, PIC_STYLE = PIC_FACE + FIGHTER_COUNT, PIC_MODE = PIC_STYLE + 16, PIC_MOVE = PIC_MODE + 5, PIC_KEEPER = PIC_MOVE + 5, PIC_WIN = PIC_KEEPER + 1, PICTURES = PIC_WIN + VICTORY_COUNT, PIC_COLS = 10, PIC_TILE = 256, PIC_SHEET = PIC_COLS * PIC_TILE, PIC_PHOTOS = 8 * PIC_TILE };
 static const V3 TIER_PAINT[TIERS] = {hex(0x9AA3AE), hex(0x2F7BFF), hex(0x9A4DFF), hex(0xFFA11C), hex(0xFF2E4A)};
 static Target icons;
 static void picture(int t) {
@@ -23,8 +23,9 @@ static void picture(int t) {
         default: who = {{1, 1, "fall", 0.2f, 0.6f, {0, 0.25f, 0}, hex(0x18BFD6)}};
     }
     else if (t < PIC_KEEPER) { int i = t - PIC_MOVE; who.push_back({i == 3 ? 3 : i == 4 ? 1 : i == 1 ? 2 : 0, i == 4 ? 3 : 0, MOVE[i], MOVE_AT[i], 1.15f, {0, i == 2 ? 0.1f : 0, 0}, mine}); }
-    else { who.push_back({4, -1, "winner", 0, 0.4f, {}, hex(0xE0A81E)}); cam = {0, 1.56f, 1.15f}; T = 0.28f; }
-    glViewport(t % 8 * PIC_TILE, t / 8 * PIC_TILE, PIC_TILE, PIC_TILE); glScissor(t % 8 * PIC_TILE, t / 8 * PIC_TILE, PIC_TILE, PIC_TILE);
+    else if (t == PIC_KEEPER) { who.push_back({4, -1, "winner", 0, 0.4f, {}, hex(0xE0A81E)}); cam = {0, 1.56f, 1.15f}; T = 0.28f; }
+    else { static const char* WINS[VICTORY_COUNT] = {"win0", "win1", "win2", "win3", "win4", "win5", "win6", "win7", "win8", "win9"}; who.push_back({save.style, -1, WINS[t - PIC_WIN], fmodf(g.time, 3), 0.25f, {}, mine}); } // live: they keep moving on the card
+    glViewport(t % PIC_COLS * PIC_TILE, t / PIC_COLS * PIC_TILE, PIC_TILE, PIC_TILE); glScissor(t % PIC_COLS * PIC_TILE, t / PIC_COLS * PIC_TILE, PIC_TILE, PIC_TILE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     M4 lit; memset(lit.m, 0, sizeof lit.m); lit.m[14] = -1; lit.m[15] = 1; // nothing casts a shadow here
     const float n = 0.1f, f = 20;
@@ -56,12 +57,13 @@ static void draw_icons() { // all of them the first time, then three a frame to 
         if (HRSRC r = FindResourceW(nullptr, L"PHOTOS", RT_RCDATA); r && SizeofResource(nullptr, r) >= 512 * 288 * 3 * 2) { // a photo of each map, on the bottom two rows
             const char* p = (const char*)LockResource(LoadResource(nullptr, r));
             glBindTexture(GL_TEXTURE_2D, icons.tex); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            for (int i = 0; i < 2; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, i * 512, 1536, 512, 288, GL_RGB, GL_UNSIGNED_BYTE, p + i * 512 * 288 * 3);
+            for (int i = 0; i < 2; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, i * 512, PIC_PHOTOS, 512, 288, GL_RGB, GL_UNSIGNED_BYTE, p + i * 512 * 288 * 3);
         }
     }
     glBindFramebuffer(GL_FRAMEBUFFER, icons.fbo);
     glClearColor(0, 0, 0, 0); glDepthMask(1); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE); glEnable(GL_SCISSOR_TEST);
     glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shadow_tex);
     for (int k = 0; k < (first ? (int)PICTURES : 3); k++) { picture(next); next = (next + 1) % PICTURES; }
+    if (in_shop() && shop.shelf == 4) for (int k = PIC_WIN; k < PICTURES; k++) picture(k); // the victory cards play at full speed while you look at them
     glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST);
 }
