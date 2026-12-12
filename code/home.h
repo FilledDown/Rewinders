@@ -147,7 +147,7 @@ static void draw_setup() {
 
 
 // --- signing in ---
-static int login_mode = -1;
+static int login_mode = -1; // 0 log in, 1 make an account, 2 forgot password
 static std::string login_user, login_pass, login_again, login_error;
 static void sign_in_as(const std::string& user, bool fresh) {
     account = user; save = Save{}; load_save(); avatar::load_mine(); friends::load();
@@ -166,18 +166,26 @@ static void draw_sign_in(float t) {
     const float w = 560, x = VW / 2 - w / 2, y = 250;
     card_back(x, y, w, login_mode ? 372 : 316, 0.5f, ACCENT);
     for (int i = 0; i < 2; i++) if (chip("lmode" + std::to_string(i), x + 30 + i * 150.f, y + 22, 142, i ? "Make an account" : "Log in", login_mode == i)) { login_mode = i; login_error.clear(); typing = "luser"; }
+    if (login_mode != 2 && button("lforgot", x + w - 232, y + 22, 202, 34, "Forgot name or password?", 14, false)) { login_mode = 2; login_error.clear(); login_pass.clear(); login_again.clear(); typing = "lpass"; }
     if (typing.empty() && t < 0.1f) typing = "luser";
-    ink(SMALL, x + 32, y + 78, 13, "NAME", SOFT);
-    text_box("luser", x + 30, y + 98, w - 60, login_user, 12, "Your name", false);
-    ink(SMALL, x + 32, y + 146, 13, "PASSWORD", SOFT);
+    if (login_mode == 2) { // pick yours from the accounts on this PC, then set a new password
+        ink(SMALL, x + 32, y + 78, 13, "WHICH ONE IS YOURS?", SOFT);
+        const auto rows = accounts::list(); float cx = x + 30;
+        for (size_t i = 0; i < rows.size() && cx + 122 <= x + w - 30; i++, cx += 128) if (chip("lacc" + std::to_string(i), cx, y + 98, 122, rows[i].user, accounts::same(rows[i].user, login_user))) { login_user = rows[i].user; typing = "lpass"; }
+        if (rows.empty()) ink(SMALL, x + 32, y + 104, 15, "There are no accounts on this PC yet.", WHITE);
+    } else {
+        ink(SMALL, x + 32, y + 78, 13, "NAME", SOFT);
+        text_box("luser", x + 30, y + 98, w - 60, login_user, 12, "Your name", false);
+    }
+    ink(SMALL, x + 32, y + 146, 13, login_mode == 2 ? "NEW PASSWORD" : "PASSWORD", SOFT);
     text_box("lpass", x + 30, y + 166, w - 60, login_pass, 64, login_mode ? "At least 6 characters" : "Your password", false, true);
     float by = y + 222;
     if (login_mode) { text_box("lagain", x + 30, y + 214, w - 60, login_again, 64, "The same password again", false, true); by = y + 270; }
     { std::string kept; for (char c : login_user) if (name_char(c) && kept.size() < 12) kept += c; login_user = kept; }
     const bool enter = hit[VK_RETURN] && !typing.empty();
-    if (hit[VK_TAB]) typing = typing == "luser" ? "lpass" : typing == "lpass" && login_mode ? "lagain" : "luser";
-    if (big_button("lgo", x + 30, by, w - 60, 64, login_mode ? "MAKE ACCOUNT" : "LOG IN", 28) || enter) {
-        login_error = login_mode ? accounts::create(login_user, login_pass, login_again) : accounts::login(login_user, login_pass, now());
+    if (hit[VK_TAB]) typing = typing == "luser" ? "lpass" : typing == "lpass" && login_mode ? "lagain" : login_mode == 2 ? "lpass" : "luser";
+    if (big_button("lgo", x + 30, by, w - 60, 64, login_mode == 2 ? "SET NEW PASSWORD" : login_mode ? "MAKE ACCOUNT" : "LOG IN", 28) || enter) {
+        login_error = login_mode == 2 ? accounts::reset(login_user, login_pass, login_again) : login_mode ? accounts::create(login_user, login_pass, login_again) : accounts::login(login_user, login_pass, now());
         if (login_error.empty()) {
             const auto rows = accounts::list(); const auto* r = accounts::find(rows, login_user); const std::string who = r ? r->user : login_user;
             if (accounts::claim(who)) { sign_in_as(who, login_mode == 1); return; }
@@ -186,7 +194,7 @@ static void draw_sign_in(float t) {
         audio::play(audio::NOPE, 0.7f);
     }
     if (!login_error.empty()) ink(SMALL, x + 32, by + 76, 15, login_error, Col{1, 0.45f, 0.4f});
-    para(x, y + (login_mode ? 396 : 340), 13, w, "Your account lives on this PC: it stays signed in until you log out, and each account keeps its own progress. Your password is never saved, only a scrambled fingerprint of it.", SOFT);
+    para(x, y + (login_mode ? 396 : 340), 13, w, login_mode == 2 ? "Accounts only live on this PC, so whoever uses it can set a new password. Your progress stays exactly where it was." : "Your account lives on this PC: it stays signed in until you log out, and each account keeps its own progress. Your password is never saved, only a scrambled fingerprint of it.", SOFT);
     if (button("lquit", VW - 168, 24, 120, 40, "Quit game", 16, false)) running = false;
     reveal(from, t, 0, 0);
 }

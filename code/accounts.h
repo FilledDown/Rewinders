@@ -68,6 +68,18 @@ inline std::string create(const std::string& user, const std::string& pass, cons
     remember(r);
     return "";
 }
+// forgot password: accounts only live on this PC (no email), so whoever's on it can set a new one. the save stays
+inline std::string reset(const std::string& user, const std::string& pass, const std::string& again) {
+    auto rows = list();
+    Row* r = nullptr; for (auto& q : rows) if (same(q.user, user)) r = &q;
+    if (!r) return "Pick your account first.";
+    if (pass.size() < 6) return "Passwords need at least 6 characters.";
+    if (pass != again) return "The passwords don't match.";
+    r->salt = random_hex(16); r->hash = derive(pass, r->salt);
+    if (r->hash.empty()) return "Couldn't change it. Try again.";
+    keep(rows); remember(*r);
+    return "";
+}
 inline int fails = 0; inline double locked_until = 0;
 inline std::string login(const std::string& user, const std::string& pass, double now) {
     if (now < locked_until) return "Too many tries. Wait " + std::to_string(int(locked_until - now) + 1) + " seconds.";

@@ -440,7 +440,7 @@ static int self_test() {
     snap("01-menu");
     save.kills = 130; save.xp = 900; save.with[0] = 90;
     save.coins = 1240; save.styles = 0x1595; save.form = 8;
-    account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); account = "tester";
+    account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); login_mode = 2; for (int i = 0; i < 20; i++) frame_(); snap("00-forgot"); login_mode = 0; account = "tester";
     { const std::string a = accounts::derive("hunter2", "00ff00ff"), b = accounts::derive("hunter2", "00ff00ff"), c = accounts::derive("hunter3", "00ff00ff");
       check(a.size() == 64 && a == b && a != c && a.find("hunter2") == std::string::npos, "passwords are kept only as a salted hash"); }
     { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
