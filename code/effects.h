@@ -41,7 +41,10 @@ static void shard(V3 p, V3 v, V3 c, float size, float life) {
     V3 x = norm({rng.in(-1, 1), rng.in(-1, 1), rng.in(-1, 1)}), y = norm(cross(x, {rng.in(-1, 1), rng.in(-1, 1), 0.3f}));
     shards.push_back({p, v, x, y, c, life, life, size});
 }
-static void clear_effects() { rings.clear(); shards.clear(); for (auto& t : trails) t.n = 0; }
+struct Burst { int k; V3 at, own; float t; };
+constexpr float BURST = 0.9f;
+static std::vector<Burst> bursts; // finishers playing out
+static void clear_effects() { rings.clear(); shards.clear(); bursts.clear(); for (auto& t : trails) t.n = 0; }
 
 static void effects_tick() { // once per tick of the rules
     for (int i = 0; i < PLAYERS; i++) {
@@ -85,6 +88,8 @@ static float aura_acc[PLAYERS + 1];
 static void auras_update(float dt) { for (int i = 0; i < PLAYERS; i++) { const Player& p = g.w.pl[i]; if (p.alive && p.aura && !p.cloaked() && !(i == ME && me_alive())) aura_emit(where(i), p.tall(), p.aura, tint(i), dt, aura_acc[i]); } }
 static void effects_update(float dt) {
     auras_update(dt);
+    for (auto& b : bursts) b.t += dt;
+    std::erase_if(bursts, [](const Burst& b) { return b.t > BURST; });
     for (auto& r : rings) r.t -= dt;
     std::erase_if(rings, [](const Ring& r) { return r.t <= 0; });
     for (auto& s : shards) { s.t -= dt; s.p += s.v * dt; s.x = norm(s.x + s.y * (dt * 1.5f)); }

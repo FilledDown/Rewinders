@@ -194,7 +194,7 @@ static void pose_bones(const Rig& rig, float left, float right, M4* at) {
 }
 static void to_skin(M4* at) { for (int b = 0; b < BONES; b++) at[b] = at[b] * move(-BONE_AT[b]); }
 // Draws a fighter in a pose. f(batch, matrix, look) does the drawing.
-template <class F> static void draw_figure(int style, const M4& at, Figure& fig, int glove, const Look& l, bool legs_only, F f) {
+template <class F> static void draw_figure(int style, const M4& at, Figure& fig, int glove, const Look& l, bool legs_only, F f, int skin_k = 0) {
     static M4 bone[BONES];
     float sq = 1 + (fig.squash - 1) * 0.08f, fat = 1 / sqrtf(sq); // only a hint: the hips do the real sinking
     M4 root = at * scale({fat, sq, fat});
@@ -203,14 +203,14 @@ template <class F> static void draw_figure(int style, const M4& at, Figure& fig,
     to_skin(bone);
     skin = bone;
     if (legs_only) f(art.legs[style], root, l);
-    else { f(art.body[style], root, l); if (glove >= 0) f(art.gear[glove], root, l); }
+    else { f(art.body[style], root, l); if (glove >= 0) f(art.gear[glove], root, gear_look(skin_k, l, float(style))); }
     skin = nullptr;
 }
 template <class F> static void fighter(int i, V3 at, float yaw, const Look& l, F f, bool legs_only = false) {
     const Player& p = g.w.pl[i];
     Look k = l;
     if (p.streak >= 3) { k.glow = {1, 0.3f, 0.08f}; k.power = p.streak >= 8 ? 1.6f : p.streak >= 5 ? 1.0f : 0.6f; }
-    draw_figure(p.style, move(at) * rotY(yaw), figures[i], p.glove, k, legs_only, f);
+    draw_figure(p.style, move(at) * rotY(yaw), figures[i], p.glove, k, legs_only, f, k.ghost > 0 ? 0 : p.skin);
 }
 
 // --- your hands -------------------------------------------------------------------
@@ -333,7 +333,7 @@ template <class F> static void hands(F f) {
     const V3 chest{0, -0.45f, 0.18f}; // the blows turn the arms round your chest, not round your eyes
     M4 space = eyes() * rotZ(h.sway_x * 0.5f) * move(chest) * rotY(h.drive.x * 0.3f) * rotX(h.kick.x * 0.18f) * move(-chest) * move({0, (h.drop.x - g.dip) * 0.12f, -h.push.x * 0.1f + h.kick.x * 0.06f});
     f(art.arms[p.style], space, l);
-    f(art.gear[p.glove], space, l);
+    f(art.gear[p.glove], space, gear_look(p.skin, l, 0));
     skin = nullptr;
 }
 

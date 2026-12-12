@@ -95,13 +95,7 @@ static void map_cards(float x, float y, float t) {
         if (over && !on && warm["mapc" + std::to_string(i)] < 0.06f) audio::play(audio::HOVER, 0.3f);
         const float a = warmth("mapc" + std::to_string(i), over || on);
         ui_rect(mx_ + 4, y + 6, w, h, {0, 0, 0, 0.35f});
-        if (i < 2) ui_photo(mx_, y, w, h, i, 0.4f + 0.6f * a);
-        else { // no photo yet: the yard, drawn as stacked containers under floodlight
-            ui_grad(mx_, y, w, h, Col{0.1f, 0.13f, 0.2f}, Col{0.25f, 0.2f, 0.16f}, false);
-            static const Col CAN[4] = {{0.64f, 0.27f, 0.18f}, {0.18f, 0.36f, 0.66f}, {0.79f, 0.6f, 0.18f}, {0.18f, 0.5f, 0.48f}};
-            for (int k = 0; k < 7; k++) { const float cx = mx_ + 8 + k * 23.f, top = y + 52 - (k % 3 == 1 ? 16 : 0); ui_rect(cx, top, 21, y + 70 - top, fade(CAN[k % 4], 0.45f + 0.55f * a)); }
-            disc(mx_ + w - 30, y + 18, 6, {1, 0.85f, 0.6f, 0.8f});
-        }
+        ui_photo(mx_, y, w, h, i, 0.4f + 0.6f * a);
         ui_grad(mx_, y + h - 50, w, 50, {0, 0, 0, 0}, {0, 0, 0, 0.85f}, false);
         if (on) { ui_rect(mx_, y + h - 3, w, 3, ACCENT); sticker(mx_ + w - 74, y - 8, "PICKED", ACCENT, 0.06f); }
         ink(BIG, mx_ + 10, y + h - 32, 21, up(MAP_NAMES[i]), on ? WHITE : SOFT);
@@ -212,7 +206,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.0", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "RHYTHM", WHITE); para(x + 14, yy + 68, 14, w - 28, "Timing beats mashing. A new map. Drip you can see.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.1", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "THE ARMORY", WHITE); para(x + 14, yy + 68, 14, w - 28, "Glove skins, new every day. Rooms with passwords.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -282,6 +276,7 @@ static void page_profile(float t) {
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"13 December 2026", "1.1  THE ARMORY", {"Glove skins: 24 of them, five rarities. The Armory sells six a day, new stock every 24 hours.", "Rooms for friends: give yours a name and a password; friends find it by your name.", "A Profile page: your numbers, your title, and privacy settings.", "One style at a time now, for fairness: a roll replaces it.", "Every shop item has a picture, with its effect running. New finisher and aura effects.", "Sign in with Steam, once the game is on Steam."}},
     {"12 December 2026", "1.0  RHYTHM", {"Fights are about timing now: click as a punch lands for harder hits; mash and you're winded.", "Misses leave you open. Hit someone mid-swing for a Counter. Jabs interrupt.", "A new map, Depot: a big container yard full of corners.", "You build into a sprint now, and hits land a little easier.", "Drip: ten auras you can spot across the map. Play your own music.", "Rude names are refused, and the save file notices tampering."}},
     {"12 December 2026", "0.9  READY TO FIGHT", {"Ten of everything in the shop, and Victories: ten animations for when you win.", "Four new fighters: Static, Ronin, Monarch and Vandal.", "Smoother blows: the hips lead, the fist arcs and snaps out, then settles.", "Sign in with your name. Everyone's name floats over their head.", "Hints while you play, until you've got the hang of it.", "C slides. Shift dashes in the air. Settings and Progress, tidied up."}},
     {"11 December 2026", "0.8  BLOCK PARTY", {"Every fighter rebuilt from blocks, with hit-stop and real sound.", "Find Match and Practice ask what you want to play.", "Daily jobs, a featured mode and a deal every day.", "", "", ""}},
@@ -294,7 +289,7 @@ static void page_community(float t) {
     ink(BIG, 48, 112, 48, "COMMUNITY", WHITE); ink(SMALL, 50, 166, 17, "What's new, what's on today, and where to find everyone else.", SOFT);
     reveal(from, t, 0);
     float y = 214; // news, newest first
-    for (int n = 0; n < 5; n++) {
+    for (int n = 0; n < 6; n++) {
         from = ui.size();
         const News& e = NEWS[n];
         int lines = 0; for (auto* l : e.lines) lines += *l ? 1 : 0;

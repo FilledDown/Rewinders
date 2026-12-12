@@ -28,6 +28,7 @@ static void animate_shop(float dt);
 static bool in_shop();
 static void squish(int i, float push);
 static void feel_hit(int victim, int by, bool big, float power, bool by_me);
+static void skins_update(float dt);
 
 static struct Game {
     State state = MENU;
@@ -85,7 +86,7 @@ static void fresh_match() {
     if (save.map != map_now) load_map(save.map);
     g.w.league = online == HOSTING && ranked ? best_tier() : -1;
     g.w.begin(seed, g.w.league >= 0 ? LEAGUE_SKILL[g.w.league] : SKILL[save.bots], save.mode);
-    g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher; g.w.pl[ME].aura = save.aura;
+    g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher; g.w.pl[ME].aura = save.aura; g.w.pl[ME].skin = save.skin;
     for (int i = 0; i < PLAYERS; i++) if (i != ME && g.w.pl[i].colour == save.paint) g.w.pl[i].colour = 8; // nobody else wears your colour
     g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style; g.w.pl[ME].form = save.form; g.w.pl[ME].person = true;
     if (online != OFFLINE) strcpy_s(g.w.pl[ME].name, online_name().c_str());
@@ -118,7 +119,7 @@ static void join_match(const std::string& ip, uint32_t key = 0) {
     if (!guest.open(ip.c_str(), now(), testing)) { net_note = "That address doesn't look right."; return; }
     guest.key = key;
     strcpy_s(guest.look.name, online_name().c_str());
-    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura;
+    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura; guest.look.skin = save.skin;
     online = GUEST;
     net_note = "Joining...";
 }
@@ -282,6 +283,7 @@ static void react(const Event& e) {
 static const char* FINISHERS[FINISHER_COUNT] = {"Shards", "Burst", "Stopwatch", "Rewound", "Confetti", "Lightning", "Implode", "Ink", "Spiral", "Jackpot"};
 static void finish(const Corpse& q) {
     V3 at = q.p + V3{0, 1, 0};
+    if (bursts.size() < 16) bursts.push_back({q.finisher, at, q.paint, 0});
     auto any = [](float a) { return V3{rng.in(-a, a), rng.in(-a, a), rng.in(-a, a)}; };
     sound(audio::TINK, at, 0.8f, 0.7f);
     if (q.finisher == 1) for (int i = 0; i < int(50 * std::max(0.3f, save.fx)); i++) shard(at + any(0.3f), any(4) + V3{0, 4, 0}, bright_of(PAINTS[rng.below(PAINT_COUNT)]), rng.in(0.08f, 0.2f), rng.in(0.6f, 1.2f));
@@ -415,6 +417,7 @@ static void update(float real) {
     }
     std::erase_if(g.chunks, [](const Chunk& c) { return c.t <= 0; });
     effects_update(dt);
+    skins_update(dt);
     for (size_t k = 0; k < g.corpses.size();) {
         Corpse& q = g.corpses[k];
         q.t -= dt; q.v.y -= GRAVITY * dt; q.p += q.v * dt; q.spin += q.rate * dt;
@@ -449,17 +452,20 @@ static M4 view_proj, light_proj;
 constexpr int SHADOW = 4096;
 constexpr float SHADOW_HALF = 40;
 
-struct Look { V3 paint, glow; float power = 0, flash = 0, ghost = 0, hands = 0, gone = 0; }; // gone: how far it has fallen apart
+struct Look { V3 paint, glow; float power = 0, flash = 0, ghost = 0, hands = 0, gone = 0; V3 metal; float skin = 0; }; // gone: how far it has fallen apart; metal and skin: a glove skin's colour for bare metal, and how much
 static const M4* skin;
 static void put(const Prog& p, const Batch& b, const M4& m, const Look& l) {
     if (!b.count) return;
     glUniformMatrix4fv(p.M, 1, 0, m.m);
     if (p.A >= 0) { glUniform4f(p.A, l.paint.x, l.paint.y, l.paint.z, 1); glUniform4f(p.B, l.glow.x, l.glow.y, l.glow.z, l.power); glUniform4f(p.C, l.flash, l.ghost, l.hands, l.gone); }
+    if (p.D >= 0) glUniform4f(p.D, l.metal.x, l.metal.y, l.metal.z, l.skin);
     if (p.bones >= 0 && skin) glUniformMatrix4fv(p.bones, BONES, 0, skin[0].m);
     glBindVertexArray(b.vao);
     glDrawArraysInstanced(GL_TRIANGLES, 0, b.verts, b.count);
 }
+static Look gear_look(int k, Look l, float seed);
 #include "anim.h"
+#include "skins.h"
 // Echoes: the past selves that rewinding leaves behind.
 template <class F> static void draw_echoes(F f) {
     for (auto& e : g.w.echoes) {
@@ -505,7 +511,7 @@ template <class F> static void moving_things(bool include_me, F f) {
         int who = over ? std::max(0, w.winner) : -1;
         Look l{over ? tint(who) : PAINTS[g.try_paint]};
         l.glow = l.paint; l.power = 0.5f;
-        draw_figure(over ? w.pl[who].style : g.try_style, move(stage.at) * rotY((arena.drop ? 0 : PI) + stage.turn), stage.fig, over ? w.pl[who].glove : save.glove, l, false, f);
+        draw_figure(over ? w.pl[who].style : g.try_style, move(stage.at) * rotY((arena.drop ? 0 : PI) + stage.turn), stage.fig, over ? w.pl[who].glove : save.glove, l, false, f, over ? w.pl[who].skin : save.skin);
     }
     if (!arena.train) return;
     // The station clock shows how much of the match is left
@@ -642,7 +648,7 @@ static void draw_scene() {
 // Looking for a match: the first one on this network or at the match server, in your own league. If there isn't one, start it, and let others find you.
 static void become_guest() { // the matchmaker found us a host: knock on its door as ourselves
     strcpy_s(guest.look.name, online_name().c_str());
-    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura;
+    guest.look.style = save.style; guest.look.colour = save.paint; guest.look.trail = save.trail; guest.look.finisher = save.finisher; guest.look.glove = save.glove; guest.look.form = save.form; guest.look.aura = save.aura; guest.look.skin = save.skin;
     online = GUEST; net_note = "Joining...";
 }
 static void find_step(float real) {

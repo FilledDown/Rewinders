@@ -70,7 +70,7 @@ void main(){ vec4 q = vec4(p,1); vec3 nn = vec3(0); bend(q, nn); gl_Position = L
 inline const char* DEPTH_FS = R"(void main(){})";
 inline const char* SOLID_FS = R"(
 in vec3 wp, wn, lp, vk; in vec2 al; flat in int mat; out vec4 o;
-uniform vec4 uA, uB, uC; uniform sampler2DShadow uShadow;
+uniform vec4 uA, uB, uC, uD; uniform sampler2DShadow uShadow; // uD: a glove skin's metal colour, and how much of it
 // uA: player's paint, uB: glow and its strength, uC: hit flash, ghost, is it in your hands
 float sunlit(vec3 N){
     vec4 l = LVP*vec4(wp+N*uMisc.y,1); vec3 q = l.xyz*0.5+0.5;
@@ -86,6 +86,7 @@ void main(){
     float burn = 0.0; // how close this is to crumbling away
     if(uC.w>0.0){ float h = ns(lp*16.0)*0.7+ns(lp*47.0)*0.3; if(h<uC.w) discard; burn = 1.0-smoothstep(0.0,0.09,h-uC.w); }
     vec3 alb = vk.r>1.5 ? uA.rgb*vk.g : vk, em = vec3(0);
+    if(uD.a>0.0 && vk.r<=1.5) alb = mix(alb, uD.rgb*(0.4+1.4*dot(vk, vec3(0.3,0.59,0.11))), uD.a); // skins recolour the bare metal too
     float gloss = 0.12, metal = 0.0;
     vec2 u = abs(N.x)>0.5 ? wp.zy : abs(N.z)>0.5 ? wp.xy : wp.xz;
     bool top = abs(N.y)>0.5;

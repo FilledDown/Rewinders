@@ -126,7 +126,7 @@ enum {
     X(void, GenRenderbuffers, (GLsizei, GLuint*)) X(void, BindRenderbuffer, (GLenum, GLuint)) X(void, DeleteRenderbuffers, (GLsizei, const GLuint*)) \
     X(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)) \
     X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) X(GLenum, CheckFramebufferStatus, (GLenum)) \
-    X(void, ActiveTexture, (GLenum)) X(void, GenerateMipmap, (GLenum))
+    X(void, ActiveTexture, (GLenum)) X(void, GenerateMipmap, (GLenum)) X(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))
 #define X(ret, name, args) inline ret(APIENTRY* gl##name) args = nullptr;
 GL_FUNCS(X)
 #undef X

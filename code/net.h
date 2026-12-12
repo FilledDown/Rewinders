@@ -8,13 +8,13 @@
 #pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E05; // change the last digits whenever a packet changes shape
+constexpr uint32_t MAGIC = 0x52574E06; // change the last digits whenever a packet changes shape
 constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
 enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK };
 
 struct Head { uint32_t magic = MAGIC, kind = 0; };
-struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0, aura = 0; char name[16] = ""; };
+struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0, aura = 0, skin = 0; char name[16] = ""; };
 struct Hello : Head { Look_ look; uint32_t key = 0; }; // key: the room's password, scrambled
 struct Welcome : Head { int slot = 0; };
 struct Press { float x, z, yaw, pitch; uint32_t buttons; };
@@ -46,7 +46,7 @@ inline Input unpack(const Press& p) {
     return c;
 }
 inline Look_ sane(Look_ l) {
-    l.style = std::clamp(l.style, 0, FIGHTER_COUNT - 1); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, TRAIL_COUNT - 1); l.finisher = std::clamp(l.finisher, 0, FINISHER_COUNT - 1); l.glove = std::clamp(l.glove, 0, 3); l.form = std::clamp(l.form, 0, STYLE_COUNT - 1); l.aura = std::clamp(l.aura, 0, AURA_COUNT - 1);
+    l.style = std::clamp(l.style, 0, FIGHTER_COUNT - 1); l.colour = std::clamp(l.colour, 0, 11); l.trail = std::clamp(l.trail, 0, TRAIL_COUNT - 1); l.finisher = std::clamp(l.finisher, 0, FINISHER_COUNT - 1); l.glove = std::clamp(l.glove, 0, 3); l.form = std::clamp(l.form, 0, STYLE_COUNT - 1); l.aura = std::clamp(l.aura, 0, AURA_COUNT - 1); l.skin = std::clamp(l.skin, 0, SKIN_COUNT - 1);
     clean_name(l.name, sizeof l.name, "Player"); // letters, digits, _ and - only, and nothing rude
     return l;
 }
@@ -100,7 +100,7 @@ struct Host {
     void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) { // after a match begins, puts everyone's name and looks back
-        for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.form = p.look.form; q.aura = p.look.aura; q.person = true; strcpy_s(q.name, p.look.name); }
+        for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.form = p.look.form; q.aura = p.look.aura; q.skin = p.look.skin; q.person = true; strcpy_s(q.name, p.look.name); }
     }
     void leave(World& w, size_t k) { w.pl[peers[k].slot].person = false; strcpy_s(w.pl[peers[k].slot].name, "Bot"); peers.erase(peers.begin() + k); } // a bot takes over
     void receive(World& w, int me, int map, double now) {
@@ -254,7 +254,7 @@ struct Client {
             Player& p = w.pl[i];
             V3 shown = p.p;
             (Body&)p = s.body[i];
-            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, FIGHTER_COUNT - 1); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, TRAIL_COUNT - 1); p.finisher = std::clamp(p.finisher, 0, FINISHER_COUNT - 1); p.act = std::clamp(p.act, 0, int(PHASING)); p.form = std::clamp(p.form, 0, STYLE_COUNT - 1); p.aura = std::clamp(p.aura, 0, AURA_COUNT - 1); p.name[15] = 0; for (char* c = p.name; *c; c++) if (!name_char(*c) && *c != ' ') *c = '_';
+            p.glove = std::clamp(p.glove, 0, 3); p.style = std::clamp(p.style, 0, FIGHTER_COUNT - 1); p.colour = std::clamp(p.colour, 0, 11); p.trail = std::clamp(p.trail, 0, TRAIL_COUNT - 1); p.finisher = std::clamp(p.finisher, 0, FINISHER_COUNT - 1); p.act = std::clamp(p.act, 0, int(PHASING)); p.form = std::clamp(p.form, 0, STYLE_COUNT - 1); p.aura = std::clamp(p.aura, 0, AURA_COUNT - 1); p.skin = std::clamp(p.skin, 0, SKIN_COUNT - 1); p.name[15] = 0; for (char* c = p.name; *c; c++) if (!name_char(*c) && *c != ' ') *c = '_';
             p.k.zip = 0;
             if (!std::isfinite(p.p.x + p.p.y + p.p.z + p.v.x + p.v.y + p.v.z)) { p.p = shown; p.v = {}; }
             if (i != slot && !first && len(shown - p.p) < 2.5f) p.p = mix(shown, p.p, 0.4f); // others glide to where they are

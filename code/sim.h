@@ -48,7 +48,7 @@ struct Body { // everything about a player that can be sent over a network as it
     Input was;
     int kills = 0, deaths = 0, streak = 0, best_streak = 0, rewind_kills = 0, timeouts = 0, life_rewind_kills = 0;
     float left_sum = 0, dealt[PLAYERS] = {}, hurt_t = 9, key = 0;
-    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0; // aura: drip you can see across the map
+    int hurt_by = -1, style = 0, colour = 0, trail = 0, finisher = 0, lives = 0, aura = 0, skin = 0; // aura: drip you can see across the map; skin: what your gloves look like
     int form = 0; // which style: see STYLES_
     float power_cd = 0, power_t = 0, slow = 0, special_cd = 0;
     bool slam = false; // diving hammers first

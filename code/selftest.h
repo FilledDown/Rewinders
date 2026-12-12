@@ -393,6 +393,10 @@ static int self_test() {
     save.coins = 1240; save.styles = 0x1595; save.form = 8;
     save.signed_in = 0; for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); save.signed_in = 1;
     for (int t = 0; t < 7; t++) { g.tab = t; for (int i = 0; i < 60; i++) frame_(); snap("02-tab" + std::to_string(t)); }
+    save.skins |= 1 << 20 | 1 << 23 | 1 << 15; save.skin = 20; save.auras |= 1 << 9; // some things owned, so the locker and cards have something in them
+    g.tab = 3; for (int k = 0; k < 7; k++) { shop.shelf = k; for (int i = 0; i < 40; i++) frame_(); snap("02-shop" + std::to_string(k)); }
+    shop.shelf = 0; g.tab = 7; for (int i = 0; i < 40; i++) frame_(); snap("02-profile");
+    g.tab = 4; for (int i = 0; i < 40; i++) frame_(); snap("02-loadout");
     for (int k = SETUP_FIND; k <= SETUP_FRIENDS; k++) { g.tab = 0; setup = k; setup_t = 0; for (int i = 0; i < 60; i++) frame_(); snap("02-setup" + std::to_string(k)); }
     setup = SETUP_NONE;
     g.tab = 2; roll(); for (int i = 0; i < 100; i++) frame_(); snap("17-roll-a"); for (int i = 0; i < 280; i++) frame_(); snap("17-roll-b");

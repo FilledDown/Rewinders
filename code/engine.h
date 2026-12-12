@@ -114,7 +114,7 @@ static void open_window(bool full) {
 }
 
 // --- shaders and render targets -------------------------------------------
-struct Prog { GLuint id = 0; GLint M, A, B, C, mode, bones; };
+struct Prog { GLuint id = 0; GLint M, A, B, C, D, mode, bones; };
 static Prog make_prog(const char* vs, const char* fs) {
     Prog p;
     p.id = glCreateProgram();
@@ -133,7 +133,7 @@ static Prog make_prog(const char* vs, const char* fs) {
     GLuint block = glGetUniformBlockIndex(p.id, "Frame");
     if (block != 0xFFFFFFFF) glUniformBlockBinding(p.id, block, 0);
     auto loc = [&](const char* n) { return glGetUniformLocation(p.id, n); };
-    p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.mode = loc("uMode"); p.bones = loc("uBones");
+    p.M = loc("uM"); p.A = loc("uA"); p.B = loc("uB"); p.C = loc("uC"); p.D = loc("uD"); p.mode = loc("uMode"); p.bones = loc("uBones");
     glUseProgram(p.id);
     glUniform1i(loc("uT"), 0); glUniform1i(loc("uBloom"), 1); glUniform1i(loc("uRays"), 2); glUniform1i(loc("uShadow"), 3);
     return p;
@@ -159,7 +159,7 @@ struct Save {
     int coins = 0, rolls = 3, to_roll = 0, form = 0; // to_roll: kills since the last roll
     int styles = 1, fighters = 1, paints = 15, ribbons = 17, finishers = 1; // what you own, one bit each
     int signed_in = 0, learned = 0; // learned: hints you've shown you know, one bit each
-    int victory = 0, victories = 1, aura = 0, auras = 1; // auras: drip owned, one bit each // the victory animation you use, and the ones you own
+    int victory = 0, victories = 1, aura = 0, auras = 1, skin = 0, skins = 1; // skins: glove skins owned, one bit each // auras: drip owned, one bit each // the victory animation you use, and the ones you own
     int day = -1, day_base = 0, day_done = 0; // the daily job: which day, the count it started from, whether it's been paid
     std::string name = "Player", server;
 } save;
@@ -167,11 +167,11 @@ static void each_number(const std::function<void(const char*, int*, float*, floa
     Save& s = save;
     f("volume", 0, &s.volume, 0, 1); f("music", 0, &s.music, 0, 1); f("sens", 0, &s.sens, 0.2f, 3); f("fov", 0, &s.fov, 80, 125); f("tilt", 0, &s.tilt, 0, 1.5f); f("shake", 0, &s.shake, 0, 1); f("fx", 0, &s.fx, 0, 1);
     f("full", &s.full, 0, 0, 1); f("high", &s.high, 0, 0, 1); f("keys", &s.keys, 0, 0, 1); f("hints", &s.hints, 0, 0, 1); f("own_music", &s.own_music, 0, 0, 1); f("findable", &s.findable, 0, 0, 1); f("streamer", &s.streamer, 0, 0, 1); f("anon", &s.anon, 0, 0, 1); f("bots", &s.bots, 0, 0, 2); f("mode", &s.mode, 0, 0, 4); f("map", &s.map, 0, 0, 2);
-    f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 9); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 9); f("finisher", &s.finisher, 0, 0, 9); f("victory", &s.victory, 0, 0, 9); f("aura", &s.aura, 0, 0, 9); f("title", &s.title, 0, 0, 20);
+    f("glove", &s.glove, 0, 0, 3); f("style", &s.style, 0, 0, 9); f("paint", &s.paint, 0, 0, 11); f("trail", &s.trail, 0, 0, 9); f("finisher", &s.finisher, 0, 0, 9); f("victory", &s.victory, 0, 0, 9); f("aura", &s.aura, 0, 0, 9); f("skin", &s.skin, 0, 0, 23); f("title", &s.title, 0, 0, 20);
     f("xp", &s.xp, 0, 0, 1e8f); f("games", &s.games, 0, 0, 1e8f); f("wins", &s.wins, 0, 0, 1e8f); f("best", &s.best, 0, 0, 1e4f); f("kills", &s.kills, 0, 0, 1e8f); f("deaths", &s.deaths, 0, 0, 1e8f);
     f("rewinds", &s.rewinds, 0, 0, 1e8f); f("stomps", &s.stomps, 0, 0, 1e8f); f("smashes", &s.smashes, 0, 0, 1e8f); f("parries", &s.parries, 0, 0, 1e8f); f("steals", &s.steals, 0, 0, 1e8f); f("hazards", &s.hazards, 0, 0, 1e8f); f("streak", &s.streak, 0, 0, 1e4f);
     f("coins", &s.coins, 0, 0, 1e7f); f("rolls", &s.rolls, 0, 0, 1e5f); f("to_roll", &s.to_roll, 0, 0, 9); f("form", &s.form, 0, 0, 15);
-    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("auras", &s.auras, 0, 1, 1023); f("signed_in", &s.signed_in, 0, 0, 1); f("learned", &s.learned, 0, 0, 1023);
+    f("styles", &s.styles, 0, 1, 65535); f("fighters", &s.fighters, 0, 1, 1023); f("paints", &s.paints, 0, 15, 4095); f("ribbons", &s.ribbons, 0, 17, 1023); f("finishers", &s.finishers, 0, 1, 1023); f("victories", &s.victories, 0, 1, 1023); f("auras", &s.auras, 0, 1, 1023); f("skins", &s.skins, 0, 1, 16777215); f("signed_in", &s.signed_in, 0, 0, 1); f("learned", &s.learned, 0, 0, 1023);
     f("day", &s.day, 0, -1, 1e7f); f("day_base", &s.day_base, 0, 0, 1e8f); f("day_done", &s.day_done, 0, 0, 1);
     f("with0", &s.with[0], 0, 0, 1e8f); f("with1", &s.with[1], 0, 0, 1e8f); f("with2", &s.with[2], 0, 0, 1e8f); f("with3", &s.with[3], 0, 0, 1e8f);
 }
@@ -217,7 +217,7 @@ static void load_save() {
     });
     if (got.count("seal") && strtoul(got["seal"].c_str(), nullptr, 16) != save_seal()) { // edited by hand: keep the settings, lose what was bought or made up
         const Save fresh;
-        save.coins = 0; save.rolls = 0; save.styles = fresh.styles; save.fighters = fresh.fighters; save.paints = fresh.paints; save.ribbons = fresh.ribbons; save.finishers = fresh.finishers; save.victories = fresh.victories; save.auras = fresh.auras;
+        save.coins = 0; save.rolls = 0; save.styles = fresh.styles; save.fighters = fresh.fighters; save.paints = fresh.paints; save.ribbons = fresh.ribbons; save.finishers = fresh.finishers; save.victories = fresh.victories; save.auras = fresh.auras; save.skins = fresh.skins;
     }
     if (got.count("server")) { save.server.clear(); for (char c : got["server"]) if (((c >= '0' && c <= '9') || c == '.') && save.server.size() < 15) save.server += c; } // an address: digits and dots, nothing else
     if (!got.count("coins")) { save.fighters |= 1 << save.style; save.paints |= 1 << save.paint; save.ribbons |= 1 << save.trail; save.finishers |= 1 << save.finisher; } // from before the shop: keep what you wear
@@ -228,6 +228,7 @@ static void load_save() {
     if (!(save.ribbons >> save.trail & 1)) save.trail = 0;
     if (!(save.victories >> save.victory & 1)) save.victory = 0;
     if (!(save.auras >> save.aura & 1)) save.aura = 0;
+    if (!(save.skins >> save.skin & 1)) save.skin = 0;
     if (!(save.finishers >> save.finisher & 1)) save.finisher = 0;
     if (got.count("name")) save.name = clean_name(got["name"], "Player");
 }
