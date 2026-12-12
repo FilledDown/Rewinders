@@ -803,13 +803,13 @@ static void draw_radio() {
     if (g.state != PLAY) return;
     const float in = smooth(0, 0.4f, since) * (1 - smooth(5.5f, 6.5f, since)); // up for six seconds
     if (in < 0.01f) return;
-    size_t from = ui.size();
-    const float w = std::max(280.f, std::max(text_w(SMALL, 17, title), text_w(SMALL, 13, by) + 70) + 130), x = 30, y = VH - 104 + (1 - in) * 40;
-    ui_rect(x, y, w, 70, {0.03f, 0.03f, 0.035f, 0.82f}); ui_rect(x, y, 3, 70, ACCENT);
-    record(x + 38, y + 35, 25);
-    ink(SMALL, x + 74, y + 10, 12, "NOW PLAYING", ACCENT); ink(SMALL, x + 74, y + 26, 17, title, WHITE); ink(SMALL, x + 74, y + 48, 13, by + (yours && audio::mine.size() > 1 ? "   N: next" : ""), SOFT);
-    for (int k = 0; k < 5; k++) { const float h = 4 + 10 * fabsf(sinf(g.time * (5 + k * 1.3f) + k)); ui_rect(x + w - 40 + k * 6, y + 44 - h, 4, h, fade(ACCENT, 0.7f)); } // a little level meter
-    ui_xform(from, x, y + 35, 1, 0, in);
+    size_t from = ui.size(); // one small line: a turning record, the song, who made it
+    const std::string line = title + (by.empty() || yours ? "" : "  -  " + by);
+    const float w = text_w(SMALL, 13, line) + 40, x = 24, y = VH - 44 + (1 - in) * 20;
+    ui_rect(x, y, w, 24, {0.03f, 0.03f, 0.035f, 0.7f});
+    record(x + 12, y + 12, 8);
+    ink(SMALL, x + 26, y + 5, 13, line, SOFT);
+    ui_xform(from, x, y + 12, 1, 0, in);
 }
 static void flush_ui();
 static void draw_ui(float dt) {
