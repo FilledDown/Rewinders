@@ -817,6 +817,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     account = steam::on ? "steam_" + std::to_string(steam::id % 100000000000ull) : testing ? "tester" : accounts::remembered();
     if (!testing && !accounts::claim(account)) { account.clear(); login_error = "That account is already playing in another window."; }
     load_save();
+    match_account_name(); // older versions only renamed the fighter, not the login
     if (!testing && save.updates) updates::start(); // newest version + matchmaker address, in the background
     if (steam::on) save.name = clean_name(steam::name, "Player");
     build_arena(save.map);

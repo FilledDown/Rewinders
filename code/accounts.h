@@ -80,6 +80,20 @@ inline std::string reset(const std::string& user, const std::string& pass, const
     keep(rows); remember(*r);
     return "";
 }
+// renaming your fighter renames the login too (the row, the save folder, the remembered session)
+inline std::string rename(const std::string& from, const std::string& to) {
+    if (to.size() < 3 || to.size() > 12 || clean_name(to, "") != to) return "Names are 3 to 12 letters, digits, _ or -.";
+    if (rude(to)) return "That name isn't allowed.";
+    auto rows = list();
+    Row* me = nullptr; for (auto& r : rows) if (same(r.user, from)) me = &r;
+    if (!me) return "No account by that name on this PC.";
+    for (auto& r : rows) if (&r != me && same(r.user, to)) return "That name is taken on this PC.";
+    if (me->user == to) return "";
+    const std::string a = root() + "\\accounts\\" + me->user, b = root() + "\\accounts\\" + to;
+    if (GetFileAttributesA(a.c_str()) != INVALID_FILE_ATTRIBUTES && !MoveFileA(a.c_str(), b.c_str())) return "Couldn't rename it, try again.";
+    me->user = to; keep(rows); remember(*me);
+    return "";
+}
 inline int fails = 0; inline double locked_until = 0;
 inline std::string login(const std::string& user, const std::string& pass, double now) {
     if (now < locked_until) return "Too many tries. Wait " + std::to_string(int(locked_until - now) + 1) + " seconds.";

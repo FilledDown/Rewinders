@@ -446,6 +446,19 @@ static int self_test() {
     { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
       const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
       check(refused && free_, "an account can't be signed in twice on one PC"); }
+    { // renaming: done in a throwaway APPDATA inside the test folder, never the real accounts
+        char* was = nullptr; size_t n = 0; _dupenv_s(&was, &n, "APPDATA"); const std::string keep_ = was ? was : ""; free(was);
+        _putenv_s("APPDATA", test_dir.c_str());
+        DeleteFileA((accounts::root() + "\\accounts.txt").c_str());
+        const bool made = accounts::create("OldName", "secret1", "secret1").empty();
+        FILE* f; if (!fopen_s(&f, (accounts::folder("OldName") + "\\save.txt").c_str(), "w")) { fputs("coins 5\n", f); fclose(f); }
+        const bool renamed = accounts::rename("OldName", "NewName").empty();
+        const bool taken = !accounts::create("Other1", "secret1", "secret1").empty() || !accounts::rename("Other1", "newname").empty();
+        const bool moved = GetFileAttributesA((accounts::root() + "\\accounts\\NewName\\save.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+        const bool logs_in = accounts::login("NewName", "secret1", 0).empty() && !accounts::login("OldName", "secret1", 0).empty();
+        _putenv_s("APPDATA", keep_.c_str());
+        check(made && renamed && taken && moved && logs_in, "changing your name changes your login name and keeps your save");
+    }
     check(updates::newer("v1.10", "1.6") && !updates::newer("v1.6", "1.6") && updates::newer("1.6.1", "1.6") && !updates::newer("v1.5.9", "1.6")
           && updates::tag_from("{\"url\": \"x\", \"tag_name\": \"v1.7\", \"name\": \"y\"}") == "v1.7" && updates::tag_from("{\"message\": \"Not Found\"}").empty()
           && updates::ip_from("203.0.113.7\n") == "203.0.113.7" && updates::ip_from("<html>404</html>").empty() && updates::ip_from("999.1.1.1").empty(), "the update check reads versions and the server address right");

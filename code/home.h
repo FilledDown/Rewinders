@@ -149,8 +149,15 @@ static void draw_setup() {
 // --- signing in ---
 static int login_mode = -1; // 0 log in, 1 make an account, 2 forgot password
 static std::string login_user, login_pass, login_again, login_error;
+// older versions renamed only your fighter and not the login. line the two up so you log in with the name you see
+static void match_account_name() {
+    if (account.empty() || steam::on || save.name == account) return;
+    const auto rows = accounts::list();
+    if (!accounts::find(rows, account)) return;
+    if (accounts::rename(account, save.name).empty()) { account = save.name; accounts::claim(account); }
+}
 static void sign_in_as(const std::string& user, bool fresh) {
-    account = user; save = Save{}; load_save(); avatar::load_mine(); friends::load();
+    account = user; save = Save{}; load_save(); match_account_name(); avatar::load_mine(); friends::load();
     if (fresh) { save.name = user; save.name_day = today() - 7; save.signed_in = 1; write_save(); }
     login_pass.clear(); login_again.clear(); login_error.clear(); typing.clear();
     set_fullscreen(save.full); fresh_match(); g.w.countdown = 0; g.tab = 0;
@@ -313,8 +320,15 @@ static void page_profile(float t) {
             { std::string kept; for (char c : draft) if (name_char(c) && kept.size() < 12) kept += c; draft = kept; }
             text_box("pname", lx + 22, 428, lw - 150, draft, 12, "Your name", false);
             const bool bad = rude(draft), good = draft.size() >= 3 && !bad && draft != save.name;
-            if (button("psave", lx + lw - 118, 428, 96, 38, "Save", 16, true, good) || (good && typing == "pname" && hit[VK_RETURN])) { save.name = draft; save.name_day = today(); typing.clear(); write_save(); audio::play(audio::OK, 0.6f); }
-            ink(SMALL, lx + 22, 472, 13, bad ? "That name isn't allowed." : "You can change your name once a week.", bad ? Col{1, 0.45f, 0.4f} : SOFT);
+            static std::string name_err;
+            if (button("psave", lx + lw - 118, 428, 96, 38, "Save", 16, true, good) || (good && typing == "pname" && hit[VK_RETURN])) {
+                const auto rows = accounts::list(); const bool local = accounts::find(rows, account) != nullptr;
+                name_err = local ? accounts::rename(account, draft) : ""; // your login changes with it
+                if (name_err.empty()) { if (local) { account = draft; accounts::claim(account); } save.name = draft; save.name_day = today(); typing.clear(); write_save(); audio::play(audio::OK, 0.6f); }
+                else audio::play(audio::NOPE, 0.6f);
+            }
+            if (typing == "pname" && !typed.empty()) name_err.clear();
+            ink(SMALL, lx + 22, 472, 13, bad ? "That name isn't allowed." : !name_err.empty() ? name_err : "You can change your name once a week. It's your login name too.", bad || !name_err.empty() ? Col{1, 0.45f, 0.4f} : SOFT);
         }
     }
     ink(SMALL, lx + 22, 500, 13, "TITLE", SOFT);
