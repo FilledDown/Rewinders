@@ -123,11 +123,7 @@ static void draw_setup() {
     if (button("back", VW - 168, 112, 120, 40, "Back   Esc", 16, false)) { close_setup(); return; }
     reveal(from, t, 0);
     if (setup == SETUP_FRIENDS) {
-        ink(SMALL, 48, 214, 14, "MODE", SOFT);
-        float y = 238;
-        for (int i = 0; i < MODE_COUNT; i++) if (row("fm" + std::to_string(i), 48, y, 520, MODES[i].name, i == featured_mode() ? "+50% coins today" : "", save.mode == i, 42)) { save.mode = i; write_save(); }
-        ink(SMALL, 48, 480, 14, "MAP", SOFT); map_cards(48, 504, t);
-        page_online(VW - 640, 250, 584);
+        page_friends(t);
         return;
     }
     ink(SMALL, 48, 206, 14, "MODE", SOFT);
@@ -221,6 +217,66 @@ static void page_home(float t) {
         }
         reveal(from, t - 0.3f, k, 26);
     }
+}
+
+// --- your profile: who you are, your numbers, and who can see what ---------------------------------
+static void page_profile(float t) {
+    size_t from = ui.size();
+    ink(BIG, 48, 112, 48, "PROFILE", WHITE); ink(SMALL, 50, 166, 17, steam::on ? "Signed in with Steam." : "Your account lives on this PC.", SOFT);
+    reveal(from, t, 0);
+    // You
+    from = ui.size();
+    const float lx = 48, lw = 400;
+    float f; const int lv = level(&f);
+    card_back(lx, 210, lw, 470, 0.5f, ACCENT);
+    const Col me = raw(PAINTS[save.paint]);
+    block(lx + 22, 232, 56, me, blend(me, LINE, 0.5f));
+    ink(BIG, lx + 100, 228, 34, save.name, WHITE);
+    ink(SMALL, lx + 102, 270, 14, save.title ? FEATS[save.title - 1].name : "No title yet", save.title ? Col{1, 0.78f, 0.28f} : SOFT);
+    ink(SMALL, lx + 22, 312, 14, "LEVEL " + std::to_string(lv), ACCENT); meter(lx + 22, 336, lw - 44, f);
+    const Style& st = STYLES_[save.form];
+    ink(SMALL, lx + 22, 356, 14, std::string(st.name) + " style, " + TIER_NAMES[st.tier] + " league", TIER_COL[st.tier]);
+    ink(SMALL, lx + 22, 396, 13, "NAME", SOFT);
+    if (steam::on) ink(SMALL, lx + 22, 418, 16, "From your Steam account", WHITE);
+    else {
+        static std::string draft; static bool fresh = true;
+        if (fresh || typing != "pname") { draft = save.name; fresh = false; }
+        { std::string kept; for (char c : draft) if (name_char(c) && kept.size() < 12) kept += c; draft = kept; }
+        text_box("pname", lx + 22, 414, lw - 150, draft, 12, "Your name", false);
+        const bool bad = rude(draft), good = draft.size() >= 3 && !bad && draft != save.name;
+        if (button("psave", lx + lw - 118, 414, 96, 38, "Save", 16, true, good) || (good && typing == "pname" && hit[VK_RETURN])) { save.name = draft; typing.clear(); write_save(); audio::play(audio::OK, 0.6f); }
+        if (bad) ink(SMALL, lx + 22, 458, 13, "That name isn't allowed.", Col{1, 0.45f, 0.4f});
+    }
+    ink(SMALL, lx + 22, 490, 13, "TITLE", SOFT);
+    std::vector<int> mine_; for (int i = 0; i < FEAT_COUNT; i++) if (earned(i)) mine_.push_back(i + 1);
+    if (mine_.empty()) ink(SMALL, lx + 22, 512, 15, "Earn one on the Progress page.", SOFT);
+    else {
+        const auto at = std::find(mine_.begin(), mine_.end(), save.title); int k = at == mine_.end() ? -1 : int(at - mine_.begin());
+        if (button("tprev", lx + 22, 508, 40, 36, "<", 18, false)) { k = k <= 0 ? (int)mine_.size() - 1 : k - 1; save.title = mine_[k]; write_save(); }
+        ink(SMALL, lx + lw / 2, 516, 16, k < 0 ? "None" : FEATS[save.title - 1].name, WHITE, 1);
+        if (button("tnext", lx + lw - 62, 508, 40, 36, ">", 18, false)) { k = (k + 1) % (int)mine_.size(); save.title = mine_[k]; write_save(); }
+    }
+    if (!steam::on && button("signout", lx + 22, 616, lw - 44, 42, "Sign out", 16, false)) { save.signed_in = 0; write_save(); }
+    reveal(from, t, 1);
+    // Your numbers
+    from = ui.size();
+    const float mx_ = lx + lw + 24, mw = 400;
+    char kd[16], wr[16]; snprintf(kd, sizeof kd, "%.2f", save.kills / float(std::max(1, save.deaths))); snprintf(wr, sizeof wr, "%d%%", int(100.f * save.wins / std::max(1, save.games) + 0.5f));
+    const struct { const char* n; std::string v; } nums[12] = {{"KILLS", thousands(save.kills)}, {"DEATHS", thousands(save.deaths)}, {"K / D", kd}, {"MATCHES", thousands(save.games)}, {"WINS", thousands(save.wins)}, {"WIN RATE", wr},
+        {"BEST MATCH", thousands(save.best)}, {"BEST RUN", thousands(save.streak)}, {"REWIND KILLS", thousands(save.rewinds)}, {"PERFECT BLOCKS", thousands(save.parries)}, {"TIME STOLEN", thousands(save.steals)}, {"STOMPS", thousands(save.stomps)}};
+    ink(SMALL, mx_, 192, 13, "YOUR NUMBERS", SOFT);
+    for (int i = 0; i < 12; i++) { const float x = mx_ + (i % 2) * (mw / 2 + 6), y = 214 + (i / 2) * 78.f; card_back(x, y, mw / 2 - 6, 70, 0, WHITE); ink(BIG, x + 14, y + 8, 28, nums[i].v, WHITE); ink(SMALL, x + 14, y + 44, 12, nums[i].n, SOFT); }
+    reveal(from, t, 2, 26);
+    // Who sees what
+    from = ui.size();
+    const float rx = mx_ + mw + 24, rw = VW - 48 - rx;
+    ink(SMALL, rx, 192, 13, "PRIVACY", SOFT);
+    float y = 214;
+    auto flip = [&](const char* id, const char* name, int& v, const char* says) { if (row(id, rx, y, rw, name, v ? "On" : "Off", v != 0, 44)) { v = !v; write_save(); } y = para(rx + 16, y + 4, 13, rw - 32, says, SOFT) + 10; };
+    flip("pv1", "Friends can find my rooms", save.findable, "Your rooms show up when someone searches your name.");
+    flip("pv2", "Hide my name online", save.anon, "Everyone else sees you as Player.");
+    flip("pv3", "Streamer mode", save.streamer, "Other people's names are hidden on your screen.");
+    reveal(from, t, 3, 26);
 }
 
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------

@@ -72,7 +72,7 @@ static void draw_names() {
         float x, y; if (!to_screen(head, x, y)) continue;
         const float px = lerpf(16, 11, smooth(4, 26, dist));
         const Col team = swatch(i);
-        const std::string tag = q.name;
+        const std::string tag = shown_name(i);
         const float tw = text_w(SMALL, px, tag);
         ui_rect(x - tw / 2 - 8, y - px - 4, tw + 16, px + 9, {0.02f, 0.02f, 0.03f, 0.45f * a}); ui_rect(x - tw / 2 - 8, y + 5, tw + 16, 2, fade(team, a));
         ink(SMALL, x, y - px - 2, px, tag, fade(w.foe(ME, i) ? WHITE : Col{0.6f, 0.85f, 1}, a), 1);
@@ -166,7 +166,7 @@ static void draw_hud() {
         for (int i = 0; i < PLAYERS; i++) if (w.foe(ME, i) && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }
     }
-    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, std::string(w.pl[g.look].name) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
+    if (g.look_t > 0 && w.pl[g.look].alive) { float a = clampf(g.look_t * 3, 0, 1); ui_rect(cx - 34, cy + 30, 68, 3, {0, 0, 0, 0.45f * a}); ui_rect(cx - 34, cy + 30, 68 * clampf(w.pl[g.look].hp / w.pl[g.look].most_hp(), 0, 1), 3, fade(DANGER, a)); soft(SMALL, cx, cy + 12, 13, shown_name(g.look) + "  " + w.pl[g.look].gift().name, fade(TIER_COL[w.pl[g.look].form_tier()], a), 1); }
     { // rhythm: four pips under the crosshair, lit by well-timed hits in a row
         const float a = linger("rhythm", p.rhythm > 0, 0.8f);
         if (a > 0.02f) for (int k = 0; k < RHYTHM_MAX; k++) { const float x = cx - 27 + k * 18, y = cy + 40; const Col c = k < p.rhythm ? ACCENT : Col{1, 1, 1, 0.25f}; ui_tri(x, y - 5, x + 5, y, x, y + 5, fade(c, a)); ui_tri(x, y - 5, x - 5, y, x, y + 5, fade(c, a)); }

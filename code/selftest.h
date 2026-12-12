@@ -363,6 +363,29 @@ static int self_test() {
         to_menu();
         check(online == OFFLINE, "leaving closes it");
     }
+    { // friends' rooms through the match server, all on this PC: search a name, find the locked room, a wrong password is refused, the right one gets in
+        net::Lobby lobby; const bool up = lobby.sock.open(net::LOBBY_PORT, true);
+        net::Host h; h.open(true); strcpy_s(h.name, "Kilo"); strcpy_s(h.room, "Kilo's den"); h.key = net::room_key("hunter2", h.room); h.findable = true; h.list("127.0.0.1", -1);
+        World hw = quiet(3);
+        auto pump = [&](int n, auto&& f) { for (int i = 0; i < n; i++) { const double t = now(); lobby.step(t); h.receive(hw, 0, 0, t); f(t); Sleep(2); } };
+        pump(20, [](double) {});
+        net::Client c; c.ask_rooms("127.0.0.1", "kilo", now());
+        std::vector<std::pair<net::Here, sockaddr_in>> rooms;
+        pump(60, [&](double) { c.rooms_heard(rooms); });
+        const bool listed = rooms.size() == 1 && rooms[0].first.locked && !strcmp(rooms[0].first.room, "Kilo's den");
+        auto attempt = [&](const char* pw) {
+            net::Client g_; g_.ask_rooms("127.0.0.1", "kilo", now()); std::vector<std::pair<net::Here, sockaddr_in>> r;
+            pump(40, [&](double) { g_.rooms_heard(r); });
+            if (r.empty()) return -2;
+            g_.key = net::room_key(pw, r[0].first.room); g_.pick_room(r[0].second, now());
+            World gw = quiet(4); bool there = false;
+            pump(150, [&](double t) { if (!there) there = g_.seeking && g_.found(t); else { g_.knock(t); g_.receive(gw, t); } });
+            const int got = g_.wrong ? -1 : g_.slot; g_.close(); return got;
+        };
+        const int bad = attempt("letmein"), good = attempt("hunter2");
+        check(up && listed && bad == -1 && good >= 0, "a friend's locked room is found by name, and only the right password gets in");
+        h.close(); lobby.sock.close();
+    }
     to_menu();
     for (int i = 0; i < 240; i++) frame_();
     snap("01-menu");
@@ -373,7 +396,7 @@ static int self_test() {
     for (int k = SETUP_FIND; k <= SETUP_FRIENDS; k++) { g.tab = 0; setup = k; setup_t = 0; for (int i = 0; i < 60; i++) frame_(); snap("02-setup" + std::to_string(k)); }
     setup = SETUP_NONE;
     g.tab = 2; roll(); for (int i = 0; i < 100; i++) frame_(); snap("17-roll-a"); for (int i = 0; i < 280; i++) frame_(); snap("17-roll-b");
-    check(reel.t > REEL_TIME && save.rolls == 2 && (save.styles >> reel.won & 1), "a roll gives you a style");
+    check(reel.t > REEL_TIME && save.rolls == 2 && save.form == reel.won && save.styles == 1 << reel.won, "a roll replaces your one style");
     reel.t = -1; save.styles = 0x1595; save.form = 8; save.coins = 1240; g.tab = 0;
     finder.close();
     begin();

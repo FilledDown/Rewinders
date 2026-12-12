@@ -8,20 +8,32 @@
 #pragma comment(lib, "ws2_32.lib")
 
 namespace net {
-constexpr uint32_t MAGIC = 0x52574E04; // change the last digits whenever a packet changes shape
+constexpr uint32_t MAGIC = 0x52574E05; // change the last digits whenever a packet changes shape
 constexpr int PORT = 27020, LOBBY_PORT = 27021, TICKS_PER_STATE = 2, KEEP = 12, EVENTS = 24;
 constexpr double GONE = 8; // seconds of silence before someone counts as disconnected
-enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND };
+enum { HELLO, WELCOME, FULL, INPUTS, STATE, EVENTS_, BYE, LOOK, HERE, OPEN, FIND, FOUND, WRONG, ASK, ROOMS, PICK };
 
 struct Head { uint32_t magic = MAGIC, kind = 0; };
 struct Look_ { int style = 0, colour = 0, trail = 0, finisher = 0, glove = 0, form = 0, aura = 0; char name[16] = ""; };
-struct Hello : Head { Look_ look; };
+struct Hello : Head { Look_ look; uint32_t key = 0; }; // key: the room's password, scrambled
 struct Welcome : Head { int slot = 0; };
 struct Press { float x, z, yaw, pitch; uint32_t buttons; };
 struct Inputs : Head { uint32_t newest = 0; int glove = 0; Press in[KEEP]; };
 struct State : Head { uint32_t id = 0, acked = 0; int map = 0; Match match; Body body[PLAYERS]; };
 struct Events : Head { uint32_t first = 0; int count = 0; Event e[EVENTS]; };
-struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0, tier = -1; }; // tier: which league, or -1 for a match between friends
+struct Here : Head { char name[16] = ""; int mode = 0, map = 0, people = 0, tier = -1; char room[24] = ""; uint8_t locked = 0, findable = 1; }; // tier: which league, or -1 for a room between friends
+struct Ask : Head { char who[16] = ""; };       // rooms hosted by someone with this name
+struct Pick : Head { uint32_t ip = 0, port = 0; }; // take me to this room, and tell its router I'm coming
+struct Rooms : Head { int count = 0; struct { Here what; uint32_t ip, port; } r[8]; };
+// A password never travels as itself: both ends scramble it with the room's name first.
+inline uint32_t room_key(const std::string& password, const char* room) {
+    if (password.empty()) return 0;
+    uint32_t h = 2166136261u;
+    for (const char* s : {room, "/rewinders/", password.c_str()}) for (; *s; s++) { h ^= (uint8_t)*s; h *= 16777619u; }
+    return h ? h : 1;
+}
+inline bool same_name(const char* a, const char* b) { for (; *a && *b; a++, b++) if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false; return !*a && !*b; }
+inline void clean_room(char* r, size_t room) { r[room - 1] = 0; for (char* c = r; *c; c++) if (!name_char(*c) && *c != ' ' && *c != '\'') *c = ' '; }
 struct Find : Head { int tier = 0; };
 struct Found : Head { uint32_t ip = 0, port = 0; };
 
@@ -78,12 +90,13 @@ struct Host {
     std::vector<Peer> peers;
     std::deque<Event> recent;
     uint32_t events = 0, states = 0;
-    char name[16] = "";
+    char name[16] = "", room[24] = "";
     int tier = -1;
+    uint32_t key = 0; bool findable = true; // key: the password, scrambled; 0 for none
     sockaddr_in lobby{}; double told = -9;
     bool open(bool local = false) { tier = -1; lobby = {}; return sock.open(PORT, local); }
     void list(const char* server, int tier_) { tier = tier_; lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {}; } // asks the matchmaker to send players here
-    Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); h.mode = mode; h.map = map; h.people = 1 + (int)peers.size(); h.tier = tier; return h; }
+    Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); strcpy_s(h.room, room); h.mode = mode; h.map = map; h.people = 1 + (int)peers.size(); h.tier = tier; h.locked = key != 0; h.findable = findable; return h; }
     void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) { // after a match begins, puts everyone's name and looks back
@@ -101,6 +114,7 @@ struct Host {
             if (who) who->heard = now;
             if (kind == LOOK) { Here h = about(w.mode, map); sock.send(h, HERE, from); }
             else if (auto* h = as<Hello>(n); h && kind == HELLO) {
+                if (!who && key && h->key != key) { Head no; sock.send(no, WRONG, from); continue; } // wrong password: not let in
                 if (!who) {
                     int slot = -1;
                     for (int i = PLAYERS - 1; i >= 0; i--) if (i != me && !taken(i)) slot = i;
@@ -147,7 +161,8 @@ struct Client {
     sockaddr_in host{};
     Look_ look;
     int slot = -1, map = 0;
-    bool full = false, ended = false;
+    bool full = false, ended = false, wrong = false;
+    uint32_t key = 0; // the password for the room you're knocking on, scrambled
     uint32_t seq = 0, state = 0, event = 0;
     Input sent[128];
     double heard = 0, asked = 0;
@@ -164,13 +179,27 @@ struct Client {
     int tier = 0;
     void seek(const char* server, int tier_, double now, bool local = false) { close(); if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); seeking = true; tier = tier_; }
     bool found(double now) { // true once the matchmaker has sent us somewhere
-        if (now - asked > 1) { asked = now; Find f; f.tier = tier; sock.send(f, FIND, host); }
+        if (now - asked > 1 && tier >= 0) { asked = now; Find f; f.tier = tier; sock.send(f, FIND, host); } // tier -1: a room we picked, already asked for
         sockaddr_in from;
         while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Found>(n); q && ((Head*)buffer)->kind == FOUND && same(from, host)) { host.sin_addr.s_addr = q->ip; host.sin_port = (u_short)q->port; seeking = false; heard = now; asked = 0; return true; }
         return false;
     }
+    // Friends' rooms: ask the matchmaker which rooms someone of this name is hosting, then ask to be taken to one.
+    std::vector<Rooms> answers; double asked_rooms = -9;
+    void ask_rooms(const char* server, const char* who, double now) {
+        close(); if (!open(server, now)) return; host.sin_port = htons(LOBBY_PORT); answers.clear();
+        Ask a; strncpy_s(a.who, who, _TRUNCATE); sock.send(a, ASK, host); asked_rooms = now;
+    }
+    bool rooms_heard(std::vector<std::pair<Here, sockaddr_in>>& out) { // collects answers; true if any came
+        sockaddr_in from; bool any = false;
+        while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Rooms>(n); q && ((Head*)buffer)->kind == ROOMS && same(from, host)) {
+            for (int i = 0; i < std::clamp(q->count, 0, 8); i++) { Here h = q->r[i].what; h.name[15] = 0; clean_name(h.name, sizeof h.name, "Someone"); clean_room(h.room, sizeof h.room); h.mode = std::clamp(h.mode, 0, MODE_COUNT - 1); h.map = std::clamp(h.map, 0, MAP_COUNT - 1); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = q->r[i].ip; a.sin_port = (u_short)q->r[i].port; out.push_back({h, a}); any = true; }
+        }
+        return any;
+    }
+    void pick_room(const sockaddr_in& room, double now) { tier = -1; Pick p; p.ip = room.sin_addr.s_addr; p.port = room.sin_port; sock.send(p, PICK, host); seeking = true; asked = now; } // then found() takes us there
     void close() { seeking = false; Head bye; if (slot >= 0) sock.send(bye, BYE, host); sock.close(); slot = -1; }
-    void knock(double now) { if (slot < 0 && now - asked > 0.4) { asked = now; Hello h; h.look = look; sock.send(h, HELLO, host); } }
+    void knock(double now) { if (slot < 0 && now - asked > 0.4) { asked = now; Hello h; h.look = look; h.key = key; sock.send(h, HELLO, host); } }
     void press(const Input& c, int glove) {
         sent[++seq % 128] = c;
         Inputs q; q.newest = seq; q.glove = glove;
@@ -199,6 +228,7 @@ struct Client {
             uint32_t kind = ((Head*)buffer)->kind;
             if (auto* q = as<Welcome>(n); q && kind == WELCOME && q->slot >= 0 && q->slot < PLAYERS) slot = q->slot;
             else if (kind == FULL) full = true;
+            else if (kind == WRONG) wrong = true;
             else if (kind == BYE) ended = true;
             else if (auto* q = as<State>(n); q && kind == STATE && slot >= 0 && q->id > state) apply(w, *q);
             else if (auto* q = as<Events>(n); q && kind == EVENTS_ && slot >= 0 && state) {
@@ -256,7 +286,7 @@ struct Client {
 
 // --- finding games on your own network ---------------------------------------------------
 struct Finder {
-    struct Game { char ip[32]; Here what; double heard; };
+    struct Game { char ip[32]; Here what; double heard; u_short port = 0; };
     Socket sock;
     std::vector<Game> games;
     double asked = -9;
@@ -265,7 +295,7 @@ struct Finder {
         if (now - asked > 1) { asked = now; Head h; sockaddr_in all{}; all.sin_family = AF_INET; all.sin_port = htons(PORT); all.sin_addr.s_addr = INADDR_BROADCAST; sock.send(h, LOOK, all); }
         sockaddr_in from;
         while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Here>(n); q && ((Head*)buffer)->kind == HERE) {
-            Game it{}; it.what = *q; clean_name(it.what.name, sizeof it.what.name, "Someone"); it.what.mode = std::clamp(it.what.mode, 0, MODE_COUNT - 1); it.what.map = std::clamp(it.what.map, 0, MAP_COUNT - 1); it.heard = now;
+            Game it{}; it.what = *q; clean_name(it.what.name, sizeof it.what.name, "Someone"); clean_room(it.what.room, sizeof it.what.room); it.port = from.sin_port; it.what.mode = std::clamp(it.what.mode, 0, MODE_COUNT - 1); it.what.map = std::clamp(it.what.map, 0, MAP_COUNT - 1); it.heard = now;
             inet_ntop(AF_INET, &from.sin_addr, it.ip, sizeof it.ip);
             bool known = false;
             for (auto& g_ : games) if (!strcmp(g_.ip, it.ip)) { g_ = it; known = true; }
@@ -290,7 +320,14 @@ struct Lobby {
                 Row* row = nullptr;
                 for (auto& r : rows) if (same(r.at, from)) row = &r;
                 if (!row && rows.size() < 2000) { rows.push_back({from}); row = &rows.back(); }
-                if (row) { row->what = *h; row->heard = now; }
+                if (row) { row->what = *h; row->heard = now; row->what.name[15] = 0; row->what.room[23] = 0; }
+            } else if (auto* q = as<Ask>(n); q && kind == ASK) { // rooms by a friend's name; only rooms that agreed to be found
+                char who[16]; memcpy(who, q->who, 15); who[15] = 0;
+                Rooms out;
+                for (auto& r : rows) if (r.what.tier < 0 && r.what.findable && same_name(r.what.name, who) && out.count < 8) { out.r[out.count].what = r.what; out.r[out.count].ip = r.at.sin_addr.s_addr; out.r[out.count].port = r.at.sin_port; out.count++; }
+                sock.send(out, ROOMS, from);
+            } else if (auto* p = as<Pick>(n); p && kind == PICK) { // introduce the two, so both routers open
+                for (auto& r : rows) if (r.at.sin_addr.s_addr == p->ip && r.at.sin_port == p->port) { Found to; to.ip = r.at.sin_addr.s_addr; to.port = r.at.sin_port; sock.send(to, FOUND, from); Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, r.at); }
             } else if (auto* f = as<Find>(n); f && kind == FIND) {
                 Row* best = nullptr; // the fullest match in your league, and never any other league
                 for (auto& r : rows) if (r.what.tier == f->tier && r.what.people < PLAYERS && (!best || r.what.people > best->what.people)) best = &r;

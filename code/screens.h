@@ -111,7 +111,7 @@ static void slider(const std::string& id, float x, float& y, float w, const std:
     rule_(x, y + 38, w);
     y += 39;
 }
-static void text_box(const std::string& id, float x, float y, float w, std::string& s, size_t most, const char* hint, bool address) {
+static void text_box(const std::string& id, float x, float y, float w, std::string& s, size_t most, const char* hint, bool address, bool secret = false, bool words = false) {
     bool over = hover(x, y, w, 38);
     if (mouse_hit && !over && typing == id) { typing.clear(); write_save(); }
     if (clicked(over)) typing = id;
@@ -119,10 +119,11 @@ static void text_box(const std::string& id, float x, float y, float w, std::stri
     if (on) for (char c : typed) {
         if (c == 8) { if (!s.empty()) s.pop_back(); }
         else if (c == 13) { typing.clear(); write_save(); }
-        else if (s.size() < most && (address ? (c >= '0' && c <= '9') || c == '.' : (c > 32 && c < 127))) s += c;
+        else if (s.size() < most && (address ? (c >= '0' && c <= '9') || c == '.' : words ? name_char(c) || c == ' ' || c == '\'' : (c > 32 && c < 127))) s += c;
     }
     ui_rect(x, y, w, 38, {1, 1, 1, on ? 0.14f : 0.07f}); ui_rect(x, y + 36, w, 2, on ? ACCENT : FAINT);
-    ink(SMALL, x + 14, y + 8, 18, s.empty() && !on ? hint : s + (on && fmodf(g.time, 1) < 0.5f ? "|" : ""), s.empty() && !on ? Col{1, 1, 1, 0.4f} : WHITE);
+    const std::string shown_ = secret ? std::string(s.size(), '*') : s;
+    ink(SMALL, x + 14, y + 8, 18, s.empty() && !on ? hint : shown_ + (on && fmodf(g.time, 1) < 0.5f ? "|" : ""), s.empty() && !on ? Col{1, 1, 1, 0.4f} : WHITE);
 }
 static int level(float* progress = nullptr) {
     int l = 1 + int(sqrtf(save.xp / 60.f));
@@ -187,9 +188,8 @@ static void roll() {
     save.rolls--;
     for (int& c : reel.card) c = World::roll_style(rng.f(), rng.f());
     reel.won = reel.card[REEL_WIN]; reel.t = 0; reel.last = -1; reel.shown = false;
-    bool had = save.styles >> reel.won & 1;
-    reel.back = had ? DUPLICATE[STYLES_[reel.won].tier] : 0;
-    save.coins += reel.back; save.styles |= 1 << reel.won;
+    reel.back = 0;
+    save.form = reel.won; save.styles = 1 << reel.won; // the new style replaces the old one: there's only one slot
     write_save(); // it's yours the moment you roll, even if the game closes
 }
 static void draw_reel() {
@@ -220,12 +220,11 @@ static void draw_reel() {
     ui_image(cx - 125, 110, 250, 250, PIC_STYLE + reel.won);
     ink(SMALL, cx, 352, 20, up(TIER_NAMES[s.tier]), c, 1); ink(BIG, cx, 364, 84, up(s.name), WHITE, 1);
     ink(SMALL, cx, 468, 21, s.what, WHITE, 1); if (*s.does) ink(SMALL, cx, 498, 18, std::string("F: ") + s.does, c, 1);
-    if (reel.back) ink(SMALL, cx, 526, 17, "You already have it. +" + std::to_string(reel.back) + " coins", SOFT, 1);
+    ink(SMALL, cx, 526, 16, "It's your style now. Your old one is gone.", SOFT, 1);
     ui_xform(from, cx, 280, lerpf(1.5f, 1, show), 0, show);
     if (show < 0.8f) return;
-    if (big_button("wear", cx - 290, 566, 180, 60, save.form == reel.won ? "EQUIPPED" : "EQUIP", 26, ACCENT, save.form != reel.won)) { save.form = reel.won; write_save(); }
-    if (big_button("again", cx - 90, 566, 180, 60, "ROLL (" + std::to_string(save.rolls) + ")", 26, c, save.rolls > 0)) { roll(); return; }
-    if (big_button("shut", cx + 110, 566, 180, 60, "DONE", 26, {0.75f, 0.76f, 0.78f})) reel.t = -1;
+    if (big_button("again", cx - 190, 566, 180, 60, "ROLL (" + std::to_string(save.rolls) + ")", 26, c, save.rolls > 0)) { roll(); return; }
+    if (big_button("shut", cx + 10, 566, 180, 60, "DONE", 26, {0.75f, 0.76f, 0.78f})) reel.t = -1;
 }
 static void page_styles(float t) {
     if (reel.t >= 0) return;
@@ -235,7 +234,7 @@ static void page_styles(float t) {
     float y = para(50, 218, 17, 320, s.what, WHITE);
     if (*s.does) para(50, y + 4, 16, 320, std::string("F: ") + s.does, ACCENT);
     const int tier = best_tier();
-    para(50, 320, 15, 320, std::string("You fight in the ") + TIER_NAMES[tier] + " league, because that's the best style you own.", TIER_COL[tier]);
+    para(50, 320, 15, 320, std::string("You fight in the ") + TIER_NAMES[tier] + " league. One style at a time, for fairness: a roll replaces it.", TIER_COL[tier]);
     reveal(from, t, 0);
     from = ui.size();
     bool go = big_button("roll", 48, 544, 320, 76, save.rolls ? "ROLL (" + std::to_string(save.rolls) + ")" : "NO ROLLS", 34, ACCENT, save.rolls > 0);
@@ -248,15 +247,14 @@ static void page_styles(float t) {
         from = ui.size();
         const Style& q = STYLES_[i]; Col k = TIER_COL[q.tier];
         float x = VW - 468 + (i % 3) * 142.f, yy = 118 + (i / 3) * 84.f;
-        bool own = save.styles >> i & 1, on = save.form == i, over = hover(x, yy, 134, 76);
+        const bool on = save.form == i, own = on, over = hover(x, yy, 134, 76); // every style you could roll; only yours lit up
         float a = warmth("sty" + std::to_string(i), over);
         ui_rect(x, yy, 134, 76, {0.05f, 0.05f, 0.06f, 0.72f + 0.2f * a}); if (own) ui_grad(x, yy + 20, 134, 56, fade(k, 0), fade(k, 0.18f + 0.2f * a + (on ? 0.2f : 0)), false);
         ui_rect(x, yy + 73, 134, 3, fade(k, own ? 1 : 0.25f));
         ui_image(x + 62, yy + 2, 74, 74, PIC_STYLE + i, own ? 1.f : 0.22f);
-        ink(BIG, x + 10, yy + 10, 21, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); ink(SMALL, x + 10, yy + 44, 13, on ? "Equipped" : own ? "Owned" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, own ? 0.9f : 0.5f));
+        ink(BIG, x + 10, yy + 10, 21, up(q.name), own ? WHITE : Col{1, 1, 1, 0.3f}); ink(SMALL, x + 10, yy + 44, 13, on ? "Yours" : TIER_NAMES[q.tier], on ? ACCENT : fade(k, 0.5f));
         reveal(from, t, i / 3, 26);
         if (over) look = i;
-        if (own && clicked(over)) { save.form = i; write_save(); }
     }
     if (look >= 0) para(VW - 468, 632, 14, 420, std::string(STYLES_[look].what) + (*STYLES_[look].does ? std::string(". ") + STYLES_[look].does : ""), WHITE);
     if (go) roll();
@@ -445,19 +443,76 @@ static void page_gloves(float t) {
         if (clicked(over)) { save.glove = i; write_save(); g.show_off = 0; }
     }
 }
-static void page_online(float x, float y, float w) {
+// --- friends: host a room with a name and a password, or find a friend's rooms by their name ---------------
+static std::string room_name, room_pass, find_who, join_pass;
+static std::vector<std::pair<net::Here, sockaddr_in>> found_rooms;
+static int chosen_room = -1; // in found_rooms, or 1000 + a room on your network
+static bool room_asked = false, room_going = false;
+static void map_cards(float x, float y, float t);
+static void host_room() { // called by the Host button
+    std::string title = room_name.empty() ? online_name() + "'s room" : room_name;
+    if (rude(title)) { net_note = "That room name isn't allowed."; return; }
+    searching = -1; ranked = false;
+    next_room = title.substr(0, 23); next_key = net::room_key(room_pass, next_room.c_str());
+    host_match();
+}
+static void page_friends(float t) {
+    const float lx = 48, lw = 520, rx = VW - 640, rw = 592;
+    size_t from = ui.size();
+    // Host
+    ink(SMALL, lx, 214, 14, "HOST A ROOM", SOFT);
+    text_box("rname", lx, 236, lw, room_name, 22, (online_name() + "'s room").c_str(), false, false, true);
+    text_box("rpass", lx, 284, lw, room_pass, 16, "Password (leave empty for anyone)", false, true);
+    float y = 336;
+    for (int i = 0; i < MODE_COUNT; i++) if (row("fm" + std::to_string(i), lx, y, lw, MODES[i].name, i == featured_mode() ? "+50% coins today" : "", save.mode == i, 32)) { save.mode = i; write_save(); }
+    map_cards(lx, y + 8, t);
+    if (big_button("hostr", lx, 618, lw, 56, room_pass.empty() ? "HOST ROOM" : "HOST LOCKED ROOM", 24)) { host_room(); return; }
+    reveal(from, t, 1);
+    // Find
+    from = ui.size();
+    ink(SMALL, rx, 214, 14, "FIND A FRIEND'S ROOM", SOFT);
+    text_box("fwho", rx, 236, rw - 130, find_who, 15, "Your friend's name", false);
+    const bool can = find_who.size() >= 2;
+    if (button("fgo", rx + rw - 118, 236, 118, 38, "Search", 17, true, can) || (can && typing == "fwho" && hit[VK_RETURN])) {
+        found_rooms.clear(); chosen_room = -1; room_asked = true; typing.clear();
+        if (!save.server.empty()) guest.ask_rooms(save.server.c_str(), find_who.c_str(), now());
+    }
+    if (room_asked && !save.server.empty() && !room_going) guest.rooms_heard(found_rooms);
+    { static float waited = 0; // on our way to a friend's room through the match server
+        if (!room_going) waited = 0; else if (guest.seeking && guest.found(now())) { room_going = false; become_guest(); } else if ((waited += ui_dt) > 6) { room_going = false; guest.close(); net_note = "Couldn't reach that room. Is it still open?"; } }
+    // Results: from the match server, and from your own network
+    std::vector<std::pair<net::Here, std::string>> list; // room, where (an address, or "" for the server's)
+    for (auto& r : found_rooms) list.push_back({r.first, ""});
+    for (auto& it : finder.games) if (it.what.tier < 0 && (find_who.empty() || net::same_name(it.what.name, find_who.c_str()))) list.push_back({it.what, it.ip});
+    y = 290;
+    if (list.empty()) para(rx, y, 14, rw, room_asked ? (save.server.empty() ? "No rooms by that name on your network. To find friends anywhere, set a match server below." : "No rooms by that name yet. They have to be hosting, and have Friends can find my rooms switched on.") : "Rooms on your network show up here. Search a name to find a friend's.", SOFT);
+    for (size_t k = 0; k < list.size() && k < 6; k++) {
+        const auto& h = list[k].first; const int id = list[k].second.empty() ? int(k) : 1000 + int(k);
+        const std::string title = *h.room ? std::string(h.room) : std::string(h.name) + "'s room";
+        if (row("room" + std::to_string(k), rx, y, rw, (h.locked ? "[locked]  " : "") + title, std::string(h.name) + "   " + MODES[h.mode].name + "   " + std::to_string(h.people) + "/8", chosen_room == id, 40)) { chosen_room = id; join_pass.clear(); if (h.locked) typing = "jpass"; }
+    }
+    // Joining the chosen one
+    for (size_t k = 0; k < list.size(); k++) {
+        const int id = list[k].second.empty() ? int(k) : 1000 + int(k);
+        if (id != chosen_room) continue;
+        const auto& h = list[k].first; y += 8;
+        if (h.locked) text_box("jpass", rx, y, rw - 130, join_pass, 16, "Password", false, true);
+        if (button("jgo", rx + rw - 118, y, 118, 38, "Join", 17, true, online == OFFLINE) || (typing == "jpass" && hit[VK_RETURN])) {
+            const uint32_t key = net::room_key(join_pass, h.room);
+            searching = -1;
+            if (list[k].second.empty()) { guest.key = key; guest.pick_room(found_rooms[k].second, now()); room_going = true; net_note = "Joining..."; }
+            else { guest.close(); join_match(list[k].second, key); }
+        }
+        y += 50;
+    }
+    reveal(from, t, 2, 26);
+    // The match server and plain addresses, for when nothing else works
     static std::string address;
-    ink(SMALL, x, y + 8, 17, "Your name", SOFT); text_box("name", x + 150, y, 200, save.name, 12, "Player", false); y += 46;
-    ink(SMALL, x, y + 8, 17, "Match server", SOFT); text_box("server", x + 150, y, 200, save.server, 15, "this network only", true); y += 56;
-    ink(BIG, x, y, 28, "WITH FRIENDS", WHITE); y += 40;
-    if (button("host", x, y, w, 42, std::string("Host ") + MODES[save.mode].name + " on " + MAP_NAMES[save.map], 18, false)) { if (save.name.empty()) save.name = "Player"; searching = -1; ranked = false; host_match(); return; }
-    y += 48;
-    ink(SMALL, x, y, 14, "Your address is " + net_address + ". Over the internet, forward UDP port 27020 to this PC.", SOFT); y += 28;
-    ink(SMALL, x, y + 8, 17, "Join address", SOFT); text_box("address", x + 150, y, 200, address, 15, "192.168.1.20", true);
-    if (button("join", x + 364, y, w - 364, 38, "Join", 18, false, online == OFFLINE)) { searching = -1; guest.close(); join_match(address); }
-    y += 50;
-    for (auto& it : finder.games) if (row(std::string("game") + it.ip, x, y, w, std::string(it.what.name) + "'s match", std::string(MODES[it.what.mode].name) + ", " + std::to_string(it.what.people) + " of 8", false, 36)) { std::string ip = it.ip; searching = -1; guest.close(); join_match(ip); return; }
-    if (!net_note.empty()) ink(SMALL, x, 668, 18, net_note, ACCENT);
+    ink(SMALL, rx, 560, 14, "MATCH SERVER", SOFT); text_box("server", rx + 130, 552, 200, save.server, 15, "none: this network only", true);
+    ink(SMALL, rx, 606, 14, "JOIN BY ADDRESS", SOFT); text_box("address", rx + 130, 598, 200, address, 15, "192.168.1.20", true);
+    if (button("join", rx + 344, 598, rw - 344, 38, "Join", 17, false, online == OFFLINE)) { searching = -1; guest.close(); join_match(address, net::room_key(join_pass, "")); }
+    ink(SMALL, rx, 648, 13, "Your address: " + net_address + ". To host over the internet, forward UDP port 27020.", SOFT);
+    if (!net_note.empty()) ink(SMALL, lx, 682, 16, net_note, ACCENT);
 }
 // --- progress: your level, your numbers, and the titles you can earn ------------------------------
 static void page_progress(float t) {
@@ -550,7 +605,7 @@ static void score_rows(float x, float y, float w) {
         Col c = o[k] == ME ? ACCENT : WHITE;
         rule_(x, yy, w);
         ink(SMALL, x, yy + 10, 17, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(x + 28, yy + 13, 4, 16, swatch(o[k])); ui_image(x + 36, yy + 2, 36, 36, PIC_FACE + p.style);
-        ink(SMALL, x + 78, yy + 9, 19, p.name, c); ink(SMALL, x + w - 130, yy + 13, 14, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); if (o[k] == ME && save.title) ink(SMALL, x + 88 + text_w(SMALL, 19, p.name), yy + 13, 14, FEATS[save.title - 1].name, SOFT); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
+        ink(SMALL, x + 78, yy + 9, 19, shown_name(o[k]), c); ink(SMALL, x + w - 130, yy + 13, 14, STYLES_[p.form].name, TIER_COL[p.form_tier()], 2); if (o[k] == ME && save.title) ink(SMALL, x + 88 + text_w(SMALL, 19, p.name), yy + 13, 14, FEATS[save.title - 1].name, SOFT); ink(SMALL, x + w - 70, yy + 11, 16, std::to_string(p.deaths), {1, 1, 1, 0.4f}, 2); ink(SMALL, x + w, yy + 9, 19, std::to_string(p.kills), c, 2);
     }
 }
 #include "home.h"
@@ -562,7 +617,7 @@ static void draw_menus() {
     if (g.state == MENU && (!save.signed_in || profile_open)) { static float since = 0; static bool was = false; if (!was) since = 0; was = true; since += ui_dt; draw_sign_in(since); return; }
     if (g.state == MENU || g.state == PAUSE) {
         const bool menu = g.state == MENU;
-        static const std::vector<std::string> HOME = {"Home", "Community", "Styles", "Shop", "Loadout", "Progress", "Settings", "Quit"}, HALT = {"Resume", "Loadout", "Settings", "Leave match"};
+        static const std::vector<std::string> HOME = {"Home", "Community", "Styles", "Shop", "Loadout", "Progress", "Settings", "Profile", "Quit"}, HALT = {"Resume", "Loadout", "Settings", "Leave match"};
         const auto& names = menu ? HOME : HALT;
         std::string page = !menu && !g.tab ? "" : names[g.tab];
         const bool staged = page == "Home" || page ==  "Loadout" || page == "Shop" || page == "Styles" || page == "Moves"; // the fighter has the middle to themselves
@@ -571,33 +626,35 @@ static void draw_menus() {
         ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, page == "Shop" ? 0.35f : page == "Moves" ? 0.95f : 0.8f}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(0, VH - 220, VW, 220, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.75f}, false);
         float right = warmth("right", page == "Loadout" || page == "Styles", 10);
         if (right > 0.01f) ui_grad(VW * 0.62f, 84, VW * 0.38f, VH - 84, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.85f * right}, true);
-        if (plain > 0.01f) ui_rect(0, 84, page == "Community" || page == "Settings" || page == "Progress" ? VW : 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
+        if (plain > 0.01f) ui_rect(0, 84, page == "Community" || page == "Settings" || page == "Progress" || page == "Profile" ? VW : 680, VH - 84, {0.03f, 0.03f, 0.035f, 0.72f * plain});
         ui_rect(0, 0, VW, 84, {0.03f, 0.03f, 0.035f, 0.78f});
-        if (page != "Home" || setup) logo(48, 30, 5, 9, true);
-        float x = 330, want_x = x, want_w = 40;
+        if (page != "Home" || setup) logo(48, 32, 4.4f, 9, true);
+        float x = 296, want_x = x, want_w = 40;
         int pick_ = -1;
         for (int i = 0; i < (int)names.size(); i++) {
-            float w = text_w(SMALL, 18, names[i]);
-            bool here = i == g.tab && (menu || i), over = hover(x - 12, 14, w + 24, 60);
+            if (names[i] == "Profile") continue; // opened from your name, top right
+            float w = text_w(SMALL, 17, names[i]);
+            bool here = i == g.tab && (menu || i), over = hover(x - 10, 14, w + 20, 60);
             float a = warmth("nav" + names[i], over);
-            ink(SMALL, x, 30 - 2 * a, 18, names[i], here ? WHITE : blend(SOFT, WHITE, a));
+            ink(SMALL, x, 31 - 2 * a, 17, names[i], here ? WHITE : blend(SOFT, WHITE, a));
             if (here) { want_x = x; want_w = w; }
             if (clicked(over)) pick_ = i;
-            x += w + 30;
+            x += w + 22;
         }
         line_x = lerpf(line_x, want_x, ease(16, ui_dt)); line_w = lerpf(line_w, want_w, ease(16, ui_dt)); // the underline glides between tabs
         if (menu || g.tab) ui_rect(line_x, 62, line_w, 3, ACCENT);
         int lv = level();
-        if (menu) { // your name: click it to change it
-            const float nw = text_w(SMALL, 17, save.name), nx = VW - 100 - text_w(SMALL, 21, thousands(save.coins)) - nw - 30;
-            const bool over = hover(nx - 34, 14, nw + 46, 54); const float a = warmth("profile", over);
-            block(nx - 30, 26, 18, raw(PAINTS[save.paint]), blend(raw(PAINTS[save.paint]), LINE, 0.5f));
-            ink(SMALL, nx, 20, 17, save.name, blend(SOFT, WHITE, a)); ink(SMALL, nx, 42, 12, "Profile", fade(WHITE, 0.35f + 0.4f * a));
-            if (clicked(over)) profile_open = true;
+        if (menu) { // coins at the edge; beside them one chip with your name, level and rolls, which opens your profile
+            const std::string cash = thousands(save.coins), sub = "Level " + std::to_string(lv) + (save.rolls ? "  -  " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls") : "");
+            const float cw = text_w(SMALL, 21, cash) + 26, cx_ = VW - 48 - cw;
+            ink(SMALL, VW - 48, 28, 21, cash, WHITE, 2); coin(cx_ + 8, 41, 10);
+            const float pw = std::max(text_w(SMALL, 16, save.name), text_w(SMALL, 12, sub)) + 50, px_ = cx_ - 22 - pw;
+            const bool over = hover(px_, 16, pw, 52); const float a = warmth("profile", over);
+            ui_rect(px_, 16, pw, 52, {1, 1, 1, 0.04f + 0.08f * a}); if (g.page == "Profile") ui_rect(px_, 66, pw, 2, ACCENT);
+            block(px_ + 10, 30, 18, raw(PAINTS[save.paint]), blend(raw(PAINTS[save.paint]), LINE, 0.5f));
+            ink(SMALL, px_ + 40, 22, 16, save.name, blend(SOFT, WHITE, 0.6f + 0.4f * a)); ink(SMALL, px_ + 40, 44, 12, sub, save.rolls ? ACCENT : SOFT);
+            if (clicked(over)) pick_ = int(std::find(HOME.begin(), HOME.end(), "Profile") - HOME.begin());
         }
-        if (menu) { ink(SMALL, VW - 48, 16, 21, thousands(save.coins), WHITE, 2); coin(VW - 62 - text_w(SMALL, 21, thousands(save.coins)), 29, 10);
-            if (save.rolls) die(VW - 60 - text_w(SMALL, 14, "Level " + std::to_string(lv) + "   " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls")), 54, 7, ACCENT);
-            ink(SMALL, VW - 48, 46, 14, "Level " + std::to_string(lv) + (save.rolls ? "   " + std::to_string(save.rolls) + (save.rolls == 1 ? " roll" : " rolls") : ""), SOFT, 2); }
         if (!menu && (pick_ == 0 || (hit[VK_RETURN] && open > 0.2f))) { g.state = PLAY; capture(true); return; }
         if (pick_ == (int)names.size() - 1) { if (menu) running = false; else to_menu(); return; }
         if (pick_ >= 0 && (reel.t < 0 || reel.t > REEL_TIME)) { g.tab = pick_; reel.t = -1; if (setup) close_setup(); }
@@ -608,7 +665,7 @@ static void draw_menus() {
         g.try_style = save.style; g.try_paint = save.paint;
         size_t from = ui.size();
         if (setup) draw_setup();
-        else if (page == "Home") page_home(page_t); else if (page == "Community") page_community(page_t); else if (page == "Progress") page_progress(page_t); else if (page == "Settings") page_settings(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
+        else if (page == "Home") page_home(page_t); else if (page == "Community") page_community(page_t); else if (page == "Progress") page_progress(page_t); else if (page == "Settings") page_settings(page_t); else if (page == "Profile") page_profile(page_t); else if (page == "Loadout") page_gloves(page_t); else if (page == "Shop") page_shop(page_t); else if (page == "Styles") page_styles(page_t);
         if (menu) draw_reel();
         if (!menu && page.empty()) { ink(BIG, VW / 2, 300, 44, "PAUSED", WHITE, 1); if (big_button("resume", VW / 2 - 140, 380, 280, 68, "KEEP FIGHTING", 28)) { g.state = PLAY; capture(true); } }
     }
@@ -619,7 +676,7 @@ static void draw_menus() {
         ui_grad(0, 0, VW * 0.5f, VH, {0.03f, 0.03f, 0.035f, 0.86f * smooth(0, 0.5f, t)}, {0.03f, 0.03f, 0.035f, 0}, true); ui_grad(VW * 0.6f, 0, VW * 0.4f, VH, {0.03f, 0.03f, 0.035f, 0}, {0.03f, 0.03f, 0.035f, 0.92f * smooth(0, 0.5f, t)}, true);
         int win = g.w.winner;
         bool won = win >= 0 && (win == ME || (m.teams && win % 2 == ME % 2));
-        std::string big = won ? "You win" : win < 0 ? "Draw" : m.teams ? (win % 2 ? "Red wins" : "Blue wins") : std::string(g.w.pl[win].name) + " wins";
+        std::string big = won ? "You win" : win < 0 ? "Draw" : m.teams ? (win % 2 ? "Red wins" : "Blue wins") : shown_name(win) + " wins";
         size_t from = ui.size();
         ink(BIG, 48, 34, 78, up(won ? "Victory" : big), won ? ACCENT : WHITE);
         ui_xform(from, 48, 90, lerpf(1.25f, 1, smooth(0, 0.35f, t)), 0, smooth(0, 0.2f, t));
@@ -630,7 +687,7 @@ static void draw_menus() {
             const Player& p = g.w.pl[o[k]];
             float y = 178 + k * 43.f;
             Col c = o[k] == ME ? ACCENT : WHITE;
-            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_image(84, y + 2, 40, 40, PIC_FACE + p.style); ink(SMALL, 130, y + 10, 20, p.name, c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
+            rule_(48, y, 380); ink(SMALL, 48, y + 11, 16, std::to_string(k + 1), {1, 1, 1, 0.45f}); ui_rect(74, y + 13, 4, 18, swatch(o[k])); ui_image(84, y + 2, 40, 40, PIC_FACE + p.style); ink(SMALL, 130, y + 10, 20, shown_name(o[k]), c); ink(SMALL, 428, y + 10, 20, std::to_string(p.kills), c, 2);
             reveal(from, t - 0.3f, k);
         }
         float rx = VW - 328;
