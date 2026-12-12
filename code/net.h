@@ -37,7 +37,7 @@ inline uint32_t room_key(const std::string& password, const char* room) {
 }
 inline bool same_name(const char* a, const char* b) { for (; *a && *b; a++, b++) if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false; return !*a && !*b; }
 inline void clean_room(char* r, size_t room) { r[room - 1] = 0; for (char* c = r; *c; c++) if (!name_char(*c) && *c != ' ' && *c != '\'') *c = ' '; }
-struct Find : Head { int tier = 0; };
+struct Find : Head { int tier = 0, mode = 0; }; // tier -2: any league (limited-time modes)
 struct Found : Head { uint32_t ip = 0, port = 0; };
 
 inline float sane(float v, float lo, float hi) { return std::isfinite(v) ? clampf(v, lo, hi) : 0; }
@@ -121,7 +121,7 @@ struct Host {
                 if (!who && key && h->key != key) { Head no; sock.send(no, WRONG, from); continue; } // wrong password: not let in
                 if (!who) {
                     int slot = -1;
-                    for (int i = PLAYERS - 1; i >= 0; i--) if (i != me && !taken(i)) slot = i;
+                    for (int i = w.rule().seats - 1; i >= 0; i--) if (i != me && !taken(i)) slot = i; // only real seats: in a 1v1 that's one
                     if (slot < 0) { Head full; sock.send(full, FULL, from); continue; }
                     peers.push_back({from, slot, sane(h->look)});
                     who = &peers.back(); who->heard = now;
@@ -190,10 +190,10 @@ struct Client {
     }
     // Asking the matchmaker for a match. The same socket then joins it, so routers let the answer through.
     bool seeking = false;
-    int tier = 0;
-    void seek(const char* server, int tier_, double now, bool local = false) { close(); if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); seeking = true; tier = tier_; }
+    int tier = 0, mode = 0;
+    void seek(const char* server, int tier_, double now, bool local = false, int mode_ = 0) { close(); if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); seeking = true; tier = tier_; mode = mode_; }
     bool found(double now) { // true once the matchmaker has sent us somewhere
-        if (now - asked > 1 && tier >= 0) { asked = now; Find f; f.tier = tier; sock.send(f, FIND, host); } // tier -1: a room we picked, already asked for
+        if (now - asked > 1 && tier != -1) { asked = now; Find f; f.tier = tier; f.mode = mode; sock.send(f, FIND, host); } // tier -1: a room we picked, already asked for
         sockaddr_in from;
         while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Found>(n); q && ((Head*)buffer)->kind == FOUND && same(from, host)) { host.sin_addr.s_addr = q->ip; host.sin_port = (u_short)q->port; seeking = false; heard = now; asked = 0; return true; }
         return false;
@@ -346,7 +346,7 @@ struct Lobby {
                 for (auto& r : rows) if (r.at.sin_addr.s_addr == p->ip && r.at.sin_port == p->port) { Found to; to.ip = r.at.sin_addr.s_addr; to.port = r.at.sin_port; sock.send(to, FOUND, from); Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, r.at); }
             } else if (auto* f = as<Find>(n); f && kind == FIND) {
                 Row* best = nullptr; // the fullest match in your league, and never any other league
-                for (auto& r : rows) if (r.what.tier == f->tier && r.what.people < PLAYERS && (!best || r.what.people > best->what.people)) best = &r;
+                for (auto& r : rows) if (r.what.mode == f->mode && (f->tier == -2 ? r.what.tier >= 0 : r.what.tier == f->tier) && r.what.people < MODES[std::clamp(r.what.mode, 0, MODE_COUNT - 1)].seats && (!best || r.what.people > best->what.people)) best = &r;
                 if (!best) continue;
                 Found to; to.ip = best->at.sin_addr.s_addr; to.port = best->at.sin_port; sock.send(to, FOUND, from);
                 Found knock; knock.ip = from.sin_addr.s_addr; knock.port = from.sin_port; sock.send(knock, FOUND, best->at);

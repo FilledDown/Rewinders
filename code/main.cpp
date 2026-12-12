@@ -56,7 +56,9 @@ static struct Game {
 } g;
 
 static int today() { return int(time(nullptr) / 86400); } // days since 1970, UTC
-static int featured_mode() { return today() % MODE_COUNT; }
+static int featured_mode() { return today() % MODE_PICKS; }
+static bool ltm_on = false; // queued from the Home ad: plays the limited-time mode instead of your usual one
+static int match_mode() { return ltm_on ? MODE_1V1 : save.mode; }
 static int with_bonus(int coins) { return g.w.mode == featured_mode() ? coins + coins / 2 : coins; } // today's mode pays half again
 static std::string online_name() { return save.anon ? std::string("Player") : save.name; } // what other people see of you
 static std::string shown_name(int i) { return save.streamer && i != ME ? "Player " + std::to_string(i + 1) : std::string(g.w.pl[i].name); } // streamer mode hides everyone else
@@ -95,7 +97,7 @@ static void fresh_match() {
     uint32_t seed = testing ? 7 : GetTickCount();
     if (save.map != map_now) load_map(save.map);
     g.w.league = online == HOSTING && ranked ? best_tier() : -1;
-    g.w.begin(seed, g.w.league >= 0 ? LEAGUE_SKILL[g.w.league] : SKILL[save.bots], save.mode);
+    g.w.begin(seed, g.w.league >= 0 ? LEAGUE_SKILL[g.w.league] : SKILL[save.bots], match_mode());
     g.w.pl[ME].colour = save.paint; g.w.pl[ME].trail = save.trail; g.w.pl[ME].finisher = save.finisher; g.w.pl[ME].aura = save.aura; g.w.pl[ME].skin = save.skin;
     for (int i = 0; i < PLAYERS; i++) if (i != ME && g.w.pl[i].colour == save.paint) g.w.pl[i].colour = 8; // nobody else wears your colour
     g.w.pl[ME].glove = save.glove; g.w.pl[ME].style = save.style; g.w.pl[ME].form = save.form; g.w.pl[ME].person = true;
@@ -135,7 +137,7 @@ static void join_match(const std::string& ip, uint32_t key = 0) {
     online = GUEST;
     net_note = "Joining...";
 }
-static void to_menu() { ranked = false; leave_online(); fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
+static void to_menu() { ranked = false; ltm_on = false; leave_online(); fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
 
 // --- what happened in the rules, turned into sparks and noise ---------------------
 static void react(const Event& e) {
@@ -508,7 +510,7 @@ static void podium_sparks() { // a burst as each one arrives, and a big one for 
     auto any = [](float a) { return V3{rng.in(-a, a), rng.in(-a, a), rng.in(-a, a)}; };
     const float t = g.state_t;
     if (t < was) was = 0;
-    for (int k = 2; k >= 0; k--) if (was < PODIUM_IN[k] && t >= PODIUM_IN[k]) {
+    for (int k = std::min(2, (int)podium().size() - 1); k >= 0; k--) if (was < PODIUM_IN[k] && t >= PODIUM_IN[k]) {
         const V3 at = podium_spot(k) + V3{0, 1, 0}, c = tint(podium()[k]);
         ring(podium_spot(k) + V3{0, 0.05f, 0}, {0, 1, 0}, k ? 1.6f : 2.6f, c * 1.5f, 0.6f);
         for (int i = 0; i < (k ? 25 : 70); i++) shard(at + any(0.3f), any(k ? 3.f : 5.f) + V3{0, k ? 3.f : 6.f, 0}, bright_of(PAINTS[rng.below(PAINT_COUNT)]), rng.in(0.06f, 0.16f), rng.in(0.7f, 1.4f));
@@ -546,6 +548,7 @@ template <class F> static void moving_things(bool include_me, F f) {
         const V3 PODIUM_COL[3] = {{1, 0.72f, 0.18f}, {0.72f, 0.74f, 0.8f}, {0.8f, 0.45f, 0.22f}};
         const auto top = podium();
         for (int k = 0; k < 3; k++) {
+            if (k >= (int)top.size()) break;
             const int who = top[k]; const V3 at = podium_spot(k); const float h = PODIUM_H[k];
             Look block{PODIUM_COL[k]}; block.glow = PODIUM_COL[k] * 0.15f;
             f(models.cube, move(at - V3{0, h / 2, 0}) * scale({1.2f, h, 1.2f}), block);
@@ -725,7 +728,8 @@ static void find_step(float real) {
     if (searching < 0) return;
     if (g.state != MENU || online != OFFLINE) { searching = -1; return; }
     searching += real;
-    for (auto& it : finder.games) if (it.what.tier == best_tier() && it.what.people < PLAYERS) { std::string ip = it.ip; searching = -1; guest.close(); join_match(ip); return; }
+    // LTMs ignore leagues: anyone will do
+    for (auto& it : finder.games) if (it.what.mode == match_mode() && (ltm_on || it.what.tier == best_tier()) && it.what.people < MODES[it.what.mode].seats) { std::string ip = it.ip; searching = -1; guest.close(); join_match(ip); return; }
     if (guest.seeking && guest.found(now())) { searching = -1; become_guest(); return; }
     if (searching > 5) { searching = -1; guest.close(); ranked = true; host_match(); }
 }

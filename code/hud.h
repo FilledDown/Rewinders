@@ -187,7 +187,7 @@ static void draw_hud() {
         if (p.stun > 0) soft(SMALL, cx, cy + 74, 15, w.rule().clock ? "Stunned: " + act_key(A_REWIND) + " to rewind out" : std::string("Stunned"), WHITE, 1); // below the bar, clear of the messages above
         if (g.hitmark > 0) for (int k = 0; k < 4; k++) { float a = PI / 4 + k * PI / 2, r = 9 + 5 * g.hitmark; ui_line(cx + cosf(a) * r, cy + sinf(a) * r, cx + cosf(a) * (r + 9), cy + sinf(a) * (r + 9), 2.5f, fade(WHITE, g.hitmark)); }
     }
-    if (w.rule().clock && p.clock < WARN) { // points at the nearest enemy
+    if (w.rule().clock && (p.clock < WARN || w.rule().seats == 2)) { // points at the nearest enemy. in a 1v1 always, the maps are big for two
         int best = -1; float bd = 1e9f;
         for (int i = 0; i < PLAYERS; i++) if (w.foe(ME, i) && w.pl[i].alive) { float d = len(w.pl[i].p - p.p); if (d < bd) { bd = d; best = i; } }
         if (best >= 0) { V3 d = w.pl[best].p - p.p; float a = -wrap(atan2f(-d.x, -d.z) - g.yaw); ui_slice(cx, cy, 52, 55, a - 0.25f, a + 0.25f, DANGER); }

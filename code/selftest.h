@@ -251,6 +251,14 @@ static int self_test() {
         check(w.overtime && w.over && (w.winner == 2 || w.winner == 5), "a tie is settled between the tied players");
     }
     {
+        World w; w.begin(9, 0.5f, MODE_1V1); w.countdown = 0;
+        int in_ = 0; for (auto& p : w.pl) in_ += p.alive;
+        Input in[PLAYERS];
+        for (int i = 0; i < 60 * 60 && !w.over; i++) { for (int k = 0; k < PLAYERS; k++) in[k] = w.think(k); w.step(in); }
+        int ever = 0; for (int i = 2; i < PLAYERS; i++) ever += w.pl[i].alive || w.pl[i].kills || w.pl[i].deaths;
+        check(in_ == 2 && ever == 0 && w.pl[0].kills + w.pl[1].kills > 0, "1v1 only ever has two fighters in it");
+    }
+    {
         World w; w.begin(3, 0.5f, 1);
         w.countdown = 0; for (auto& p : w.pl) { p.started = true; p.age = 3; }
         w.harm(2, 0, 30, PUNCH); w.harm(1, 0, 30, PUNCH);
@@ -263,7 +271,7 @@ static int self_test() {
             while (!m.over && m.time < 420) { for (int k = 0; k < PLAYERS; k++) in[k] = m.think(k); m.step(in); m.events.clear(); }
             int n = 0; for (auto& p : m.pl) n += p.kills;
             fprintf(log, "      %s on %s: %.0f s, %d kills, %d by falling or the train, %d by the clock\n", MODES[mode].name, MAP_NAMES[map], m.time, n, m.kills_by[BY_TRAIN], m.kills_by[BY_CLOCK]);
-            check(m.over && m.winner >= 0 && n > 8, (std::string(MODES[mode].name) + " finishes on " + MAP_NAMES[map]).c_str());
+            check(m.over && m.winner >= 0 && n > (MODES[mode].seats < PLAYERS ? 4 : 8), (std::string(MODES[mode].name) + " finishes on " + MAP_NAMES[map]).c_str());
         }
         build_arena(0);
         for (int lv = 0; lv < 3; lv++) { // a middling stand-in for you, against each level of bot

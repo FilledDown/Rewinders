@@ -110,7 +110,7 @@ struct World : Match {
             pl[i].aura = i && rng.f() < 0.3f + 0.15f * std::max(0, league) ? 1 + rng.below(AURA_COUNT - 1) : 0; // the better the league, the more drip about
             brain[i].skill = clampf(skill + rng.in(-0.12f, 0.12f), 0.05f, 1);
         }
-        for (int i = 0; i < PLAYERS; i++) spawn(i);
+        for (int i = 0; i < PLAYERS; i++) if (i < rule().seats) spawn(i); else pl[i].out = true; // empty seats just sit out
     }
     // Which style a roll gives. Two numbers from 0 to 1, and how generous to be with bots.
     static int roll_style(float a, float b, float luck = -1) {

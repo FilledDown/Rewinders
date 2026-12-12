@@ -140,7 +140,7 @@ static void meter(float x, float y, float w, float f, Col c = ACCENT) { ui_rect(
 static Col swatch(int i) { V3 c = tint(i); return {powf(c.x, 1 / 2.2f), powf(c.y, 1 / 2.2f), powf(c.z, 1 / 2.2f)}; }
 static std::vector<int> standings() {
     std::vector<int> o;
-    for (int i = 0; i < PLAYERS; i++) o.push_back(i);
+    for (int i = 0; i < g.w.rule().seats; i++) o.push_back(i);
     std::stable_sort(o.begin(), o.end(), [](int a, int b) { const Player &p = g.w.pl[a], &q = g.w.pl[b]; return p.lives != q.lives ? p.lives > q.lives : g.w.score(a) > g.w.score(b); });
     return o;
 }
@@ -184,7 +184,7 @@ static float para(float x, float y, float px, float w, const std::string& s, Col
     return y;
 }
 static float searching = -1; // seconds spent looking for a match
-static void find_match() { if (save.name.empty()) save.name = "Player"; searching = 0; net_note.clear(); if (!save.server.empty()) guest.seek(save.server.c_str(), best_tier(), now()); }
+static void find_match() { if (save.name.empty()) save.name = "Player"; searching = 0; net_note.clear(); if (!save.server.empty()) guest.seek(save.server.c_str(), ltm_on ? -2 : best_tier(), now(), false, match_mode()); }
 // --- styles: what you roll for -------------------------------------------------------------
 constexpr int REEL = 48, REEL_WIN = 42;
 constexpr float REEL_TIME = 4.6f;
@@ -509,7 +509,7 @@ static void page_friends(float t) {
     text_box("rname", lx, 236, lw, room_name, 22, (online_name() + "'s room").c_str(), false, false, true);
     text_box("rpass", lx, 284, lw, room_pass, 16, "Password (leave empty for anyone)", false, true);
     float y = 336;
-    for (int i = 0; i < MODE_COUNT; i++) if (row("fm" + std::to_string(i), lx, y, lw, MODES[i].name, i == featured_mode() ? "+50% coins today" : "", save.mode == i, 32)) { save.mode = i; write_save(); }
+    for (int i = 0; i < MODE_PICKS; i++) if (row("fm" + std::to_string(i), lx, y, lw, MODES[i].name, i == featured_mode() ? "+50% coins today" : "", save.mode == i, 32)) { save.mode = i; write_save(); }
     map_cards(lx, y + 8, t);
     if (big_button("hostr", lx, 618, lw, 56, room_pass.empty() ? "HOST ROOM" : "HOST LOCKED ROOM", 24)) { host_room(); return; }
     reveal(from, t, 1);
@@ -687,7 +687,7 @@ static void page_settings(float t) {
 static std::string score_text(int i) { return std::to_string(g.w.score(i)) + (g.w.timed() ? "s" : ""); }
 static void score_rows(float x, float y, float w) {
     auto o = standings();
-    for (int k = 0; k < PLAYERS; k++) {
+    for (int k = 0; k < (int)o.size(); k++) {
         const Player& p = g.w.pl[o[k]];
         float yy = y + k * 40.f;
         Col c = o[k] == ME ? ACCENT : WHITE;
@@ -779,6 +779,7 @@ static void draw_menus() {
                 float sx, sy;
                 if (!to_screen(podium_spot(k) - V3{0, PODIUM_H[k], 0}, sx, sy)) continue; // the foot of their block
                 const float f = t - PODIUM_IN[k]; if (f < 0) continue;
+                if (k >= (int)top.size()) break;
                 const int who = top[k]; const float w = k ? 220.f : 260.f, h = k ? 92.f : 108.f, x = sx - w / 2, y = std::min(sy + 14, VH - h - 60);
                 from = ui.size();
                 card_back(x, y, w, h, who == ME ? 0.6f : 0, MEDAL[k]);
@@ -811,7 +812,7 @@ static void draw_menus() {
         for (int c = 0; c < 5; c++) if (c || g.w.timed()) ink(SMALL, x0 + C[c].at, 146, 12, C[c].name, SOFT, 1);
         reveal(from, t - 0.1f, 0);
         auto o = podium();
-        for (int k = 0; k < PLAYERS; k++) {
+        for (int k = 0; k < (int)o.size(); k++) {
             from = ui.size();
             const int i = o[k]; const Player& p = g.w.pl[i];
             const float y = 168 + k * 44.f;
@@ -828,7 +829,7 @@ static void draw_menus() {
         }
         // you: level, coins, and the way out
         from = ui.size();
-        const float by = 168 + PLAYERS * 44.f + 16;
+        const float by = 168 + 8 * 44.f + 16; // same place whatever the head count
         float f; const int lv = level(&f);
         ink(SMALL, x0, by, 15, "Level " + std::to_string(lv), SOFT); meter(x0, by + 26, 300, f * smooth(0.4f, 1.4f, t));
         ink(SMALL, x0 + 330, by, 15, "+" + thousands(with_bonus(me.kills * COINS_KILL) + with_bonus(won ? COINS_WIN : COINS_LOSS)) + " coins", ACCENT);

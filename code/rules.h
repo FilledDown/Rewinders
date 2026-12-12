@@ -17,15 +17,17 @@ constexpr float DASH_TIME = 0.15f, DASH_SPEED = 17, DASH_WAIT = 2.2f;
 constexpr float CLEAN = 0.8f, WEAK_FLOOR = 0.2f;
 
 // Every way to play. lives: 0 means come back forever. goal: kills to win (seconds taken, with a clock), 0 for none.
-struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; };
+// seats: how many fight (the rest of the 8 slots sit out). ltm: a limited-time mode, only reachable from the ad on Home
+struct Mode { const char *name, *what; bool teams; int lives; bool clock; int goal; float secs, gravity; int seats = PLAYERS; bool ltm = false; };
 inline const Mode MODES[] = {
     {"Rewinders", "Every hit takes their time. First to take ten minutes of it.", false, 0, true, 600, 300, 1},
     {"Team Rewinders", "Four against four. Take twenty minutes of theirs as a team.", true, 0, true, 1200, 300, 1},
     {"Elimination", "Three lives each. Last one running wins.", false, 3, true, 0, 300, 1},
     {"Free for All", "No clock to worry about. First to 25.", false, 0, false, 25, 300, 1},
     {"Low Gravity", "Rewinders, but everyone floats.", false, 0, true, 600, 300, 0.45f},
+    {"1v1", "Just you and one other person. First to take three minutes of their time.", false, 0, true, 180, 240, 1, 2, true},
 };
-constexpr int MODE_COUNT = 5;
+constexpr int MODE_COUNT = 6, MODE_PICKS = 5, MODE_1V1 = 5; // MODE_PICKS: the normal ones you can choose. LTMs sit after them
 constexpr int FIGHTER_COUNT = 10, TRAIL_COUNT = 10, TRAIL_NONE = 4, FINISHER_COUNT = 10, VICTORY_COUNT = 10, AURA_COUNT = 10, SKIN_COUNT = 24; // what the shop sells
 
 // Styles: what you roll for. The rarer the tier, the more it gives you, and the stronger the players you are matched with.

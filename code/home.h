@@ -60,17 +60,17 @@ static void daily_check() { if (save.day != today()) { save.day = today(); save.
 static int daily_got() { return std::clamp(*daily().have - save.day_base, 0, daily().need); }
 static void open_url(const char* u) { if (*u && !testing) ShellExecuteA(nullptr, "open", u, nullptr, nullptr, SW_SHOWNORMAL); }
 static const char* GITHUB = "https://github.com/FilledDown/rewinders"; // the code, open to everyone
-static const char* DISCORD = ""; // put the invite link here once the server exists
+static const char* DISCORD = "https://discord.gg/MfhSzvcKC";
 
 // --- choosing a match: what, where, and against whom ---------------------------------------------
 enum { SETUP_NONE, SETUP_FIND, SETUP_PRACTICE, SETUP_FRIENDS };
 static int setup = SETUP_NONE;
 static float setup_t = 0;
-static void open_setup(int s) { setup = s; setup_t = 0; audio::play(audio::OPEN, 0.6f); }
+static void open_setup(int s) { setup = s; setup_t = 0; ltm_on = false; audio::play(audio::OPEN, 0.6f); }
 static void close_setup() { setup = SETUP_NONE; audio::play(audio::SHUT, 0.5f); if (searching >= 0) { searching = -1; guest.close(); finder.close(); } }
 static void mode_cards(float x, float y, float w, float h, float t) {
-    const float gap = 14, cw = (w - gap * (MODE_COUNT - 1)) / MODE_COUNT;
-    for (int i = 0; i < MODE_COUNT; i++) {
+    const float gap = 14, cw = (w - gap * (MODE_PICKS - 1)) / MODE_PICKS;
+    for (int i = 0; i < MODE_PICKS; i++) {
         size_t from = ui.size();
         const float cx = x + i * (cw + gap);
         const bool on = save.mode == i, over = hover(cx, y, cw, h);
@@ -191,6 +191,47 @@ static void draw_sign_in(float t) {
     reveal(from, t, 0, 0);
 }
 // --- home --------------------------------------------------------------------------------------
+// The ad on the right of Home: slides between the limited-time mode, the Discord and what's new.
+// Later this is where events go. For now the LTM is 1v1: whoever else is looking, or a bot if nobody is.
+static void home_ad(float t) {
+    static int slide = 0; static float since = 0;
+    const float w = 300, h = 250, x = VW - 48 - w, y = 250;
+    const bool over = hover(x, y, w, h), looking = ltm_on && searching >= 0;
+    since += ui_dt;
+    if (!over && !looking && since > 6) { slide = (slide + 1) % 3; since = 0; } // waits while you're reading it
+    size_t from = ui.size();
+    static const Col EDGE[3] = {{1, 0.35f, 0.3f}, {0.45f, 0.5f, 1}, {0.5f, 0.7f, 1}};
+    card_back(x, y, w, h, warmth("ad", over) * 0.5f, EDGE[slide]);
+    const float f = smooth(0, 0.3f, since), dx = (1 - f) * 24; // each slide eases in from the right
+    const size_t body = ui.size();
+    if (slide == 0) {
+        sticker(x + 16, y - 10, "LIMITED TIME", EDGE[0], -0.05f);
+        ui_image(x + 6, y + 30, 120, 120, PIC_FACE + save.style); ui_image(x + w - 126, y + 30, 120, 120, PIC_FACE + (save.style + 3 + today()) % FIGHTER_COUNT);
+        ink(BIG, x + w / 2, y + 66, 34, "VS", WHITE, 1);
+        ink(BIG, x + 18, y + 150, 34, "1V1", WHITE); ink(SMALL, x + 18, y + 188, 13, "You and one other person. Nobody on? A bot.", SOFT);
+        if (looking) {
+            ui_slice(x + 30, y + 225, 8, 11, g.time * 5, g.time * 5 + 4, ACCENT);
+            ink(SMALL, x + 48, y + 214, 15, "Looking" + std::string(1 + int(searching * 2) % 3, '.'), WHITE);
+            if (button("adstop", x + w - 106, y + 208, 90, 32, "Cancel", 15, false)) { searching = -1; guest.close(); finder.close(); ltm_on = false; }
+        } else if (big_button("adplay", x + 18, y + 206, w - 36, 36, "PLAY 1V1", 20, EDGE[0])) { ltm_on = true; find_match(); audio::play(audio::OPEN, 0.6f); }
+    } else if (slide == 1) {
+        ink(SMALL, x + 18, y + 20, 13, "COMMUNITY", EDGE[1]); ink(BIG, x + 18, y + 40, 34, "JOIN THE DISCORD", WHITE);
+        para(x + 18, y + 90, 15, w - 36, "Find people to play with, post your best rewind kills, tell us what's broken.", SOFT);
+        if (big_button("addisc", x + 18, y + 206, w - 36, 36, "JOIN", 20, EDGE[1], *DISCORD)) open_url(DISCORD);
+    } else {
+        ink(SMALL, x + 18, y + 20, 13, "HOW IT WORKS", EDGE[2]); ink(BIG, x + 18, y + 40, 34, "TIME IS THE SCORE", WHITE);
+        para(x + 18, y + 90, 15, w - 36, "Every hit steals seconds. A kill takes their whole clock. And a podium at the end.", SOFT);
+        if (big_button("adnews", x + 18, y + 206, w - 36, 36, "WHAT'S NEW", 20, EDGE[2])) g.tab = 1;
+    }
+    for (size_t v = body; v < ui.size(); v++) { ui[v].x += dx; ui[v].a *= f; }
+    for (int k = 0; k < 3; k++) { // dots: which slide, and click to jump
+        const float px = x + w / 2 - 24 + k * 24, py = y + h + 14;
+        const bool on = hover(px - 8, py - 8, 16, 16);
+        disc(px, py, k == slide ? 5.f : 3.5f, k == slide ? EDGE[k] : Col{1, 1, 1, on ? 0.6f : 0.3f});
+        if (clicked(on) && !looking) { slide = k; since = 0; }
+    }
+    reveal(from, t - 0.35f, 2, 26);
+}
 static void page_home(float t) {
     daily_check();
     logo(48, 116, 9.5f, t);
@@ -205,6 +246,7 @@ static void page_home(float t) {
     if (big_button("friends", 48, 448, 380, 56, "WITH FRIENDS", 24, {0.55f, 0.57f, 0.62f})) open_setup(SETUP_FRIENDS);
     if (button("quit", 48, VH - 70, 160, 40, "Quit game", 16, false)) running = false;
     reveal(from, t - 0.2f, 1);
+    home_ad(t);
     // Today: the featured mode, the daily job, and what's new. Click any to go there.
     const float y = VH - 168, w = 254, gap = 14;
     float x = VW - 48 - (w * 3 + gap * 2);
@@ -226,7 +268,7 @@ static void page_home(float t) {
             if (ready) sticker(x + w - 96, yy - 12, "CLAIM IT", ACCENT, -0.06f);
             if (clicked(over)) { if (ready) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         } else { // the news
-            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.3", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "TIME IS THE SCORE", WHITE); para(x + 14, yy + 68, 14, w - 28, "Hits steal seconds. A podium at the end.", SOFT);
+            ink(SMALL, x + 14, yy + 14, 13, "NEW: UPDATE 1.4", {0.5f, 0.7f, 1}); ink(BIG, x + 14, yy + 34, 24, "1V1 IS HERE", WHITE); para(x + 14, yy + 68, 14, w - 28, "A limited-time mode. Play it from the right.", SOFT);
             if (clicked(over)) g.tab = 1;
         }
         reveal(from, t - 0.3f, k, 26);
@@ -312,6 +354,7 @@ static void page_profile(float t) {
 // --- the Community page: news from the workshop, today's jobs, and where everyone meets --------------
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"December 2026", "1.4  1V1", {"1v1 is here as a limited-time mode. Hit Play 1v1 on the right of Home.", "It finds whoever else is looking, from any league. Nobody on? You get a bot, and a real player takes its place if they join.", "An arrow always points at your opponent in 1v1, the maps are big for two.", "The Discord is up. Button's on Home and on Community.", "", ""}},
     {"December 2026", "1.3  TIME IS THE SCORE", {"Every hit takes time off them and puts it on you. The scoreboard counts seconds now, not kills.", "A kill takes whatever they had left. Hunt the full clocks.", "A podium for the top 3 after every match, then the full results.", "Change any key in Settings. Proper video settings too, and F11 for fullscreen.", "Fixed blocking sometimes not working. Holding slide doesn't chain slides anymore.", "One window per account, so you can't join your own match twice."}},
     {"14 December 2026", "1.2  ACCOUNTS", {"Accounts with a password, remembered on your PC until you log out.", "Profile pictures, on your profile and in the player list.", "Friends, and a death cam that follows whoever got you.", "An attack bar like Minecraft: wait for the mark for a clean hit. New hit sounds.", "Spectate when you're out in Elimination. Depot dressed properly.", "Every fighter and style now named for a part of a watch."}},
     {"13 December 2026", "1.1  THE ARMORY", {"Glove skins: 24 of them, five rarities. The Armory sells six a day, new stock every 24 hours.", "Rooms for friends: give yours a name and a password; friends find it by your name.", "A Profile page: your numbers, your title, and privacy settings.", "One style at a time now, for fairness: a roll replaces it.", "Every shop item has a picture, with its effect running. New finisher and aura effects.", "Every fighter and style renamed for a part of a watch."}},
