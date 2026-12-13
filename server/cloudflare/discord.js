@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const API = "https://discord.com/api/v10";
 export const TIERS = ["Common", "Rare", "Epic", "Legendary", "Mythic"]; // TIER_NAMES in code/rules.h, and the role names
-const CODE_MS = 15 * 60_000, MAX_CODES = 5000;
+const CODE_MS = 15 * 60_000, MAX_CODES = 5000, MAX_TRIES = 5; // wrong codes before a 15 minute lockout, so nobody can guess someone's code
 const KEY = /^[0-9a-f]{32}$/;
 const COMMANDS = [
     { name: "link", description: "Link Rewinders to get a role for your style's tier", options: [{ type: 3, name: "code", description: "The code from Settings in the game", required: true, min_length: 6, max_length: 6 }] },
@@ -24,7 +24,7 @@ const text = (s, status = 200) => new Response(s, { status, headers: { "Content-
 const reply = (content) => Response.json({ type: 4, data: { content, flags: 64 } }); // only the person who typed it sees it
 
 export class Links extends DurableObject {
-    // storage: code:XXXXXX -> {key, tier, until}   key:<key> -> {user, tier}   user:<id> -> key   pub -> the app's public key
+    // storage: code:XXXXXX -> {key, tier, until}   key:<key> -> {user, tier}   user:<id> -> key   tries:<id> -> {n, since}   pub -> the app's public key
     async fetch(req) {
         const url = new URL(req.url), q = url.searchParams, kv = this.ctx.storage;
 
@@ -56,9 +56,15 @@ export class Links extends DurableObject {
             const user = i.member?.user?.id || i.user?.id, name = i.data?.name;
             if (i.type !== 2 || !user) return text("", 400);
             if (name === "link") {
+                const now = Date.now(), tries = (await kv.get("tries:" + user)) || { n: 0, since: now };
+                if (now - tries.since > CODE_MS) { tries.n = 0; tries.since = now; }
+                if (tries.n >= MAX_TRIES) return reply("Too many wrong codes. Wait 15 minutes, then try again with a new code from the game.");
                 const code = String(i.data.options?.[0]?.value || "").trim().toUpperCase(), c = await kv.get("code:" + code);
-                if (!c || c.until < Date.now()) return reply("That code didn't work. Open Settings in Rewinders, press **Discord role for your style**, and use the new code.");
-                await kv.delete("code:" + code);
+                if (!c || c.until < now) {
+                    tries.n++; await kv.put("tries:" + user, tries);
+                    return reply("That code didn't work. Open Settings in Rewinders, press **Discord role for your style**, and use the new code.");
+                }
+                await kv.delete("code:" + code); await kv.delete("tries:" + user);
                 const old = await kv.get("user:" + user);
                 if (old && old !== c.key) await kv.delete("key:" + old);
                 const before = await kv.get("key:" + c.key);
