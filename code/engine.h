@@ -131,7 +131,7 @@ struct Save {
     int signed_in = 0, learned = 0, name_day = -100; // name_day = last rename (once a week), learned = hint bitmask
     int victory = 0, victories = 1, aura = 0, auras = 1, skin = 0, skins = 1; // more bitmasks
     int day = -1, day_base = 0, day_done = 0; // daily job
-    std::string name = "Player", server;
+    std::string name = "Player", server, discord; // discord: random key tying this save to a discord account (code/discord.h)
 } save;
 static void each_number(const std::function<void(const char*, int*, float*, float, float)>& f) { // name, ptr, min, max
     Save& s = save;
@@ -238,6 +238,7 @@ static void load_save() {
     if (!(save.skins >> save.skin & 1)) save.skin = 0;
     if (!(save.finishers >> save.finisher & 1)) save.finisher = 0;
     if (got.count("name")) save.name = clean_name(got["name"], "Player");
+    if (got.count("discord") && got["discord"].size() == 32 && got["discord"].find_first_not_of("0123456789abcdef") == std::string::npos) save.discord = got["discord"];
 }
 static void write_save() {
     const std::string path = save_path();
@@ -246,6 +247,7 @@ static void write_save() {
     each_number(put); each_video(put);
     fprintf(f, "name %s\n", save.name.c_str());
     if (!save.server.empty()) fprintf(f, "server %s\n", save.server.c_str());
+    if (!save.discord.empty()) fprintf(f, "discord %s\n", save.discord.c_str());
     fprintf(f, "seal %08x\n", save_seal());
     fclose(f);
 }

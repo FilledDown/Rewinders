@@ -115,3 +115,5 @@ Come hang out on the Discord too: https://discord.gg/MfhSzvcKC
 ## License
 
 MIT, see `LICENSE`. Sound credits are in `art/sounds/CREDITS.md`.
+
+[Privacy Policy](PRIVACY.md) and [Terms of Use](TERMS.md). All music and sounds are CC0 (public domain).

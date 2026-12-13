@@ -5,6 +5,7 @@
 // one durable object holds everything. every open match is a websocket from its host, and the match info
 // lives on the socket itself (serializeAttachment), so the object can sleep between requests and costs nothing
 import { DurableObject } from "cloudflare:workers";
+export { Links } from "./discord.js";
 
 const MAGIC = 0x52574e08; // has to match MAGIC in code/lobby.h
 const HERE_BYTES = 72; // sizeof(net::Here)
@@ -13,6 +14,7 @@ const MAX_HOSTS = 2000;
 
 export default {
     fetch(req, env) {
+        if (new URL(req.url).pathname.startsWith("/discord/")) return env.LINKS.get(env.LINKS.idFromName("links")).fetch(req); // style roles
         return env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(req);
     },
 };

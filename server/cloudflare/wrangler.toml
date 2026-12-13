@@ -10,3 +10,15 @@ class_name = "Lobby"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Lobby"]
+
+# discord style roles (discord.js). this one does keep a little: who linked which save
+[[durable_objects.bindings]]
+name = "LINKS"
+class_name = "Links"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Links"]
+
+[vars]
+GUILD_ID = "1581106570253705381" # the rewinders discord

@@ -196,6 +196,7 @@ static void roll() {
     reel.won = reel.card[REEL_WIN]; reel.t = 0; reel.last = -1; reel.shown = false;
     reel.back = 0;
     save.form = reel.won; save.styles = 1 << reel.won;
+    discord::tell(match_server(), STYLES_[reel.won].tier);
     write_save(); // saved right away so closing the game doesn't lose it
 }
 static void draw_reel() {
@@ -620,6 +621,10 @@ static void page_settings(float t) {
         slider("s5", x, y, w, "Mouse speed", save.sens, 0.2f, 3, pct(save.sens)); slider("s6", x, y, w, "Field of view", save.fov, 80, 125, std::to_string(int(save.fov + 0.5f)));
         slider("s7", x, y, w, "Camera lean", save.tilt, 0, 1.5f, pct(save.tilt)); slider("s9", x, y, w, "Screen shake", save.shake, 0, 1, pct(save.shake));
         flip("s10", "Hints while you play", save.hints); flip("s3", "Show keys on screen", save.keys); flip("s14", "Check for updates on startup", save.updates);
+        y += 16; discord::step();
+        if (row("s15", x, y, w, "Discord role for your style", !discord::code.empty() ? "/link " + discord::code : discord::asking ? "..." : discord::failed ? "Not available right now" : save.discord.empty() ? "Link" : "Link again", !discord::code.empty(), 44))
+            discord::link(match_server(), STYLES_[save.form].tier);
+        para(x, y + 8, 14, w, !discord::code.empty() ? "In the Rewinders Discord, type /link " + discord::code + " in any channel. The code works for 15 minutes." : "Get a role in the Rewinders Discord for your style's tier. It changes every time you roll.", SOFT);
     } else if (settings_tab == 1) {
         auto pick = [&](const char* id, float px, float pw, const char* name, int& v, int n, const std::string& shown) { bool c = row(id, px, y, pw, name, shown, false, 44); if (c) { v = (v + 1) % n; write_save(); } return c; };
         ink(SMALL, x, y, 14, "DISPLAY", SOFT); y += 24;

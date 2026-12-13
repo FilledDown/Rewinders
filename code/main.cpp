@@ -5,6 +5,7 @@
 #include "rig.h"
 #include "net.h"
 #include "updates.h"
+#include "discord.h"
 #include <map>
 // your own match server if you set one in Settings, otherwise the always-on one from server.txt
 static std::string match_server() { return !save.server.empty() ? save.server : updates::ready ? updates::server : std::string(); }
@@ -97,7 +98,7 @@ static bool ranked = false;
 static int best_tier() { return STYLES_[save.form].tier; }
 static void load_map(int map);
 static void fresh_match() {
-    uint32_t seed = testing ? 7 : GetTickCount();
+    uint32_t seed = testing && !clipping ? 7 : GetTickCount(); // every clip is a new match
     if (save.map != map_now) load_map(save.map);
     g.w.league = online == HOSTING && ranked ? best_tier() : -1;
     g.w.begin(seed, g.w.league >= 0 ? LEAGUE_SKILL[g.w.league] : SKILL[save.bots], match_mode());
@@ -820,6 +821,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     match_account_name(); // older versions only renamed the fighter, not the login
     if (!testing && save.updates) updates::start(); // newest version + matchmaker address, in the background
     if (steam::on) save.name = clean_name(steam::name, "Player");
+    if (clipping) save.map = GetTickCount() % MAP_COUNT;
     build_arena(save.map);
     open_window(save.full != 0);
     if (testing) { W = clipping ? 1080 : 1600; H = clipping ? 1920 : 900; } // clips are tall, for phones
@@ -842,6 +844,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     timeBeginPeriod(1); // so Sleep(1) is actually ~1ms
     double last = now();
     while (running) {
+        static bool told = false; // your discord role, in case you rolled while it was down
+        if (!told && updates::ready) { told = true; discord::tell(match_server(), STYLES_[save.form].tier); }
         MSG m;
         while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
         if (IsIconic(wnd)) { Sleep(30); last = now(); lost_focus = false; continue; }
