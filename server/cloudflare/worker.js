@@ -68,6 +68,12 @@ export class Lobby extends DurableObject {
         try { row.ws.send(`${me.ip} ${me.port}`); } catch {}
     }
 
+    // where to send someone. same public IP means same house, and plenty of routers won't loop back to
+    // their own public address, so those get the host's home-network address instead
+    where(row, me) {
+        return row.lan && row.ip === me.ip ? `${row.lan.ip} ${row.lan.port}` : `${row.ip} ${row.port}`;
+    }
+
     async fetch(req) {
         const url = new URL(req.url), q = url.searchParams, seen = req.headers.get("CF-Connecting-IP") || "";
 
@@ -90,7 +96,7 @@ export class Lobby extends DurableObject {
             }
             if (!best) return text("");
             this.knock(best, me);
-            return text(`${best.ip} ${best.port}`);
+            return text(this.where(best, me));
         }
 
         if (url.pathname === "/ask") { // friends' rooms by name
@@ -106,19 +112,19 @@ export class Lobby extends DurableObject {
             const room = this.open().find((r) => r.ip === q.get("hip") && r.port === Number(q.get("hport")));
             if (!room) return text("");
             this.knock(room, me);
-            return text(`${room.ip} ${room.port}`);
+            return text(this.where(room, me));
         }
 
         return text("rewinders matchmaker\n");
     }
 
-    // a host saying what its match looks like: "ip port <hex of net::Here>"
+    // a host saying what its match looks like: "ip port <hex of net::Here> lanip lanport"
     webSocketMessage(ws, msg) {
         if (typeof msg !== "string" || msg.length > 400) return;
-        const [ip, port, hex] = msg.split(" ");
-        const a = ws.deserializeAttachment(), at = address(ip, port, a.seen), here = readHere(hex);
+        const [ip, port, hex, lanIp, lanPort] = msg.split(" ");
+        const a = ws.deserializeAttachment(), at = address(ip, port, a.seen), here = readHere(hex), lan = address(lanIp, lanPort, "");
         if (!at || !here) return;
-        ws.serializeAttachment({ seen: a.seen, heard: Date.now(), ip: at.ip, port: at.port, hex: hex.toLowerCase(), here });
+        ws.serializeAttachment({ seen: a.seen, heard: Date.now(), ip: at.ip, port: at.port, hex: hex.toLowerCase(), here, lan });
     }
 
     webSocketClose(ws, code) {

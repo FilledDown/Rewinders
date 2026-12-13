@@ -82,6 +82,7 @@ struct Socket {
 };
 static_assert(sizeof(State) < 8192 && sizeof(Events) < 8192);
 
+inline std::string my_address();
 // --- the one running the match ---
 struct Host {
     struct Peer { sockaddr_in at; int slot; Look_ look; uint32_t newest = 0, used = 0; Press ring[64] = {}; Input last; double heard = 0; bool pic = false; };
@@ -94,11 +95,11 @@ struct Host {
     int tier = -1;
     uint32_t key = 0; bool findable = true;
     sockaddr_in lobby{}; double told = -9;
-    std::shared_ptr<web::HostLink> link; web::Url url; double shown = -9; // the cloudflare matchmaker instead
+    std::shared_ptr<web::HostLink> link; web::Url url; double shown = -9; std::string lan; // the cloudflare matchmaker instead. lan: "ip port" on the home network, for players in the same house
     bool open(bool local = false) { tier = -1; lobby = {}; unlink(); return sock.open(PORT, local); }
     void list(const char* server, int tier_) {
         tier = tier_; unlink();
-        if (web::parse(server, url)) { link = web::HostLink::start(url); told = -9; return; }
+        if (web::parse(server, url)) { link = web::HostLink::start(url); told = -9; sockaddr_in me{}; int l = sizeof me; getsockname(sock.s, (sockaddr*)&me, &l); lan = url.local ? "" : my_address() + " " + std::to_string(ntohs(me.sin_port)); return; }
         lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {};
     }
     void unlink() { if (link) link->stop(); link.reset(); sock.outside = {}; }
@@ -115,7 +116,7 @@ struct Host {
         if (link) {
             // STUN again every 20s, which also keeps the router's door for this port open
             if (now - told > (sock.outside.sin_port ? 20 : 1)) { told = now; sock.ask_outside(url.local); }
-            if (sock.outside.sin_port && now - shown > 0.5) { shown = now; Here h = about(w.mode, map); h.kind = OPEN; link->tell(web::text(sock.outside) + " " + web::hex(&h, sizeof h)); }
+            if (sock.outside.sin_port && now - shown > 0.5) { shown = now; Here h = about(w.mode, map); h.kind = OPEN; link->tell(web::text(sock.outside) + " " + web::hex(&h, sizeof h) + " " + lan); }
             for (auto& to : link->knocks()) { Head hi; for (int i = 0; i < 3; i++) sock.send(hi, HERE, to); }
         }
         while (int n = sock.get(buffer, sizeof buffer, from)) {

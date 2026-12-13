@@ -455,15 +455,17 @@ static int self_test() {
     if (char web_[128] = ""; GetEnvironmentVariableA("REWINDERS_WEB_TEST", web_, sizeof web_)) { // a worker running locally: npx wrangler dev in server/cloudflare
         auto until = [](double secs, auto&& f) { for (int i = 0; i < secs * 200; i++, Sleep(5)) { test_clock += 0.005; if (f(now())) return true; } return false; }; // the test clock only moves when we move it
         net::Host h; World w = quiet(1);
-        const bool up_ = h.open(true); h.list(web_, EPIC);
+        web::Url where_; web::parse(web_, where_); const bool loop = where_.local; // a live worker needs real sockets, loopback ones cannot reach STUN
+        const bool up_ = h.open(loop); h.list(web_, EPIC);
         until(3, [&](double t) { h.receive(w, 0, 0, t); return false; }); // let it get listed
         net::Client same_, other; same_.seek(web_, EPIC, now()); other.seek(web_, MYTHIC, now());
         bool no = false;
         const bool yes = until(6, [&](double t) { h.receive(w, 0, 0, t); no |= other.seeking && other.found(t); return same_.seeking && same_.found(t); });
-        check(up_ && yes && !no && ntohs(same_.host.sin_port) == net::PORT, "the cloudflare matchmaker only sends you to your own league");
+        fprintf(log, "      web: host link %d, host outside %s, guest outside %s, found %d, up %d, stun ready %d, sock %d\n", h.link && h.link->up ? 1 : 0, web::text(h.sock.outside).c_str(), web::text(same_.sock.outside).c_str(), yes ? 1 : 0, up_ ? 1 : 0, web::stun_ready ? 1 : 0, h.sock.s != INVALID_SOCKET ? 1 : 0);
+        check(up_ && yes && !no && (!loop || ntohs(same_.host.sin_port) == net::PORT), "the cloudflare matchmaker only sends you to your own league");
         h.close(); same_.close(); other.close();
 
-        net::Host k; k.open(true); strcpy_s(k.name, "Kilo"); strcpy_s(k.room, "Kilo's den"); k.key = net::room_key("hunter2", k.room); k.findable = true; k.list(web_, -1);
+        net::Host k; k.open(loop); strcpy_s(k.name, "Kilo"); strcpy_s(k.room, "Kilo's den"); k.key = net::room_key("hunter2", k.room); k.findable = true; k.list(web_, -1);
         World kw = quiet(3);
         until(3, [&](double t) { k.receive(kw, 0, 0, t); return false; });
         auto attempt = [&](const char* pw) {
@@ -473,9 +475,10 @@ static int self_test() {
             g_.key = net::room_key(pw, r[0].first.room); g_.pick_room(r[0].second, now());
             World gw = quiet(4); bool there = false;
             until(6, [&](double t) { k.receive(kw, 0, 0, t); if (!there) there = g_.seeking && g_.found(t); else { g_.knock(t); g_.receive(gw, t); } return g_.wrong || g_.slot >= 0; });
-            const int got = g_.wrong ? -1 : g_.slot; g_.close(); return got;
+            const int got = g_.wrong ? -1 : g_.slot >= 0 ? g_.slot : -3; g_.close(); return got;
         };
         const int bad = attempt("letmein"), good = attempt("hunter2");
+        fprintf(log, "      web rooms: bad %d, good %d (-2 = room not listed, -1 = wrong password, -3 = never reached the host, 0+ = joined)\n", bad, good);
         check(bad == -1 && good >= 0, "on the cloudflare matchmaker too, a friend's room is found by name and the password works");
         k.close();
     }
