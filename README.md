@@ -49,9 +49,13 @@ Your style also decides your league, and Find Match only puts you with people in
 
 ## Online
 
-**With friends:** one person hosts from With Friends. On the same network everyone else just sees it and clicks it. Over the internet the host has to forward **UDP 27020** on their router and friends type in the host's IP. Windows will probably ask about the firewall the first time, say yes.
+You don't have to set anything up. Download the game, open it, hit **Find Match** or **Play 1v1**. Windows will probably ask about the firewall the first time, say yes.
 
-**Matchmaking over the internet:** Find Match and Play 1v1 go through a small always-on matchmaker server. The game reads its address from `server.txt` in this repo when it starts. Setting one up takes about 10 minutes, see [server/README.md](server/README.md). You can also run `Rewinders.exe --lobby` on any PC everyone can reach (UDP 27021) and type its address into With Friends > Match server.
+**Find Match / Play 1v1:** puts you in a match with anyone else playing, anywhere. The game finds the official matchmaker on its own when it starts.
+
+**With friends:** one person hosts from With Friends. On the same network everyone else just sees it and clicks it. Over the internet, friends search the host's name and join. If that doesn't work (some strict routers block it), the host can forward **UDP 27020** and friends type in the host's IP.
+
+Matches run on the host player's PC. The matchmaker only introduces players to each other, so there's nothing for players to host. (If you're curious how the matchmaker itself runs, or want your own for a private group, see [server/README.md](server/README.md).)
 
 The host is the authority on everything, so a guest can't give themselves kills or time.
 
