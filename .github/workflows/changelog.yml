@@ -1,0 +1,23 @@
+# posts each published release to the discord #changelog channel
+name: changelog
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  discord:
+    runs-on: ubuntu-latest
+    steps:
+      - name: post release notes
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+          NAME: ${{ github.event.release.name }}
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ github.event.release.html_url }}
+          BODY: ${{ github.event.release.body }}
+        run: |
+          # embed descriptions cap at 4096 chars
+          jq -n --arg t "📄 | $NAME" --arg u "$URL" --arg d "${BODY:0:4000}" --arg f "$TAG" \
+            '{embeds: [{title: $t, url: $u, description: $d, color: 12123906, footer: {text: $f}}]}' |
+            curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK"
