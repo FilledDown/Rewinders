@@ -77,6 +77,8 @@ Rewinders.exe --test some_folder
 
 It checks a lot of the rules, plays a bunch of bot matches, and saves `log.txt` plus screenshots of every screen into that folder. Every check in the log should say `ok`. The indented lines are just stats.
 
+`Rewinders.exe --clip some_folder` films a bot playing you through a whole match, tall like a phone, for trailers and clips. It needs ffmpeg (on PATH, or set `REWINDERS_FFMPEG`) and writes `clip.mp4`, the game's sound as `clip.pcm` and a line per frame in `clip.txt`.
+
 ## Fighters and animations
 
 They're made in Blender, but as Python scripts so they diff properly. `art/fighters.py` builds the fighters and gloves, `art/moves.py` has the movement animations, `art/fight.py` the fighting ones (including your first person hands) and `art/victory.py` the victory dances.

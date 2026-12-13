@@ -13,7 +13,7 @@ static HWND wnd;
 static HDC dc;
 static int W = 1120, H = 630;
 static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] / [VK_RBUTTON] = mouse
-     running = true, captured, lost_focus, testing;
+     running = true, captured, lost_focus, testing, clipping; // clipping: --clip, a test run that films a match
 static float mdx, mdy, mx, my;
 static int wheel;
 static std::string typed;

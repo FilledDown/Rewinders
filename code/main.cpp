@@ -208,7 +208,7 @@ static void react(const Event& e) {
         if (playing() && e.b == ME) {
             audio::play(audio::KILL, 0.9f); audio::play(audio::COINS, 0.6f);
             if (e.x > 0) audio::play(audio::DING, 0.8f);
-            if (!testing && online == OFFLINE) g.slow = 0.22f;
+            if ((!testing || clipping) && online == OFFLINE) g.slow = 0.22f;
             g.kill_t = 1.3f; g.kill_a = shown_name(e.a); g.kill_pop = 1; g.kill_b = e.x > 0 ? "Rewind kill" : e.n == BY_TRAIN ? arena.drop ? "Long drop" : "Hit by the train" : e.n == SMASH ? "Smash" : e.n == STOMP ? "Stomp" : e.n == SLAM ? "Wall slam" : e.n == TACKLE ? "Swept" : e.n == KICK ? "Kick" : e.n == RUSH ? "Rush" : e.n == DIVE ? "Dive kick" : e.n == RISER ? "Riser" : e.n == RICOCHET ? "Ricochet" : e.n == PHASE ? "Phase" : e.n == ECHO ? "Echo kill" : "";
             int coins = with_bonus(COINS_KILL + (e.x > 0 ? COINS_REWIND : 0));
             save.coins += coins; g.kill_b += (g.kill_b.empty() ? "+" : "   +") + std::to_string(coins) + " coins";
@@ -800,8 +800,8 @@ static void setup_graphics() {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     int argc; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argc > 2 && !wcscmp(argv[1], L"--test")) {
-        testing = true;
+    if (argc > 2 && (!wcscmp(argv[1], L"--test") || !wcscmp(argv[1], L"--clip"))) {
+        testing = true; clipping = argv[1][2] == L'c';
         char d[MAX_PATH]; WideCharToMultiByte(CP_ACP, 0, argv[2], -1, d, MAX_PATH, nullptr, nullptr);
         test_dir = d;
         rng = Rng(5);
@@ -822,10 +822,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (steam::on) save.name = clean_name(steam::name, "Player");
     build_arena(save.map);
     open_window(save.full != 0);
-    if (testing) { W = 1600; H = 900; }
+    if (testing) { W = clipping ? 1080 : 1600; H = clipping ? 1920 : 900; } // clips are tall, for phones
     setup_graphics();
     load_map(save.map);
-    if (testing) return self_test();
+    if (testing) return clipping ? record_clip(argc > 3 ? _wtoi(argv[3]) : 400) : self_test();
     // stop tapping shift from popping up the sticky keys thing
     STICKYKEYS sticky{sizeof sticky}, quiet;
     SystemParametersInfo(SPI_GETSTICKYKEYS, sizeof sticky, &sticky, 0);

@@ -14,6 +14,37 @@ static void snap(const std::string& name) {
     fwrite(&fh, 14, 1, f); fwrite(&ih, 40, 1, f); fwrite(px.data(), 1, px.size(), f);
     fclose(f);
 }
+// rewinders.exe --clip <folder> [seconds]
+// a bot plays you through a match at full skill. writes clip.mp4 (silent, piped through ffmpeg: REWINDERS_FFMPEG or ffmpeg on PATH),
+// clip.pcm (the game's own sound, 44100 hz stereo 16 bit) and clip.txt (one line a frame: frame kills alive rewinding clock streak)
+static int record_clip(int secs) {
+    save.signed_in = 1; save.hints = 0; avatar::load_mine();
+    audio::make_all(); // no speaker, mixed a frame at a time below
+    char* ff = nullptr; size_t n_ = 0; _dupenv_s(&ff, &n_, "REWINDERS_FFMPEG");
+    char cmd[2048];
+    snprintf(cmd, sizeof cmd, "\"\"%s\" -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r 60 -i - -vf vflip -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p \"%s\\clip.mp4\"\"", ff ? ff : "ffmpeg", W, H, test_dir.c_str());
+    free(ff);
+    FILE* vid = _popen(cmd, "wb");
+    FILE *pcm = nullptr, *txt = nullptr;
+    if (!vid || fopen_s(&pcm, (test_dir + "\\clip.pcm").c_str(), "wb") || fopen_s(&txt, (test_dir + "\\clip.txt").c_str(), "w")) return 1;
+    begin();
+    g.w.brain[ME].skill = 1;
+    std::vector<uint8_t> px(W * H * 4);
+    int16_t s[512 * 2];
+    const float dt = 1 / 60.f;
+    for (int f = 0; f < secs * 60 && g.state == PLAY; f++) {
+        test_clock += dt;
+        update(dt); set_camera(dt); draw_scene(); draw_ui(dt);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, shot.fbo);
+        glReadPixels(0, 0, W, H, 0x80E1 /* BGRA */, GL_UNSIGNED_BYTE, px.data());
+        fwrite(px.data(), 1, px.size(), vid);
+        for (int n = audio::SR / 60; n > 0; n -= 512) { int k = std::min(n, 512); audio::mix_block(s, k); fwrite(s, 4, k, pcm); }
+        const Player& p = g.w.pl[ME];
+        fprintf(txt, "%d %d %d %d %.2f %d\n", f, p.kills, p.alive ? 1 : 0, p.rewinding >= 0 ? 1 : 0, p.clock, p.streak);
+    }
+    fclose(txt); fclose(pcm);
+    return _pclose(vid);
+}
 static int self_test() {
     FILE* log; fopen_s(&log, (test_dir + "\\log.txt").c_str(), "w");
     if (!log) return 1;

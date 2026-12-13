@@ -309,6 +309,47 @@ inline int load_mine(const std::wstring& dir) {
     own_close(); own.track = -1; mine = std::move(got); mine_names = std::move(names_); song_now = -1;
     return (int)mine.size();
 }
+// fills n (up to 512) stereo frames. the speaker thread calls it, and so does --clip, one video frame at a time
+inline void mix_block(int16_t* out, int N) {
+    static float vol[LOOPS] = {}; static size_t at[LOOPS] = {}; static float lv = master, own_vol = 0; static float own_buf[512 * 2];
+    std::lock_guard<std::mutex> g(lock);
+    bool live[LOOPS] = {};
+    const bool yours = use_mine && !mine.empty();
+    const float own_goal = yours ? std::max(loop_goal[MENU_].load(), loop_goal[MUSIC].load()) : 0.f;
+    const bool own_live = own_vol > 1e-4f || own_goal > 1e-4f;
+    if (ready && own_live) own_fill(own_buf, N);
+    if (ready) for (int k = 0; k < LOOPS; k++) {
+        Stream& st = streams[k];
+        if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f) || (yours && (k == MENU_ || k == MUSIC))) continue;
+        int got = 0, tries = 0;
+        while (got < N && tries < 3) { int m = stb_vorbis_get_samples_short_interleaved(st.v, 2, st.buf + got * 2, (N - got) * 2); if (m > 0) got += m; else { stb_vorbis_seek_start(st.v); tries++; } }
+        for (int i = got * 2; i < N * 2; i++) st.buf[i] = 0;
+        live[k] = true;
+    }
+    for (int i = 0; i < N; i++) {
+        float L = 0, R = 0;
+        if (ready) {
+            for (int k = 0; k < LOOPS; k++) {
+                vol[k] += ((yours && (k == MENU_ || k == MUSIC) ? 0.f : loop_goal[k].load()) - vol[k]) * 0.00008f;
+                if (streams[k].v) { if (live[k]) { L += streams[k].buf[i * 2] * (vol[k] / 32768); R += streams[k].buf[i * 2 + 1] * (vol[k] / 32768); } continue; }
+                auto& s = bank[k];
+                if (s.l.empty()) continue;
+                L += s.l[at[k]] * vol[k]; R += s.r[at[k]] * vol[k];
+                at[k] = (at[k] + 1) % s.l.size();
+            }
+            own_vol += (own_goal - own_vol) * 0.00008f;
+            if (own_live) { L += own_buf[i * 2] * own_vol * 1.4f; R += own_buf[i * 2 + 1] * own_vol * 1.4f; }
+            for (auto& v : voices) {
+                auto& s = *v.s; size_t p = size_t(v.pos);
+                if (p < s.l.size()) { L += s.l[p] * v.l; R += s.r[p] * v.r; }
+                v.pos += v.rate;
+            }
+        }
+        lv += (master - lv) * 0.0005f;
+        out[i * 2] = int16_t(tanhf(L * lv) * 32000); out[i * 2 + 1] = int16_t(tanhf(R * lv) * 32000);
+    }
+    std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= v.s->l.size(); });
+}
 inline void mix_loop() {
     HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     WAVEFORMATEX wf{WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
@@ -318,47 +359,10 @@ inline void mix_loop() {
     static int16_t buf[B][N * 2];
     WAVEHDR hd[B] = {};
     for (int i = 0; i < B; i++) { hd[i].lpData = (LPSTR)buf[i]; hd[i].dwBufferLength = sizeof buf[i]; waveOutPrepareHeader(out, &hd[i], sizeof hd[i]); hd[i].dwFlags |= WHDR_DONE; }
-    float vol[LOOPS] = {}; size_t at[LOOPS] = {}; float lv = master, own_vol = 0; static float own_buf[N * 2];
     while (!quit) {
         for (int b = 0; b < B; b++) {
             if (!(hd[b].dwFlags & WHDR_DONE)) continue;
-            std::lock_guard<std::mutex> g(lock);
-            bool live[LOOPS] = {};
-            const bool yours = use_mine && !mine.empty();
-            const float own_goal = yours ? std::max(loop_goal[MENU_].load(), loop_goal[MUSIC].load()) : 0.f;
-            const bool own_live = own_vol > 1e-4f || own_goal > 1e-4f;
-            if (ready && own_live) own_fill(own_buf, N);
-            if (ready) for (int k = 0; k < LOOPS; k++) {
-                Stream& st = streams[k];
-                if (!st.v || (vol[k] < 1e-4f && loop_goal[k] < 1e-4f) || (yours && (k == MENU_ || k == MUSIC))) continue;
-                int got = 0, tries = 0;
-                while (got < N && tries < 3) { int m = stb_vorbis_get_samples_short_interleaved(st.v, 2, st.buf + got * 2, (N - got) * 2); if (m > 0) got += m; else { stb_vorbis_seek_start(st.v); tries++; } }
-                for (int i = got * 2; i < N * 2; i++) st.buf[i] = 0;
-                live[k] = true;
-            }
-            for (int i = 0; i < N; i++) {
-                float L = 0, R = 0;
-                if (ready) {
-                    for (int k = 0; k < LOOPS; k++) {
-                        vol[k] += ((yours && (k == MENU_ || k == MUSIC) ? 0.f : loop_goal[k].load()) - vol[k]) * 0.00008f;
-                        if (streams[k].v) { if (live[k]) { L += streams[k].buf[i * 2] * (vol[k] / 32768); R += streams[k].buf[i * 2 + 1] * (vol[k] / 32768); } continue; }
-                        auto& s = bank[k];
-                        if (s.l.empty()) continue;
-                        L += s.l[at[k]] * vol[k]; R += s.r[at[k]] * vol[k];
-                        at[k] = (at[k] + 1) % s.l.size();
-                    }
-                    own_vol += (own_goal - own_vol) * 0.00008f;
-                    if (own_live) { L += own_buf[i * 2] * own_vol * 1.4f; R += own_buf[i * 2 + 1] * own_vol * 1.4f; }
-                    for (auto& v : voices) {
-                        auto& s = *v.s; size_t p = size_t(v.pos);
-                        if (p < s.l.size()) { L += s.l[p] * v.l; R += s.r[p] * v.r; }
-                        v.pos += v.rate;
-                    }
-                }
-                lv += (master - lv) * 0.0005f;
-                buf[b][i * 2] = int16_t(tanhf(L * lv) * 32000); buf[b][i * 2 + 1] = int16_t(tanhf(R * lv) * 32000);
-            }
-            std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= v.s->l.size(); });
+            mix_block(buf[b], N);
             hd[b].dwFlags &= ~WHDR_DONE;
             waveOutWrite(out, &hd[b], sizeof hd[b]);
         }
