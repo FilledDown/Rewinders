@@ -262,8 +262,8 @@ static void page_home(float t) {
         if (clicked(over)) { if (claim) { save.day_done = 1; save.coins += DAILY_COINS; write_save(); audio::play(audio::DONE, 0.8f); audio::play(audio::COINS, 0.7f); } else g.tab = 1; }
         break;
     case AD_NEWS:
-        ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.6", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "ALWAYS ONLINE", WHITE);
-        para(tx, ty + 62, 14, w - 36, "Find Match reaches people anywhere now, and the game tells you when there's an update. Click for the full notes.", SOFT);
+        ink(SMALL, tx, ty, 13, "NEW: UPDATE 1.7", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "MATCHMAKING IS LIVE", WHITE);
+        para(tx, ty + 62, 14, w - 36, "Find Match, 1v1 and finding friends by name now work over the internet. Nothing to set up. Click for the full notes.", SOFT);
         if (clicked(over)) g.tab = 1;
         break;
     case AD_DISCORD:
@@ -366,6 +366,7 @@ static void page_profile(float t) {
 // --- the Community page ---
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"December 2026", "1.7  MATCHMAKING IS LIVE", {"Find Match and 1v1 now put you with people anywhere. The matchmaker is up for real this time, nothing to set up.", "Find a friend's room by their name, from any network.", "Two people on the same wifi can find each other through matchmaking too.", "Older versions can't use it, so update if a friend can't find you.", "", ""}},
     {"December 2026", "1.6  ALWAYS ONLINE", {"Find Match and 1v1 can now find people anywhere, not just on your network, through an always-on matchmaker.", "The game tells you when a new version is out, with a button to grab it. Turn it off in Settings if you want.", "Forgot your name or password? There's a button for that on the sign in screen now.", "Your version shows at the bottom of Home, handy for bug reports.", "", ""}},
     {"December 2026", "1.5  BETTER MAPS", {"Terminus got benches, a newsstand, trolleys, ticket gates and departure boards. More to fight around.", "Skyline got low walls along the roof edges, plus vents, skylights and lights over the plaza.", "Rolling is rare now: slide just before you land and about 1 time in 20 you roll.", "Resolution actually changes the picture in fullscreen.", "Effects don't float around in the menus anymore.", ""}},
     {"December 2026", "1.4  1V1", {"1v1 is here as a limited-time mode. Hit Play 1v1 on the right of Home.", "It finds whoever else is looking, from any league. Nobody on? You get a bot, and a real player takes its place if they join.", "An arrow always points at your opponent in 1v1, the maps are big for two.", "The Discord is up. Button's on Home and on Community.", "", ""}},

@@ -6,7 +6,7 @@
 #include <atomic>
 #pragma comment(lib, "winhttp.lib")
 
-constexpr const char* VERSION = "1.6"; // bump with every release, the update check compares against it
+constexpr const char* VERSION = "1.7"; // bump with every release, the update check compares against it
 constexpr const char* RELEASES = "https://github.com/FilledDown/Rewinders/releases/latest";
 
 namespace updates {
