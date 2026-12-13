@@ -3,3 +3,5 @@
 *.res
 __pycache__/
 *.blend1
+.wrangler/
+node_modules/

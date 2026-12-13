@@ -95,9 +95,9 @@ To rebuild them run `blender --background --python art/build.py`, then rebuild t
 | `code/effects.h`, `effects_draw.h` | Trails, shards, the clock faces |
 | `code/hud.h`, `screens.h`, `home.h`, `shop.h` | HUD and menus |
 | `code/maps.h`, `models.h` | The three maps and the train |
-| `code/net.h`, `lobby.h` | Online play, and the matchmaker (lobby.h also builds on linux for the server) |
+| `code/net.h`, `lobby.h`, `weblobby.h` | Online play, and the matchmaker (lobby.h also builds on linux for the server, weblobby.h talks to the cloudflare one) |
 | `code/updates.h` | The update check and `server.txt` lookup on startup |
-| `server/` | The always-on matchmaker for linux, and its setup script |
+| `server/` | The matchmaker: `cloudflare/` is the free one that's live, the rest is the linux version for a paid server |
 | `code/shaders.h` | Lighting and post processing |
 | `code/audio.h` | Sound mixing |
 | `code/accounts.h`, `friends.h`, `avatar.h` | Local accounts, friends list, profile pictures |

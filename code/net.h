@@ -3,6 +3,7 @@
 #pragma once
 #include "sim.h"
 #include "lobby.h" // packets the matchmaker shares, and the matchmaker itself
+#include "weblobby.h" // the cloudflare matchmaker
 #include <deque>
 
 namespace net {
@@ -60,9 +61,19 @@ struct Socket {
     }
     void close() { if (s != INVALID_SOCKET) closesocket(s); s = INVALID_SOCKET; }
     template <class T> void send(T& t, uint32_t kind, const sockaddr_in& to) { t.kind = kind; if (dice.f() >= lose) sendto(s, (const char*)&t, sizeof t, 0, (const sockaddr*)&to, sizeof to); }
+    // for the cloudflare matchmaker: this socket's address as the internet sees it (asks STUN, the answer turns up in get)
+    sockaddr_in outside{}; uint8_t stun_id[12] = {};
+    void ask_outside(bool local) {
+        if (local) { int l = sizeof outside; getsockname(s, (sockaddr*)&outside, &l); outside.sin_addr.s_addr = htonl(INADDR_LOOPBACK); return; }
+        web::find_stun();
+        if (!web::stun_ready) return;
+        if (!stun_id[0] && !stun_id[1]) web::new_id(stun_id);
+        uint8_t q[20]; sendto(s, (const char*)q, web::stun_request(q, stun_id), 0, (const sockaddr*)&web::stun, sizeof web::stun);
+    }
     int get(char* buf, int room, sockaddr_in& from) {
         for (int tries = 0; tries < 64; tries++) {
             int l = sizeof from, n = recvfrom(s, buf, room, 0, (sockaddr*)&from, &l);
+            if (n >= 20 && buf[0] == 1 && buf[1] == 1) { web::stun_read((const uint8_t*)buf, n, stun_id, outside); continue; }
             if (n >= (int)sizeof(Head) && ((Head*)buf)->magic == MAGIC) return n;
             if (n < 0 && WSAGetLastError() == WSAEWOULDBLOCK) return 0;
         }
@@ -83,10 +94,16 @@ struct Host {
     int tier = -1;
     uint32_t key = 0; bool findable = true;
     sockaddr_in lobby{}; double told = -9;
-    bool open(bool local = false) { tier = -1; lobby = {}; return sock.open(PORT, local); }
-    void list(const char* server, int tier_) { tier = tier_; lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {}; }
+    std::shared_ptr<web::HostLink> link; web::Url url; double shown = -9; // the cloudflare matchmaker instead
+    bool open(bool local = false) { tier = -1; lobby = {}; unlink(); return sock.open(PORT, local); }
+    void list(const char* server, int tier_) {
+        tier = tier_; unlink();
+        if (web::parse(server, url)) { link = web::HostLink::start(url); told = -9; return; }
+        lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {};
+    }
+    void unlink() { if (link) link->stop(); link.reset(); sock.outside = {}; }
     Here about(int mode, int map) const { Here h; strcpy_s(h.name, name); strcpy_s(h.room, room); h.mode = mode; h.map = map; h.seats = MODES[std::clamp(mode, 0, MODE_COUNT - 1)].seats; h.people = 1 + (int)peers.size(); h.tier = tier; h.locked = key != 0; h.findable = findable; return h; }
-    void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); sock.close(); peers.clear(); }
+    void close() { Head bye; for (auto& p : peers) sock.send(bye, BYE, p.at); unlink(); sock.close(); peers.clear(); }
     bool taken(int slot) const { for (auto& p : peers) if (p.slot == slot) return true; return false; }
     void dress(World& w) {
         for (auto& p : peers) { Player& q = w.pl[p.slot]; q.style = p.look.style; q.colour = p.look.colour; q.trail = p.look.trail; q.finisher = p.look.finisher; q.glove = p.look.glove; q.form = p.look.form; q.aura = p.look.aura; q.skin = p.look.skin; q.person = true; strcpy_s(q.name, p.look.name); }
@@ -95,6 +112,12 @@ struct Host {
     void receive(World& w, int me, int map, double now) {
         sockaddr_in from;
         if (lobby.sin_port && now - told > 2) { told = now; Here h = about(w.mode, map); sock.send(h, OPEN, lobby); }
+        if (link) {
+            // STUN again every 20s, which also keeps the router's door for this port open
+            if (now - told > (sock.outside.sin_port ? 20 : 1)) { told = now; sock.ask_outside(url.local); }
+            if (sock.outside.sin_port && now - shown > 0.5) { shown = now; Here h = about(w.mode, map); h.kind = OPEN; link->tell(web::text(sock.outside) + " " + web::hex(&h, sizeof h)); }
+            for (auto& to : link->knocks()) { Head hi; for (int i = 0; i < 3; i++) sock.send(hi, HERE, to); }
+        }
         while (int n = sock.get(buffer, sizeof buffer, from)) {
             uint32_t kind = ((Head*)buffer)->kind;
             if (auto* f = as<Found>(n); f && kind == FOUND && lobby.sin_port && same(from, lobby)) { sockaddr_in to{}; to.sin_family = AF_INET; to.sin_addr.s_addr = f->ip; to.sin_port = (u_short)f->port; Head hi; for (int i = 0; i < 3; i++) sock.send(hi, HERE, to); continue; }
@@ -153,6 +176,7 @@ struct Host {
 };
 
 static_assert(sizeof(State) < 60000 && sizeof(Rooms) < 60000, "a packet is too big for UDP");
+static_assert(sizeof(Here) == 72 && offsetof(Here, people) == 32 && offsetof(Here, findable) == 69, "server/cloudflare/worker.js reads Here at these offsets, change it too");
 // --- everyone else ---
 struct Client {
     Socket sock;
@@ -176,8 +200,32 @@ struct Client {
     // ask the matchmaker. same socket joins after so routers let the reply through
     bool seeking = false;
     int tier = 0, mode = 0;
-    void seek(const char* server, int tier_, double now, bool local = false, int mode_ = 0) { close(); if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); seeking = true; tier = tier_; mode = mode_; }
+    // the cloudflare matchmaker: requests go over https, the socket only does STUN until we know the host
+    bool on_web = false; web::Url url; std::shared_ptr<web::Job> job; sockaddr_in pick_at{}; double stunned = -9;
+    bool open_web(const char* server, double now) { *this = Client{}; if (!web::parse(server, url)) return false; on_web = true; heard = now; host.sin_family = AF_INET; return sock.open(0, false); }
+    void seek(const char* server, int tier_, double now, bool local = false, int mode_ = 0) {
+        close();
+        if (web::Url u; web::parse(server, u)) { if (!open_web(server, now)) return; }
+        else { if (!open(server, now, local)) return; host.sin_port = htons(LOBBY_PORT); }
+        seeking = true; tier = tier_; mode = mode_;
+    }
+    bool found_web(double now) {
+        sockaddr_in from;
+        while (sock.get(buffer, sizeof buffer, from)) {} // STUN answers get picked up in here
+        if (!sock.outside.sin_port) { if (now - stunned > 0.5) { stunned = now; sock.ask_outside(url.local); } return false; }
+        if (!job && now - asked > 2) { // at most every 2s, every request counts against the free plan
+            asked = now;
+            const std::string me = "ip=" + web::ip(sock.outside) + "&port=" + std::to_string(ntohs(sock.outside.sin_port));
+            if (pick_at.sin_port) job = web::fetch(url, "/pick?hip=" + web::ip(pick_at) + "&hport=" + std::to_string(ntohs(pick_at.sin_port)) + "&" + me);
+            else if (tier != -1) job = web::fetch(url, "/find?tier=" + std::to_string(tier) + "&mode=" + std::to_string(mode) + "&" + me);
+        }
+        if (!job || !job->done) return false;
+        sockaddr_in to; const bool ok = web::read_addr(job->body, to); job.reset();
+        if (!ok) return false;
+        host = to; seeking = false; heard = now; asked = 0; return true;
+    }
     bool found(double now) {
+        if (on_web) return found_web(now);
         if (now - asked > 1 && tier != -1) { asked = now; Find f; f.tier = tier; f.mode = mode; sock.send(f, FIND, host); }
         sockaddr_in from;
         while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Found>(n); q && ((Head*)buffer)->kind == FOUND && same(from, host)) { host.sin_addr.s_addr = q->ip; host.sin_port = (u_short)q->port; seeking = false; heard = now; asked = 0; return true; }
@@ -186,17 +234,38 @@ struct Client {
     // friends' rooms: ask which rooms someone with this name is hosting
     std::vector<Rooms> answers; double asked_rooms = -9;
     void ask_rooms(const char* server, const char* who, double now) {
-        close(); if (!open(server, now)) return; host.sin_port = htons(LOBBY_PORT); answers.clear();
+        close();
+        if (web::Url u; web::parse(server, u)) { if (open_web(server, now)) { job = web::fetch(url, "/ask?who=" + web::escape(who)); asked_rooms = now; } return; }
+        if (!open(server, now)) return; host.sin_port = htons(LOBBY_PORT); answers.clear();
         Ask a; strncpy_s(a.who, who, _TRUNCATE); sock.send(a, ASK, host); asked_rooms = now;
+    }
+    static void add_room(Here h, const sockaddr_in& a, std::vector<std::pair<Here, sockaddr_in>>& out) {
+        h.name[15] = 0; clean_name(h.name, sizeof h.name, "Someone"); clean_room(h.room, sizeof h.room); h.mode = std::clamp(h.mode, 0, MODE_COUNT - 1); h.map = std::clamp(h.map, 0, MAP_COUNT - 1);
+        out.push_back({h, a});
     }
     bool rooms_heard(std::vector<std::pair<Here, sockaddr_in>>& out) {
         sockaddr_in from; bool any = false;
+        if (on_web) { // lines of "<hex of Here> ip port"
+            if (!job || !job->done || pick_at.sin_port) return false;
+            const std::string body = job->body; job.reset();
+            for (size_t at = 0; at < body.size() && out.size() < 8;) {
+                const size_t end = std::min(body.find('\n', at), body.size()), gap = body.find(' ', at);
+                Here h; sockaddr_in a;
+                if (gap < end && web::unhex(body.substr(at, gap - at), &h, sizeof h) && web::read_addr(body.substr(gap + 1, end - gap - 1), a)) { add_room(h, a, out); any = true; }
+                at = end + 1;
+            }
+            return any;
+        }
         while (int n = sock.get(buffer, sizeof buffer, from)) if (auto* q = as<Rooms>(n); q && ((Head*)buffer)->kind == ROOMS && same(from, host)) {
-            for (int i = 0; i < std::clamp(q->count, 0, 8); i++) { Here h = q->r[i].what; h.name[15] = 0; clean_name(h.name, sizeof h.name, "Someone"); clean_room(h.room, sizeof h.room); h.mode = std::clamp(h.mode, 0, MODE_COUNT - 1); h.map = std::clamp(h.map, 0, MAP_COUNT - 1); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = q->r[i].ip; a.sin_port = (u_short)q->r[i].port; out.push_back({h, a}); any = true; }
+            for (int i = 0; i < std::clamp(q->count, 0, 8); i++) { sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = q->r[i].ip; a.sin_port = (u_short)q->r[i].port; add_room(q->r[i].what, a, out); any = true; }
         }
         return any;
     }
-    void pick_room(const sockaddr_in& room, double now) { tier = -1; Pick p; p.ip = room.sin_addr.s_addr; p.port = room.sin_port; sock.send(p, PICK, host); seeking = true; asked = now; }
+    void pick_room(const sockaddr_in& room, double now) {
+        tier = -1; seeking = true;
+        if (on_web) { pick_at = room; job.reset(); asked = -9; return; }
+        Pick p; p.ip = room.sin_addr.s_addr; p.port = room.sin_port; sock.send(p, PICK, host); asked = now;
+    }
     void close() { seeking = false; Head bye; if (slot >= 0) sock.send(bye, BYE, host); sock.close(); slot = -1; }
     void knock(double now) { if (slot < 0 && now - asked > 0.4) { asked = now; Hello h; h.look = look; h.key = key; sock.send(h, HELLO, host); } }
     void press(const Input& c, int glove) {

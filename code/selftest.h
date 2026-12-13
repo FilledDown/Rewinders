@@ -435,6 +435,50 @@ static int self_test() {
         check(up && listed && bad == -1 && good >= 0, "a friend's locked room is found by name, and only the right password gets in");
         h.close(); lobby.sock.close();
     }
+    {
+        // a STUN answer as google sends it: XOR-MAPPED-ADDRESS for 203.0.113.7:51234
+        uint8_t id[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, other_id[12] = {};
+        uint8_t r[32] = {1, 1, 0, 12, 0x21, 0x12, 0xA4, 0x42};
+        memcpy(r + 8, id, 12);
+        const uint8_t attr[12] = {0, 0x20, 0, 8, 0, 1, uint8_t((51234 ^ 0x2112) >> 8), uint8_t((51234 ^ 0x2112) & 255), 203 ^ 0x21, 0 ^ 0x12, 113 ^ 0xA4, 7 ^ 0x42};
+        memcpy(r + 20, attr, 12);
+        sockaddr_in a{}, b{};
+        const bool read_ = web::stun_read(r, 32, id, a) && web::text(a) == "203.0.113.7 51234", stranger = web::stun_read(r, 32, other_id, b);
+        web::Url u, v, ip_;
+        net::Here h; strcpy_s(h.name, "Kilo"); h.people = 3; net::Here back;
+        check(read_ && !stranger && web::parse("https://rewinders-lobby.someone.workers.dev", u) && u.secure && u.port == 443 && !u.local
+              && web::parse("http://127.0.0.1:8787", v) && !v.secure && v.port == 8787 && v.local && !web::parse("203.0.113.7", ip_)
+              && web::unhex(web::hex(&h, sizeof h), &back, sizeof back) && !memcmp(&h, &back, sizeof h) && web::escape("Kilo's den") == "Kilo%27s%20den"
+              && updates::server_from("https://rewinders-lobby.someone.workers.dev/\n") == "https://rewinders-lobby.someone.workers.dev" && updates::server_from("https://x.dev/<script>").empty() && updates::server_from("203.0.113.7") == "203.0.113.7",
+              "the cloudflare matchmaker's address, STUN answers and match info all read right");
+    }
+    if (char web_[128] = ""; GetEnvironmentVariableA("REWINDERS_WEB_TEST", web_, sizeof web_)) { // a worker running locally: npx wrangler dev in server/cloudflare
+        auto until = [](double secs, auto&& f) { for (int i = 0; i < secs * 200; i++, Sleep(5)) { test_clock += 0.005; if (f(now())) return true; } return false; }; // the test clock only moves when we move it
+        net::Host h; World w = quiet(1);
+        const bool up_ = h.open(true); h.list(web_, EPIC);
+        until(3, [&](double t) { h.receive(w, 0, 0, t); return false; }); // let it get listed
+        net::Client same_, other; same_.seek(web_, EPIC, now()); other.seek(web_, MYTHIC, now());
+        bool no = false;
+        const bool yes = until(6, [&](double t) { h.receive(w, 0, 0, t); no |= other.seeking && other.found(t); return same_.seeking && same_.found(t); });
+        check(up_ && yes && !no && ntohs(same_.host.sin_port) == net::PORT, "the cloudflare matchmaker only sends you to your own league");
+        h.close(); same_.close(); other.close();
+
+        net::Host k; k.open(true); strcpy_s(k.name, "Kilo"); strcpy_s(k.room, "Kilo's den"); k.key = net::room_key("hunter2", k.room); k.findable = true; k.list(web_, -1);
+        World kw = quiet(3);
+        until(3, [&](double t) { k.receive(kw, 0, 0, t); return false; });
+        auto attempt = [&](const char* pw) {
+            net::Client g_; g_.ask_rooms(web_, "kilo", now()); std::vector<std::pair<net::Here, sockaddr_in>> r;
+            until(4, [&](double t) { k.receive(kw, 0, 0, t); return g_.rooms_heard(r); });
+            if (r.size() != 1 || !r[0].first.locked || strcmp(r[0].first.room, "Kilo's den")) return -2;
+            g_.key = net::room_key(pw, r[0].first.room); g_.pick_room(r[0].second, now());
+            World gw = quiet(4); bool there = false;
+            until(6, [&](double t) { k.receive(kw, 0, 0, t); if (!there) there = g_.seeking && g_.found(t); else { g_.knock(t); g_.receive(gw, t); } return g_.wrong || g_.slot >= 0; });
+            const int got = g_.wrong ? -1 : g_.slot; g_.close(); return got;
+        };
+        const int bad = attempt("letmein"), good = attempt("hunter2");
+        check(bad == -1 && good >= 0, "on the cloudflare matchmaker too, a friend's room is found by name and the password works");
+        k.close();
+    }
     to_menu();
     for (int i = 0; i < 240; i++) frame_();
     snap("01-menu");

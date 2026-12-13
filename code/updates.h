@@ -13,13 +13,13 @@ namespace updates {
 inline std::atomic<bool> ready{false};
 inline std::string latest, server; // only read these once ready is true
 
-inline std::string get(const wchar_t* host, const wchar_t* path) { // https GET, "" on any failure
+inline std::string get(const wchar_t* host, const wchar_t* path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) { // GET, "" on any failure
     std::string out;
     HINTERNET s = WinHttpOpen(L"Rewinders", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) return out;
     WinHttpSetTimeouts(s, 4000, 4000, 4000, 4000);
-    HINTERNET c = WinHttpConnect(s, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    HINTERNET c = WinHttpConnect(s, host, port, 0);
+    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (r && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) {
         DWORD code = 0, len = sizeof code;
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &len, WINHTTP_NO_HEADER_INDEX);
@@ -57,10 +57,19 @@ inline std::string ip_from(const std::string& text) { // first line, digits and 
     in_addr check{};
     return ip.size() >= 7 && ip.size() <= 15 && inet_pton(AF_INET, ip.c_str(), &check) == 1 ? ip : "";
 }
+// server.txt's first line: an IP (the UDP matchmaker) or an https:// address (the cloudflare one)
+inline std::string server_from(const std::string& text) {
+    std::string line = text.substr(0, text.find_first_of("\r\n"));
+    while (!line.empty() && (line.back() == ' ' || line.back() == '/')) line.pop_back();
+    if (line.rfind("https://", 0) != 0) return ip_from(line);
+    if (line.size() > 120) return "";
+    for (char ch : line) if (!isalnum((unsigned char)ch) && !strchr(".-:/", ch)) return "";
+    return line;
+}
 inline void start() {
     std::thread([] {
         latest = tag_from(get(L"api.github.com", L"/repos/FilledDown/Rewinders/releases/latest"));
-        server = ip_from(get(L"raw.githubusercontent.com", L"/FilledDown/Rewinders/main/server.txt"));
+        server = server_from(get(L"raw.githubusercontent.com", L"/FilledDown/Rewinders/main/server.txt"));
         ready = true;
     }).detach();
 }
