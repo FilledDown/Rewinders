@@ -22,3 +22,6 @@ new_sqlite_classes = ["Links"]
 
 [vars]
 GUILD_ID = "1581106570253705381" # the rewinders discord
+TESTER_ROLE = "1581744659699343422"
+APPLY_CHANNEL = "1581822535941492786" # private, only admins see it
+REPORTS_CHANNEL = "1581822606443679794" # testers and contributors

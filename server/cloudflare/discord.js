@@ -2,6 +2,7 @@
 // 1. Settings in the game asks /discord/code for a code, sending a random key that stands for that save
 // 2. you type /link CODE in the discord. discord sends that here (/discord/interactions) and the key becomes yours
 // 3. after every roll the game sends /discord/style, and the bot swaps your tier role
+// it also runs playtest applications (see playtest below)
 // setup: npx wrangler secret put DISCORD_TOKEN (the bot's token), deploy, then open /discord/setup once
 import { DurableObject } from "cloudflare:workers";
 
@@ -9,6 +10,14 @@ const API = "https://discord.com/api/v10";
 export const TIERS = ["Common", "Rare", "Epic", "Legendary", "Mythic"]; // TIER_NAMES in code/rules.h, and the role names
 const CODE_MS = 15 * 60_000, MAX_CODES = 5000, MAX_TRIES = 5; // wrong codes before a 15 minute lockout, so nobody can guess someone's code
 const KEY = /^[0-9a-f]{32}$/;
+const RETRY_MS = 7 * 24 * 3600_000; // after a no, you can apply to playtest again in a week
+const ask = (custom_id, label, style, required, max_length, placeholder) => ({ type: 1, components: [{ type: 4, custom_id, label, style, required, max_length, placeholder }] });
+const FORM = [ // the playtest application. style 1 = one line, 2 = a paragraph
+    ask("why", "Why do you want to playtest?", 2, true, 600, "What do you like about Rewinders, and what would you look out for?"),
+    ask("time", "How much do you play Rewinders?", 1, true, 100, "For example: a few matches a day"),
+    ask("pc", "What PC do you play on?", 1, true, 150, "CPU, graphics card, RAM"),
+    ask("before", "Tested games or reported bugs before?", 2, false, 400, "Optional"),
+];
 const COMMANDS = [
     { name: "link", description: "Link Rewinders to get a role for your style's tier", options: [{ type: 3, name: "code", description: "The code from Settings in the game", required: true, min_length: 6, max_length: 6 }] },
     { name: "unlink", description: "Unlink Rewinders and remove your style role" },
@@ -54,6 +63,7 @@ export class Links extends DurableObject {
             const i = JSON.parse(body);
             if (i.type === 1) return Response.json({ type: 1 }); // discord checking we're here
             const user = i.member?.user?.id || i.user?.id, name = i.data?.name;
+            if ((i.type === 3 || i.type === 5) && i.member) return this.playtest(i, user);
             if (i.type !== 2 || !user) return text("", 400);
             if (name === "link") {
                 const now = Date.now(), tries = (await kv.get("tries:" + user)) || { n: 0, since: now };
@@ -98,6 +108,52 @@ export class Links extends DurableObject {
         }
 
         return text("not found", 404);
+    }
+
+    // playtest applications. the Apply button in #playtest opens a form, the answers go to the private
+    // applications channel with Accept and Deny, and only an admin can press those
+    async playtest(i, user) {
+        const kv = this.ctx.storage, env = this.env, id = i.data?.custom_id || "";
+        if (i.type === 3 && id === "apply") {
+            if ((i.member.roles || []).includes(env.TESTER_ROLE)) return reply(`You're already a playtester! Post what you find in <#${env.REPORTS_CHANNEL}>.`);
+            const app = await kv.get("app:" + user);
+            if (app?.state === "pending") return reply("Your application is already in. You'll get a DM when it's been reviewed.");
+            if (app?.state === "denied" && Date.now() - app.at < RETRY_MS) return reply(`You can apply again <t:${Math.floor((app.at + RETRY_MS) / 1000)}:R>.`);
+            return Response.json({ type: 9, data: { custom_id: "apply_form", title: "Apply to playtest Rewinders", components: FORM } });
+        }
+        if (i.type === 5 && id === "apply_form") {
+            if ((await kv.get("app:" + user))?.state === "pending") return reply("Your application is already in.");
+            const a = {};
+            for (const row of i.data.components || []) for (const c of row.components || []) a[c.custom_id] = String(c.value || "").slice(0, 1000);
+            await kv.put("app:" + user, { state: "pending", at: Date.now() });
+            this.ctx.waitUntil(this.bot(`/channels/${env.APPLY_CHANNEL}/messages`, "POST", {
+                embeds: [{ title: "\ud83e\uddea Playtest application", color: 0xb8ff02, description: `<@${user}> (${i.member.user.username})`, timestamp: new Date().toISOString(),
+                    fields: FORM.map((r) => r.components[0]).map((c) => ({ name: c.label, value: a[c.custom_id] || "-" })) }],
+                components: [{ type: 1, components: [{ type: 2, style: 3, label: "Accept", custom_id: "accept:" + user }, { type: 2, style: 4, label: "Deny", custom_id: "deny:" + user }] }],
+                allowed_mentions: { parse: [] },
+            }));
+            return reply("Application sent! You'll get a DM when it's been reviewed.");
+        }
+        const [act, who] = id.split(":");
+        if (i.type === 3 && (act === "accept" || act === "deny") && /^\d{17,20}$/.test(who || "")) {
+            if (!(BigInt(i.member.permissions || 0) & 8n)) return reply("Only the developer can review applications."); // 8 = Administrator
+            if ((await kv.get("app:" + who))?.state !== "pending") return reply("This one was already reviewed.");
+            const yes = act === "accept";
+            await kv.put("app:" + who, { state: yes ? "accepted" : "denied", at: Date.now() });
+            if (yes) this.ctx.waitUntil(this.bot(`/guilds/${env.GUILD_ID}/members/${who}/roles/${env.TESTER_ROLE}`, "PUT"));
+            this.ctx.waitUntil(this.dm(who, yes
+                ? `You're in! \ud83c\udf89 Your Rewinders playtest application was accepted. You have the **Tester** role now, so post what you find in <#${env.REPORTS_CHANNEL}>.`
+                : "Thanks for applying to playtest Rewinders. We can't take you this time, but you can apply again in a week."));
+            const e = i.message.embeds[0];
+            e.color = yes ? 0x2ecc71 : 0xe74c3c; e.footer = { text: `${yes ? "Accepted" : "Denied"} by ${i.member.user.username}` };
+            return Response.json({ type: 7, data: { embeds: [e], components: [] } }); // the buttons go away
+        }
+        return text("", 400);
+    }
+
+    async dm(user, content) { // fails quietly if they don't take DMs
+        const c = await this.bot("/users/@me/channels", "POST", { recipient_id: user });
+        if (c.ok) await this.bot(`/channels/${(await c.json()).id}/messages`, "POST", { content });
     }
 
     bot(path, method = "GET", body) {
