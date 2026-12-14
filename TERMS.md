@@ -28,7 +28,7 @@ Players can also play their **own music files** in the game. Those files stay on
 
 We take copyright seriously and use only material that we made or that is licensed for this use. If you believe something in Rewinders, its repository or the Discord server uses your work without permission:
 
-1. Open an issue at https://github.com/FilledDown/Rewinders/issues, or message a Developer in the Rewinders Discord (https://discord.gg/MfhSzvcKC).
+1. Open an issue at https://github.com/FilledDown/Rewinders/issues, or message a Developer in the Rewinders Discord (https://discord.gg/Sj6kK2Nxnm).
 2. Say which file or post it is, which work of yours it uses, and how to reach you.
 
 We'll look at it promptly. If there's a real problem, we'll remove or replace the material. You can also use GitHub's own copyright process: https://docs.github.com/site-policy/content-removal-policies/dmca-takedown-policy

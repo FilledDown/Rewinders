@@ -60,7 +60,9 @@ static void daily_check() { if (save.day != today()) { save.day = today(); save.
 static int daily_got() { return std::clamp(*daily().have - save.day_base, 0, daily().need); }
 static void open_url(const char* u) { if (*u && !testing) ShellExecuteA(nullptr, "open", u, nullptr, nullptr, SW_SHOWNORMAL); }
 static const char* GITHUB = "https://github.com/FilledDown/rewinders";
-static const char* DISCORD = "https://discord.gg/MfhSzvcKC";
+static const char* DISCORD = "https://discord.gg/Sj6kK2Nxnm"; // only if the matchmaker is unreachable
+// the worker redirects /join to the current invite, so a new invite never needs a new version
+static std::string discord_url() { const std::string& s = updates::server; return updates::ready && s.rfind("https://", 0) == 0 ? s + "/join" : DISCORD; }
 
 // --- choosing a match ---
 enum { SETUP_NONE, SETUP_FIND, SETUP_PRACTICE, SETUP_FRIENDS };
@@ -269,7 +271,7 @@ static void page_home(float t) {
     case AD_DISCORD:
         ink(SMALL, tx, ty, 13, "COMMUNITY", EDGE[slide]); ink(BIG, tx, ty + 20, 30, "JOIN THE DISCORD", WHITE);
         para(tx, ty + 62, 14, w - 36, "Find people to play with, post your best rewind kills, tell us what's broken.", SOFT);
-        if (clicked(over)) open_url(DISCORD);
+        if (clicked(over)) open_url(discord_url().c_str());
         break;
     }
     for (size_t v = body; v < ui.size(); v++) { ui[v].x += (1 - f) * 24; ui[v].a *= f; }
@@ -366,6 +368,7 @@ static void page_profile(float t) {
 // --- the Community page ---
 struct News { const char *when, *title; const char* lines[6]; };
 static const News NEWS[] = {
+    {"December 2026", "1.8.1  FIXES", {"The Discord buttons work again. The old invite had run out.", "", "", "", "", ""}},
     {"December 2026", "1.8  YOUR STYLE ON DISCORD", {"Link the game to the Rewinders Discord in Settings > Game. You get a role for your style's tier, like Epic or Mythic.", "Your role changes by itself every time you roll a new style.", "Type /unlink in the Discord to remove it whenever you want.", "1.7 and 1.8 can still play together.", "", ""}},
     {"December 2026", "1.7  MATCHMAKING IS LIVE", {"Find Match and 1v1 now put you with people anywhere. The matchmaker is up for real this time, nothing to set up.", "Find a friend's room by their name, from any network.", "Two people on the same wifi can find each other through matchmaking too.", "Older versions can't use it, so update if a friend can't find you.", "", ""}},
     {"December 2026", "1.6  ALWAYS ONLINE", {"Find Match and 1v1 can now find people anywhere, not just on your network, through an always-on matchmaker.", "The game tells you when a new version is out, with a button to grab it. Turn it off in Settings if you want.", "Forgot your name or password? There's a button for that on the sign in screen now.", "Your version shows at the bottom of Home, handy for bug reports.", "", ""}},
@@ -420,7 +423,7 @@ static void page_community(float t) {
     reveal(from, t, 1, 26);
     from = ui.size();
     ink(SMALL, rx, 540, 14, "JOIN IN", SOFT);
-    if (big_button("discord", rx, 562, rw / 2 - 7, 56, *DISCORD ? "DISCORD" : "DISCORD SOON", 22, {0.45f, 0.5f, 1}, *DISCORD)) open_url(DISCORD);
+    if (big_button("discord", rx, 562, rw / 2 - 7, 56, *DISCORD ? "DISCORD" : "DISCORD SOON", 22, {0.45f, 0.5f, 1}, *DISCORD)) open_url(discord_url().c_str());
     if (big_button("github", rx + rw / 2 + 7, 562, rw / 2 - 7, 56, "THE CODE", 22, {0.93f, 0.92f, 0.88f})) open_url(GITHUB);
     para(rx, 632, 13, rw, "Rewinders is open source. Read it, fix it, make a map for it. Music by Tsorthan Grove, isaiah658 and Joth; sounds by Kenney. All free to share (CC0).", SOFT);
     reveal(from, t, 2, 26);

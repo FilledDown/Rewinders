@@ -110,7 +110,7 @@ To rebuild them run `blender --background --python art/build.py`, then rebuild t
 
 PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, it's short.
 
-Come hang out on the Discord too: https://discord.gg/MfhSzvcKC
+Come hang out on the Discord too: https://discord.gg/Sj6kK2Nxnm
 
 ## License
 

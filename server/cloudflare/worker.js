@@ -14,6 +14,7 @@ const MAX_HOSTS = 2000;
 
 export default {
     fetch(req, env) {
+        if (new URL(req.url).pathname === "/join") return Response.redirect(env.DISCORD_INVITE, 302); // the game's Discord button
         if (new URL(req.url).pathname.startsWith("/discord/")) return env.LINKS.get(env.LINKS.idFromName("links")).fetch(req); // style roles
         return env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(req);
     },

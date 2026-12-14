@@ -24,4 +24,5 @@ new_sqlite_classes = ["Links"]
 GUILD_ID = "1581106570253705381" # the rewinders discord
 TESTER_ROLE = "1581744659699343422"
 APPLY_CHANNEL = "1581822535941492786" # private, only admins see it
+DISCORD_INVITE = "https://discord.gg/Sj6kK2Nxnm" # change this when the invite changes, then deploy
 REPORTS_CHANNEL = "1581822606443679794" # testers and contributors

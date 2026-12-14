@@ -65,4 +65,4 @@ If this policy changes, the new version will be posted here, and the change will
 
 ## Contact
 
-Questions or requests: open an issue at https://github.com/FilledDown/Rewinders/issues, or message a Developer or Mod in the Rewinders Discord: https://discord.gg/MfhSzvcKC
+Questions or requests: open an issue at https://github.com/FilledDown/Rewinders/issues, or message a Developer or Mod in the Rewinders Discord: https://discord.gg/Sj6kK2Nxnm

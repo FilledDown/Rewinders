@@ -6,7 +6,7 @@ Thanks for wanting to help. This is a small project, so the rules are simple.
 
 - **Small fixes** (a bug, a typo, a number that feels off): just send a PR.
 - **Anything bigger** (a new mode, a new map, reworking a system): open an issue or ask in the Discord first, so nobody builds the same thing twice or something that won't get merged.
-- Discord: https://discord.gg/MfhSzvcKC
+- Discord: https://discord.gg/Sj6kK2Nxnm
 
 ## Building
 
