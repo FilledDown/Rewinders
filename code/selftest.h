@@ -16,7 +16,7 @@ static void snap(const std::string& name) {
 }
 // rewinders.exe --clip <folder> [seconds]
 // a bot plays you through a match at full skill. writes clip.mp4 (silent, piped through ffmpeg: REWINDERS_FFMPEG or ffmpeg on PATH),
-// clip.pcm (the game's own sound, 44100 hz stereo 16 bit) and clip.txt (one line a frame: frame kills alive rewinding clock streak)
+// clip.pcm (the game's own sound, 44100 hz stereo 16 bit) and clip.txt (one line a frame: frame kills alive rewinding clock streak hits_landed hits_taken)
 static int record_clip(int secs) {
     save.signed_in = 1; save.hints = 0; avatar::load_mine();
     audio::make_all(); // no speaker, mixed a frame at a time below
@@ -28,7 +28,7 @@ static int record_clip(int secs) {
     FILE *pcm = nullptr, *txt = nullptr;
     if (!vid || fopen_s(&pcm, (test_dir + "\\clip.pcm").c_str(), "wb") || fopen_s(&txt, (test_dir + "\\clip.txt").c_str(), "w")) return 1;
     begin();
-    g.w.brain[ME].skill = 1;
+    for (int k = 0; k < PLAYERS; k++) g.w.brain[k].skill = k == ME ? 1.f : 0.25f; // a bot lobby, so you get to show off
     std::vector<uint8_t> px(W * H * 4);
     int16_t s[512 * 2];
     const float dt = 1 / 60.f;
@@ -40,7 +40,7 @@ static int record_clip(int secs) {
         fwrite(px.data(), 1, px.size(), vid);
         for (int n = audio::SR / 60; n > 0; n -= 512) { int k = std::min(n, 512); audio::mix_block(s, k); fwrite(s, 4, k, pcm); }
         const Player& p = g.w.pl[ME];
-        fprintf(txt, "%d %d %d %d %.2f %d\n", f, p.kills, p.alive ? 1 : 0, p.rewinding >= 0 ? 1 : 0, p.clock, p.streak);
+        fprintf(txt, "%d %d %d %d %.2f %d %d %d\n", f, p.kills, p.alive ? 1 : 0, p.rewinding >= 0 ? 1 : 0, p.clock, p.streak, hits_landed, hits_taken);
     }
     fclose(txt); fclose(pcm);
     return _pclose(vid);

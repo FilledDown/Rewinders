@@ -144,11 +144,14 @@ static void join_match(const std::string& ip, uint32_t key = 0) {
 static void to_menu() { ranked = false; ltm_on = false; leave_online(); fresh_match(); g.w.countdown = 0; g.state = MENU; g.state_t = 0; capture(false); }
 
 // --- what happened in the rules, turned into sparks and noise ---
+static int hits_landed, hits_taken; // yours, for --clip to find combos
 static void react(const Event& e) {
     World& w = g.w;
     bool mine = playing() && e.a == ME;
     switch (e.type) {
     case E_HIT: {
+        if (e.b == ME) hits_landed++;
+        if (e.a == ME) hits_taken++;
         V3 at = e.p + V3{0, 1.15f, 0};
         bool big = e.n == SMASH || e.n == STOMP || e.n == SLAM || e.n == KICK || (e.n >= RUSH && e.n <= POWER), by_me = playing() && e.b == ME && e.a != ME;
         float power = e.n == PUNCH ? 0.5f : e.n == HOOK ? 0.75f : 1.f;
@@ -824,7 +827,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (clipping) save.map = GetTickCount() % MAP_COUNT;
     build_arena(save.map);
     open_window(save.full != 0);
-    if (testing) { W = clipping ? 1080 : 1600; H = clipping ? 1920 : 900; } // clips are tall, for phones
+    if (testing) { W = clipping ? 1920 : 1600; H = clipping ? 1080 : 900; }
     setup_graphics();
     load_map(save.map);
     if (testing) return clipping ? record_clip(argc > 3 ? _wtoi(argv[3]) : 400) : self_test();
