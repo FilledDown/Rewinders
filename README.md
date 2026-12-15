@@ -2,6 +2,10 @@
 
 Fist fighting arena game where your clock is your life.
 
+![Rewinders gameplay](art/readme.gif)
+
+**[Download the latest version](https://github.com/FilledDown/Rewinders/releases/latest)** (free, Windows) · **[Discord](https://discord.gg/Sj6kK2Nxnm)** · **[TikTok](https://www.tiktok.com/@rewindersofficial)** · **[X](https://x.com/mainrewinders)**
+
 You spawn with 20 seconds. Every hit you land takes time off the other person and puts it on your clock. Get a kill and you take whatever they had left. Hit zero and you're out. You can also spend 5 seconds to rewind yourself 2.5 seconds back, and the old you stays behind as an echo that keeps throwing your punches.
 
 What you throw depends on how you're moving. Sprint into someone and it's a rush, fall on them for a dive kick, slide into an uppercut, click off a wall for a ricochet.
