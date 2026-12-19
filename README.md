@@ -14,8 +14,7 @@ What you throw depends on how you're moving. Sprint into someone and it's a rush
 
 It's Windows only and it's written in plain C++ and OpenGL. No engine. I wanted to see if I could do it that way and it kind of snowballed.
 
-## Playing
-
+### playing
 Grab `Rewinders.exe` from the releases page, or build it yourself (see below).
 
 Default keys. You can change all of them in Settings > Controls.
@@ -51,8 +50,7 @@ Every 10 kills gets you a roll. A roll gives you a random style, Common up to My
 
 Your style also decides your league, and Find Match only puts you with people in the same league. Empty spots get filled with bots at that league's skill level.
 
-## Online
-
+### online
 You don't have to set anything up. Download the game, open it, hit **Find Match** or **Play 1v1**. Windows will probably ask about the firewall the first time, say yes.
 
 **Find Match / Play 1v1:** puts you in a match with anyone else playing, anywhere. The game finds the official matchmaker on its own when it starts.
@@ -63,8 +61,7 @@ Matches run on the host player's PC. The matchmaker only introduces players to e
 
 The host is the authority on everything, so a guest can't give themselves kills or time.
 
-## Building
-
+### building
 You need Windows and Visual Studio 2022 with the C++ workload. Then:
 
 ```
@@ -83,14 +80,12 @@ It checks a lot of the rules, plays a bunch of bot matches, and saves `log.txt` 
 
 `Rewinders.exe --clip some_folder` films a bot playing you through a whole match, tall like a phone, for trailers and clips. It needs ffmpeg (on PATH, or set `REWINDERS_FFMPEG`) and writes `clip.mp4`, the game's sound as `clip.pcm` and a line per frame in `clip.txt`.
 
-## Fighters and animations
-
+### fighters and animations
 They're made in Blender, but as Python scripts so they diff properly. `art/fighters.py` builds the fighters and gloves, `art/moves.py` has the movement animations, `art/fight.py` the fighting ones (including your first person hands) and `art/victory.py` the victory dances.
 
 To rebuild them run `blender --background --python art/build.py`, then rebuild the game. If you just want to look, open `art/rewinders.blend`.
 
-## Where stuff is
-
+### where stuff is
 | File | What's in it |
 |---|---|
 | `code/rules.h` | All the gameplay numbers. Start here if you want to mess with balance |
@@ -110,14 +105,12 @@ To rebuild them run `blender --background --python art/build.py`, then rebuild t
 | `code/selftest.h` | The `--test` run |
 | `art/` | Blender scripts, sounds and their credits |
 
-## Contributing
-
+### contributing
 PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, it's short.
 
 Come hang out on the Discord too: https://discord.gg/Sj6kK2Nxnm
 
-## License
-
+### license
 MIT, see `LICENSE`. Sound credits are in `art/sounds/CREDITS.md`.
 
 [Privacy Policy](PRIVACY.md) and [Terms of Use](TERMS.md). All music and sounds are CC0 (public domain).
