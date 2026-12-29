@@ -66,8 +66,12 @@ inline const Clip& clip(const std::string& name) { return find_clip(art.clips, n
 inline const Clip& fist_clip_(const std::string& name) { return find_clip(art.fists, name); }
 
 inline void load_art() {
+#ifdef _WIN32
     HRSRC res = FindResourceW(nullptr, L"ART", RT_RCDATA);
     const char* p = res ? (const char*)LockResource(LoadResource(nullptr, res)) : nullptr;
+#else
+    const char* p = (const char*)_binary_art_bin_start;
+#endif
     if (!p || memcmp(p, "RWA2", 4)) fatal("The fighters are missing from the game file.");
     p += 4;
     auto u32 = [&] { uint32_t v; memcpy(&v, p, 4); p += 4; return v; };

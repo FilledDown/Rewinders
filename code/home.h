@@ -58,7 +58,13 @@ constexpr int DAILY_COUNT = 7, DAILY_COINS = 150;
 static const Daily& daily() { return DAILIES[today() % DAILY_COUNT]; }
 static void daily_check() { if (save.day != today()) { save.day = today(); save.day_base = *daily().have; save.day_done = 0; write_save(); } } // rolls over at midnight UTC
 static int daily_got() { return std::clamp(*daily().have - save.day_base, 0, daily().need); }
-static void open_url(const char* u) { if (*u && !testing) ShellExecuteA(nullptr, "open", u, nullptr, nullptr, SW_SHOWNORMAL); }
+static void open_url(const char* u) { if (*u && !testing) {
+#ifdef _WIN32
+    ShellExecuteA(nullptr, "open", u, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    xdg_open(u);
+#endif
+} }
 static const char* GITHUB = "https://github.com/FilledDown/rewinders";
 static const char* DISCORD = "https://discord.gg/Sj6kK2Nxnm"; // only if the matchmaker is unreachable
 // the worker redirects /join to the current invite, so a new invite never needs a new version
@@ -305,7 +311,7 @@ static void page_profile(float t) {
     ui_avatar(lx + 22, 228, 72, avatar::MINE);
     ink(BIG, lx + 110, 228, 32, save.name, WHITE);
     ink(SMALL, lx + 112, 268, 14, save.title ? FEATS[save.title - 1].name : "No title yet", save.title ? Col{1, 0.78f, 0.28f} : SOFT);
-    if (button("pic", lx + 110, 292, 150, 30, "Change picture", 14, false)) { const std::wstring file = avatar::choose(); if (!file.empty()) { pic_note = avatar::from_file(file); dress_avatars(); } }
+    if (button("pic", lx + 110, 292, 150, 30, "Change picture", 14, false)) { const std::string file = avatar::choose(); if (!file.empty()) { pic_note = avatar::from_file(file); dress_avatars(); } }
     if (!avatar::big.empty() && button("picx", lx + 268, 292, 90, 30, "Remove", 14, false)) { avatar::remove_mine(); dress_avatars(); pic_note.clear(); }
     if (!pic_note.empty()) ink(SMALL, lx + 22, 326, 12, pic_note, Col{1, 0.45f, 0.4f});
     ink(SMALL, lx + 22, 344, 14, "LEVEL " + std::to_string(lv), ACCENT); meter(lx + 22, 366, lw - 44, f);

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Rewinders
+Comment=Fist fighting arena game where your clock is your life
+Exec=/path/to/slop-game/Rewinders
+Path=/path/to/slop-game
+Icon=rewinders
+Terminal=false
+Categories=Game;
+StartupWMClass=Rewinders

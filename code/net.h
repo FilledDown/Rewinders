@@ -44,10 +44,15 @@ inline Look_ sane(Look_ l) {
 }
 
 struct Socket {
+#ifdef _WIN32
     SOCKET s = INVALID_SOCKET;
+#else
+    int s = -1;
+#endif
     float lose = 0; // tests only
     Rng dice{3};
     bool open(int port, bool local) {
+#ifdef _WIN32
         static bool started = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d) == 0; }();
         if (!started) return false;
         s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -55,16 +60,36 @@ struct Socket {
         u_long yes = 1; BOOL on = TRUE; int room = 1 << 20;
         ioctlsocket(s, FIONBIO, &yes);
         setsockopt(s, SOL_SOCKET, SO_BROADCAST, (char*)&on, sizeof on); setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&room, sizeof room);
+#else
+        s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s < 0) return false;
+        fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+        int on = 1, room = 1 << 20;
+        setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof on); setsockopt(s, SOL_SOCKET, SO_RCVBUF, &room, sizeof room);
+#endif
         sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(local ? INADDR_LOOPBACK : INADDR_ANY);
         if (bind(s, (sockaddr*)&a, sizeof a)) { close(); return false; }
         return true;
     }
-    void close() { if (s != INVALID_SOCKET) closesocket(s); s = INVALID_SOCKET; }
+    void close() {
+#ifdef _WIN32
+        if (s != INVALID_SOCKET) closesocket(s); s = INVALID_SOCKET;
+#else
+        if (s >= 0) ::close(s); s = -1;
+#endif
+    }
     template <class T> void send(T& t, uint32_t kind, const sockaddr_in& to) { t.kind = kind; if (dice.f() >= lose) sendto(s, (const char*)&t, sizeof t, 0, (const sockaddr*)&to, sizeof to); }
     // for the cloudflare matchmaker: this socket's address as the internet sees it (asks STUN, the answer turns up in get)
     sockaddr_in outside{}; uint8_t stun_id[12] = {};
     void ask_outside(bool local) {
-        if (local) { int l = sizeof outside; getsockname(s, (sockaddr*)&outside, &l); outside.sin_addr.s_addr = htonl(INADDR_LOOPBACK); return; }
+        if (local) {
+#ifdef _WIN32
+            int l = sizeof outside;
+#else
+            socklen_t l = sizeof outside;
+#endif
+            getsockname(s, (sockaddr*)&outside, &l); outside.sin_addr.s_addr = htonl(INADDR_LOOPBACK); return;
+        }
         web::find_stun();
         if (!web::stun_ready) return;
         if (!stun_id[0] && !stun_id[1]) web::new_id(stun_id);
@@ -72,10 +97,18 @@ struct Socket {
     }
     int get(char* buf, int room, sockaddr_in& from) {
         for (int tries = 0; tries < 64; tries++) {
+#ifdef _WIN32
             int l = sizeof from, n = recvfrom(s, buf, room, 0, (sockaddr*)&from, &l);
+#else
+            socklen_t l = sizeof from; int n = (int)recvfrom(s, buf, room, 0, (sockaddr*)&from, &l);
+#endif
             if (n >= 20 && buf[0] == 1 && buf[1] == 1) { web::stun_read((const uint8_t*)buf, n, stun_id, outside); continue; }
             if (n >= (int)sizeof(Head) && ((Head*)buf)->magic == MAGIC) return n;
+#ifdef _WIN32
             if (n < 0 && WSAGetLastError() == WSAEWOULDBLOCK) return 0;
+#else
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+#endif
         }
         return 0;
     }
@@ -99,7 +132,13 @@ struct Host {
     bool open(bool local = false) { tier = -1; lobby = {}; unlink(); return sock.open(PORT, local); }
     void list(const char* server, int tier_) {
         tier = tier_; unlink();
-        if (web::parse(server, url)) { link = web::HostLink::start(url); told = -9; sockaddr_in me{}; int l = sizeof me; getsockname(sock.s, (sockaddr*)&me, &l); lan = url.local ? "" : my_address() + " " + std::to_string(ntohs(me.sin_port)); return; }
+        if (web::parse(server, url)) { link = web::HostLink::start(url); told = -9; sockaddr_in me{};
+#ifdef _WIN32
+            int l = sizeof me;
+#else
+            socklen_t l = sizeof me;
+#endif
+            getsockname(sock.s, (sockaddr*)&me, &l); lan = url.local ? "" : my_address() + " " + std::to_string(ntohs(me.sin_port)); return; }
         lobby.sin_family = AF_INET; lobby.sin_port = htons(LOBBY_PORT); if (inet_pton(AF_INET, server, &lobby.sin_addr) != 1) lobby = {};
     }
     void unlink() { if (link) link->stop(); link.reset(); sock.outside = {}; }
@@ -382,7 +421,12 @@ inline std::string my_address() {
     if (!probe.open(0, false)) return "unknown";
     sockaddr_in far_{}; far_.sin_family = AF_INET; far_.sin_port = htons(53); inet_pton(AF_INET, "8.8.8.8", &far_.sin_addr);
     char ip[32] = "unknown";
-    sockaddr_in me{}; int l = sizeof me;
+    sockaddr_in me{};
+#ifdef _WIN32
+    int l = sizeof me;
+#else
+    socklen_t l = sizeof me;
+#endif
     if (!connect(probe.s, (sockaddr*)&far_, sizeof far_) && !getsockname(probe.s, (sockaddr*)&me, &l)) inet_ntop(AF_INET, &me.sin_addr, ip, sizeof ip);
     probe.close();
     return ip;

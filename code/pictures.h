@@ -79,12 +79,21 @@ static void draw_icons() { // all at first, then 3 per frame
         glGenRenderbuffers(1, &depth); glBindRenderbuffer(GL_RENDERBUFFER, depth);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, PIC_SHEET, PIC_SHEET);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+#ifdef _WIN32
         if (HRSRC r = FindResourceW(nullptr, L"PHOTOS", RT_RCDATA); r && SizeofResource(nullptr, r) >= 512 * 288 * 3) {
             const char* p = (const char*)LockResource(LoadResource(nullptr, r));
             glBindTexture(GL_TEXTURE_2D, icons.tex); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             const int n = std::min<int>(MAP_COUNT, SizeofResource(nullptr, r) / (512 * 288 * 3));
             for (int i = 0; i < n; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, i * 512, PIC_PHOTOS, 512, 288, GL_RGB, GL_UNSIGNED_BYTE, p + i * 512 * 288 * 3);
         }
+#else
+        if (_binary_photos_bin_end - _binary_photos_bin_start >= 512 * 288 * 3) {
+            const char* p = (const char*)_binary_photos_bin_start;
+            glBindTexture(GL_TEXTURE_2D, icons.tex); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            const int n = std::min<int>(MAP_COUNT, (int)((_binary_photos_bin_end - _binary_photos_bin_start) / (512 * 288 * 3)));
+            for (int i = 0; i < n; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, i * 512, PIC_PHOTOS, 512, 288, GL_RGB, GL_UNSIGNED_BYTE, p + i * 512 * 288 * 3);
+        }
+#endif
     }
     glBindFramebuffer(GL_FRAMEBUFFER, icons.fbo);
     glClearColor(0, 0, 0, 0); glDepthMask(1); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE); glEnable(GL_SCISSOR_TEST);

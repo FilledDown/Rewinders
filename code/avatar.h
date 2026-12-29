@@ -1,7 +1,11 @@
 // profile pics. yours is any png/jpg/bmp cropped square to 128px, others arrive as 32x32 over the network
 // all of them sit in one texture strip. no picture = a block face in your colour
 #pragma once
+#ifdef _WIN32
 #include <commdlg.h>
+#else
+extern "C" int rw_pick_file(const char* title, char* out, int cap); // linux/dialog.cpp
+#endif
 #include "stb_image.h" // impl is in stb_image.c
 
 namespace avatar {
@@ -36,7 +40,7 @@ inline void made_up(int slot, V3 c, int who) {
     }
     put(slot, o);
 }
-inline std::string path() { return account.empty() ? "" : accounts::folder(account) + "\\avatar.rgba"; }
+inline std::string path() { return account.empty() ? "" : accounts::folder(account) + "/avatar.rgba"; }
 inline void shrink() { for (int y = 0; y < LITTLE; y++) for (int x = 0; x < LITTLE; x++) for (int c = 0; c < 3; c++) { int sum = 0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) sum += big[((y * 4 + j) * BIG + x * 4 + i) * 4 + c]; little[(y * LITTLE + x) * 3 + c] = uint8_t(sum / 16); } }
 inline void load_mine() {
     big.clear();
@@ -46,14 +50,14 @@ inline void load_mine() {
     put(MINE, big.data()); shrink();
 }
 // max 10MB / 8192px, center crop, box filtered down
-inline std::string from_file(const std::wstring& file) {
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return "Couldn't open that file.";
-    LARGE_INTEGER size{}; GetFileSizeEx(h, &size);
-    if (size.QuadPart <= 0 || size.QuadPart > (10 << 20)) { CloseHandle(h); return "Pictures can be up to 10 MB."; }
-    std::vector<uint8_t> bytes((size_t)size.QuadPart); DWORD n = 0;
-    const bool read_ = ReadFile(h, bytes.data(), (DWORD)bytes.size(), &n, nullptr) && n == bytes.size(); CloseHandle(h);
-    if (!read_) return "Couldn't read that file.";
+inline std::string from_file(const std::string& file) {
+    FILE* f = fopen(file.c_str(), "rb");
+    if (!f) return "Couldn't open that file.";
+    fseek(f, 0, SEEK_END); const long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > (10 << 20)) { fclose(f); return sz > (10 << 20) ? "Pictures can be up to 10 MB." : "Couldn't open that file."; }
+    std::vector<uint8_t> bytes((size_t)sz);
+    if (fread(bytes.data(), 1, bytes.size(), f) != bytes.size()) { fclose(f); return "Couldn't read that file."; }
+    fclose(f);
     int w = 0, hh = 0, ch = 0;
     unsigned char* px = stbi_load_from_memory(bytes.data(), (int)bytes.size(), &w, &hh, &ch, 4);
     if (!px || w < 16 || hh < 16) { if (px) stbi_image_free(px); return "That isn't a picture this can read (PNG, JPEG or BMP)."; }
@@ -66,14 +70,23 @@ inline std::string from_file(const std::wstring& file) {
         for (int c = 0; c < 3; c++) big[(y * BIG + x) * 4 + c] = uint8_t(s[c] / cnt);
     }
     stbi_image_free(px);
-    FILE* f; if (!path().empty() && !fopen_s(&f, path().c_str(), "wb")) { fwrite(big.data(), 1, big.size(), f); fclose(f); }
+    FILE* wf; if (!path().empty() && !fopen_s(&wf, path().c_str(), "wb")) { fwrite(big.data(), 1, big.size(), wf); fclose(wf); }
     put(MINE, big.data()); shrink();
     return "";
 }
-inline void remove_mine() { big.clear(); if (!path().empty()) DeleteFileA(path().c_str()); made_up(MINE, PAINTS[save.paint], 0); }
-inline std::wstring choose() {
+inline void remove_mine() { big.clear(); if (!path().empty()) std::remove(path().c_str()); made_up(MINE, PAINTS[save.paint], 0); }
+#ifdef _WIN32
+inline std::string choose() {
     wchar_t file[MAX_PATH] = L"";
     OPENFILENAMEW o{sizeof o}; o.hwndOwner = wnd; o.lpstrFilter = L"Pictures (PNG, JPEG, BMP)\0*.png;*.jpg;*.jpeg;*.bmp\0"; o.lpstrFile = file; o.nMaxFile = MAX_PATH; o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    return GetOpenFileNameW(&o) ? std::wstring(file) : L"";
+    if (!GetOpenFileNameW(&o)) return "";
+    char out[MAX_PATH] = ""; WideCharToMultiByte(CP_ACP, 0, file, -1, out, MAX_PATH, nullptr, nullptr);
+    return out;
 }
+#else
+inline std::string choose() {
+    char out[1024] = "";
+    return rw_pick_file("Choose a profile picture", out, (int)sizeof out) ? std::string(out) : std::string();
+}
+#endif
 } // namespace avatar

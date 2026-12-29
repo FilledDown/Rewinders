@@ -655,7 +655,13 @@ static void page_settings(float t) {
             songs = save.own_music ? audio::load_mine(music_dir()) : -1; audio::use_mine = save.own_music != 0;
         }
         y += 10;
-        if (button("s12", x, y, 270, 42, "Open your music folder", 17, false)) { if (!testing) ShellExecuteW(nullptr, L"open", music_dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        if (button("s12", x, y, 270, 42, "Open your music folder", 17, false)) { if (!testing) {
+#ifdef _WIN32
+            ShellExecuteW(nullptr, L"open", music_dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+            xdg_open(music_dir());
+#endif
+        } }
         if (button("s13", x + 290, y, 270, 42, "Look for new songs", 17, false)) { songs = audio::load_mine(music_dir()); audio::use_mine = save.own_music != 0; }
         para(x, y + 58, 14, w, "Put .mp3 or .ogg files in the folder, then turn this on. They play in turn in the menus and in matches. The shop and the last 45 seconds keep their own music.", SOFT);
     } else {
