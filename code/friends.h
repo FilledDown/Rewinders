@@ -3,8 +3,8 @@
 // TODO: local only, real friend requests need a server
 namespace friends {
 inline std::vector<std::string> list, recent;
-inline std::string file(const char* n) { return account.empty() ? "" : accounts::folder(account) + "\\" + n; }
-inline void read_into(std::vector<std::string>& v, const char* n) { v.clear(); FILE* f; const std::string p = file(n); if (p.empty() || fopen_s(&f, p.c_str(), "r")) return; char b[32]; while (v.size() < 60 && fscanf_s(f, "%31s", b, 32) == 1) { const std::string c = clean_name(b, ""); if (!c.empty()) v.push_back(c); } fclose(f); }
+inline std::string file(const char* n) { return account.empty() ? "" : accounts::folder(account) + "/" + n; }
+inline void read_into(std::vector<std::string>& v, const char* n) { v.clear(); FILE* f; const std::string p = file(n); if (p.empty() || fopen_s(&f, p.c_str(), "r")) return; char b[32]; while (v.size() < 60 && fscanf(f, "%31s", b) == 1) { const std::string c = clean_name(b, ""); if (!c.empty()) v.push_back(c); } fclose(f); }
 inline void write_from(const std::vector<std::string>& v, const char* n) { FILE* f; const std::string p = file(n); if (p.empty() || testing || fopen_s(&f, p.c_str(), "w")) return; for (auto& s : v) fprintf(f, "%s\n", s.c_str()); fclose(f); }
 inline void load() { read_into(list, "friends.txt"); read_into(recent, "recent.txt"); }
 inline bool is(const std::string& name) { for (auto& s : list) if (accounts::same(s, name)) return true; return false; }

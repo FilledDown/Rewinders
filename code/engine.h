@@ -1,6 +1,12 @@
 // window + input + render targets + text. kind of a grab bag tbh
 #pragma once
 #include "core.h"
+#ifdef __linux__
+#include <filesystem>
+#include "stb_image.h"
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+#endif
 #include <map>
 #include "names.h"
 #include "steam.h"
@@ -9,8 +15,13 @@
 #include "shaders.h"
 
 // --- window and input ---
+#ifdef _WIN32
 static HWND wnd;
 static HDC dc;
+#else
+static SDL_Window* wnd;
+static SDL_GLContext glctx;
+#endif
 static int W = 1120, H = 630;
 static bool keys[256], hit[256], mouse_hit, // keys[VK_LBUTTON] / [VK_RBUTTON] = mouse
      running = true, captured, lost_focus, testing, clipping; // clipping: --clip, a test run that films a match
@@ -22,10 +33,16 @@ static double test_clock;
 
 static double now() {
     if (testing) return test_clock;
+#ifdef _WIN32
     LARGE_INTEGER c, f;
     QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f);
     return double(c.QuadPart) / f.QuadPart;
+#else
+    timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+#endif
 }
+#ifdef _WIN32
 static void capture(bool on) {
     if (testing || on == captured) return;
     captured = on;
@@ -73,6 +90,75 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     return DefWindowProc(h, m, w, l);
 }
+#else
+// sdl scancode -> the same vk number windows would have sent, so keybinds and saves stay in one language
+static int sdl_to_vk(SDL_Scancode sc) {
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return 'A' + (sc - SDL_SCANCODE_A);
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return '1' + (sc - SDL_SCANCODE_1);
+    if (sc == SDL_SCANCODE_0) return '0';
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) return VK_F1 + (sc - SDL_SCANCODE_F1);
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) return VK_NUMPAD1 + (sc - SDL_SCANCODE_KP_1);
+    if (sc == SDL_SCANCODE_KP_0) return VK_NUMPAD0;
+    switch (sc) {
+    case SDL_SCANCODE_SPACE: return VK_SPACE; case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return VK_RETURN;
+    case SDL_SCANCODE_ESCAPE: return VK_ESCAPE; case SDL_SCANCODE_BACKSPACE: return VK_BACK; case SDL_SCANCODE_TAB: return VK_TAB;
+    case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return VK_SHIFT; case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return VK_CONTROL;
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return VK_MENU;
+    case SDL_SCANCODE_UP: return VK_UP; case SDL_SCANCODE_DOWN: return VK_DOWN; case SDL_SCANCODE_LEFT: return VK_LEFT; case SDL_SCANCODE_RIGHT: return VK_RIGHT;
+    case SDL_SCANCODE_PAGEUP: return VK_PRIOR; case SDL_SCANCODE_PAGEDOWN: return VK_NEXT; case SDL_SCANCODE_HOME: return VK_HOME; case SDL_SCANCODE_END: return VK_END;
+    case SDL_SCANCODE_INSERT: return VK_INSERT; case SDL_SCANCODE_DELETE: return VK_DELETE; case SDL_SCANCODE_CAPSLOCK: return VK_CAPITAL;
+    case SDL_SCANCODE_MINUS: return VK_OEM_MINUS; case SDL_SCANCODE_EQUALS: return VK_OEM_PLUS; case SDL_SCANCODE_LEFTBRACKET: return VK_OEM_4;
+    case SDL_SCANCODE_RIGHTBRACKET: return VK_OEM_6; case SDL_SCANCODE_BACKSLASH: return VK_OEM_5; case SDL_SCANCODE_SEMICOLON: return VK_OEM_1;
+    case SDL_SCANCODE_APOSTROPHE: return VK_OEM_7; case SDL_SCANCODE_GRAVE: return VK_OEM_3; case SDL_SCANCODE_COMMA: return VK_OEM_COMMA;
+    case SDL_SCANCODE_PERIOD: return VK_OEM_PERIOD; case SDL_SCANCODE_SLASH: return VK_OEM_2; case SDL_SCANCODE_KP_PERIOD: return VK_DECIMAL;
+    case SDL_SCANCODE_KP_PLUS: return VK_ADD; case SDL_SCANCODE_KP_MINUS: return VK_SUBTRACT; case SDL_SCANCODE_KP_MULTIPLY: return VK_MULTIPLY;
+    case SDL_SCANCODE_KP_DIVIDE: return VK_DIVIDE; case SDL_SCANCODE_NUMLOCKCLEAR: return VK_NUMLOCK; case SDL_SCANCODE_PRINTSCREEN: return VK_SNAPSHOT;
+    case SDL_SCANCODE_PAUSE: return VK_PAUSE;
+    }
+    return 0;
+}
+static int sdl_button_vk(Uint8 b) {
+    switch (b) { case SDL_BUTTON_LEFT: return VK_LBUTTON; case SDL_BUTTON_RIGHT: return VK_RBUTTON; case SDL_BUTTON_MIDDLE: return VK_MBUTTON; case SDL_BUTTON_X1: return VK_XBUTTON1; case SDL_BUTTON_X2: return VK_XBUTTON2; }
+    return 0;
+}
+static void capture(bool on) {
+    if (testing || on == captured) return;
+    captured = on;
+    if (on) SDL_SetRelativeMouseMode(SDL_TRUE);
+    else { SDL_SetRelativeMouseMode(SDL_FALSE); SDL_WarpMouseInWindow(wnd, W / 2, H / 2); mx = W / 2.f; my = H / 2.f; }
+    mdx = mdy = 0;
+}
+// folds sdl's queue into the same keys[]/hit[]/typed state the win32 message loop used to fill
+static void pump_events() {
+    if (testing) return;
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_QUIT: running = false; break;
+        case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) {
+                if (e.window.data1 > 0 && e.window.data2 > 0) { W = e.window.data1; H = e.window.data2; }
+            } else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { lost_focus = true; memset(keys, 0, sizeof keys); }
+            break;
+        case SDL_KEYDOWN: {
+            const int vk = sdl_to_vk(e.key.keysym.scancode);
+            if (vk) { if (!e.key.repeat) hit[vk] = true; keys[vk] = true; }
+            if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE) typed += '\b';
+            else if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) typed += '\r';
+            break;
+        }
+        case SDL_KEYUP: { const int vk = sdl_to_vk(e.key.keysym.scancode); if (vk) keys[vk] = false; break; }
+        case SDL_TEXTINPUT:
+            for (const char* p = e.text.text; *p; p++) if ((unsigned char)*p >= 32 && (unsigned char)*p < 127) typed += *p;
+            break;
+        case SDL_MOUSEBUTTONDOWN: { const int b = sdl_button_vk(e.button.button); if (b) { keys[b] = hit[b] = true; if (b == VK_LBUTTON) mouse_hit = true; } break; }
+        case SDL_MOUSEBUTTONUP: { const int b = sdl_button_vk(e.button.button); if (b) keys[b] = false; break; }
+        case SDL_MOUSEWHEEL: if (e.wheel.y) wheel += e.wheel.y > 0 ? 1 : -1; break;
+        case SDL_MOUSEMOTION: mx = (float)e.motion.x; my = (float)e.motion.y; if (captured) { mdx += e.motion.xrel; mdy += e.motion.yrel; } break;
+        }
+    }
+}
+#endif
 // --- shaders and render targets ---
 struct Prog { GLuint id = 0; GLint M, A, B, C, D, mode, bones; };
 static Prog make_prog(const char* vs, const char* fs) {
@@ -155,6 +241,7 @@ static void each_video(const std::function<void(const char*, int*, float*, float
 }
 static bool held_(int a) { return keys[save.bind[a][0]] || keys[save.bind[a][1]]; } // keys[0] is never down, so 0 = unbound
 static bool tapped(int a) { return hit[save.bind[a][0]] || hit[save.bind[a][1]]; }
+#ifdef _WIN32
 static std::string key_name(int vk) {
     switch (vk) {
     case 0: return "-"; case VK_LBUTTON: return "Left click"; case VK_RBUTTON: return "Right click"; case VK_MBUTTON: return "Middle click";
@@ -165,6 +252,26 @@ static std::string key_name(int vk) {
     if (GetKeyNameTextA(LONG(MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16 | (ext ? 1 << 24 : 0)), b, sizeof b) > 0) return b;
     return "Key " + std::to_string(vk);
 }
+#else
+static std::string key_name(int vk) {
+    switch (vk) {
+    case 0: return "-"; case VK_LBUTTON: return "Left click"; case VK_RBUTTON: return "Right click"; case VK_MBUTTON: return "Middle click";
+    case VK_XBUTTON1: return "Mouse 4"; case VK_XBUTTON2: return "Mouse 5"; case VK_SPACE: return "Space"; case VK_SHIFT: return "Shift"; case VK_CONTROL: return "Ctrl"; case VK_MENU: return "Alt";
+    case VK_RETURN: return "Enter"; case VK_ESCAPE: return "Esc"; case VK_TAB: return "Tab"; case VK_BACK: return "Backspace";
+    case VK_INSERT: return "Insert"; case VK_DELETE: return "Delete"; case VK_HOME: return "Home"; case VK_END: return "End";
+    case VK_PRIOR: return "Page Up"; case VK_NEXT: return "Page Down"; case VK_LEFT: return "Left"; case VK_RIGHT: return "Right"; case VK_UP: return "Up"; case VK_DOWN: return "Down";
+    case VK_CAPITAL: return "Caps Lock"; case VK_NUMLOCK: return "Num Lock"; case VK_SNAPSHOT: return "Print Screen"; case VK_PAUSE: return "Pause";
+    case VK_OEM_1: return ";"; case VK_OEM_PLUS: return "="; case VK_OEM_COMMA: return ","; case VK_OEM_MINUS: return "-"; case VK_OEM_PERIOD: return "."; case VK_OEM_2: return "/"; case VK_OEM_3: return "`";
+    case VK_OEM_4: return "["; case VK_OEM_5: return "\\"; case VK_OEM_6: return "]"; case VK_OEM_7: return "'";
+    case VK_MULTIPLY: return "Num *"; case VK_ADD: return "Num +"; case VK_SUBTRACT: return "Num -"; case VK_DECIMAL: return "Num ."; case VK_DIVIDE: return "Num /";
+    }
+    if (vk >= 'A' && vk <= 'Z') return std::string(1, char(vk));
+    if (vk >= '0' && vk <= '9') return std::string(1, char(vk));
+    if (vk >= VK_F1 && vk <= VK_F12) return "F" + std::to_string(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num " + std::to_string(vk - VK_NUMPAD0);
+    return "Key " + std::to_string(vk);
+}
+#endif
 static std::string act_key(int a) { return key_name(save.bind[a][0] ? save.bind[a][0] : save.bind[a][1]); }
 static void set_key(int a, int slot, int vk) { // swap if the key's already bound
     const int old = save.bind[a][slot];
@@ -185,7 +292,7 @@ static int preset_now() {
     return -1;
 }
 static std::string account; // empty = nobody signed in
-static std::string save_path() { return account.empty() ? "" : accounts::folder(account) + "\\save.txt"; }
+static std::string save_path() { return account.empty() ? "" : accounts::folder(account) + "/save.txt"; }
 // checksum over the ints in the save (coins, unlocks, stats) so hand edits get caught
 // TODO: this is open source so it only stops casual edits. real fix is server side
 static uint32_t save_seal() {
@@ -195,12 +302,23 @@ static uint32_t save_seal() {
     each_number([&](const char* k, int* n, float*, float, float) { if (!n) return; char b[48]; snprintf(b, sizeof b, "%s=%d;", k, *n); stir(b); });
     return h;
 }
+#ifdef _WIN32
 static std::wstring music_dir() {
     wchar_t* a = nullptr; size_t n; _wdupenv_s(&a, &n, L"APPDATA");
     std::wstring d = std::wstring(a ? a : L".") + L"\\Rewinders"; free(a);
     CreateDirectoryW(d.c_str(), nullptr); d += L"\\Music"; CreateDirectoryW(d.c_str(), nullptr);
     return d;
 }
+#else
+static std::string music_dir() {
+    const char* x = getenv("XDG_DATA_HOME");
+    const char* home = getenv("HOME");
+    std::string d = (x && *x) ? std::string(x) : (std::string(home ? home : ".") + "/.local/share");
+    d += "/rewinders/Music";
+    std::error_code ec; std::filesystem::create_directories(d, ec);
+    return d;
+}
+#endif
 static void load_save() {
     const std::string path = save_path();
     FILE* f; if (testing || path.empty() || fopen_s(&f, path.c_str(), "r")) return;
@@ -209,8 +327,13 @@ static void load_save() {
     int c = fgetc(f); ungetc(c, f);
     if (c >= '0' && c <= '9') { // v1 saves were just a row of numbers
         static const char* old[17] = {"volume", "sens", "full", "high", "bots", "glove", "style", "wins", "games", "best", "xp", "-", "fov", "tilt", "music", "shake", "fx"};
+#ifdef _WIN32
         for (auto k : old) if (fscanf_s(f, "%63s", val, 64) == 1) got[k] = val;
     } else while (fscanf_s(f, "%31s %63[^\n]", key, 32, val, 64) == 2) got[key] = val;
+#else
+        for (auto k : old) if (fscanf(f, "%63s", val) == 1) got[k] = val;
+    } else while (fscanf(f, "%31s %63[^\n]", key, val) == 2) got[key] = val;
+#endif
     fclose(f);
     auto take = [&](const char* k, int* n, float* x, float lo, float hi) {
         auto it = got.find(k);
@@ -253,6 +376,7 @@ static void write_save() {
 }
 
 // --- display ---
+#ifdef _WIN32
 static void set_fullscreen(bool on) {
     if (testing) return;
     MONITORINFO mi{sizeof mi};
@@ -277,7 +401,6 @@ static void set_fullscreen(bool on) {
 }
 static BOOL(WINAPI* swap_interval)(int);
 static void apply_vsync() { if (swap_interval) swap_interval(testing ? 0 : save.vsync); }
-static void toggle_fullscreen() { save.full = !save.full; set_fullscreen(save.full); write_save(); }
 static void open_window(bool full) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASS c{};
@@ -302,6 +425,55 @@ static void open_window(bool full) {
     RegisterRawInputDevices(&rid, 1, sizeof rid);
     if (!testing) set_fullscreen(full);
 }
+#else
+static void set_fullscreen(bool on) {
+    if (testing) return;
+    if (on) {
+        SDL_SetWindowFullscreen(wnd, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        SDL_ShowWindow(wnd);
+        return;
+    }
+    SDL_SetWindowFullscreen(wnd, 0);
+    int dw = save.win ? WIN_SIZES[save.win][0] : 1120, dh = save.win ? WIN_SIZES[save.win][1] : 630;
+    SDL_Rect a{}; SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(wnd), &a);
+    const float k = std::min(1.f, std::min(float(a.w) / dw, float(a.h) / dh));
+    dw = int(dw * k); dh = int(dh * k);
+    SDL_SetWindowSize(wnd, dw, dh);
+    SDL_SetWindowPosition(wnd, a.x + (a.w - dw) / 2, a.y + (a.h - dh) / 2);
+    SDL_ShowWindow(wnd);
+}
+static void apply_vsync() { SDL_GL_SetSwapInterval(testing ? 0 : (save.vsync ? 1 : 0)); }
+static void open_window(bool full) {
+    if (!getenv("SDL_VIDEODRIVER") && getenv("DISPLAY")) setenv("SDL_VIDEODRIVER", "x11", 0); // xwayland: gl + relative mouse just work
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) fatal(std::string("Couldn't open a window: ") + SDL_GetError());
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    wnd = SDL_CreateWindow("Rewinders", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W, H, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    if (!wnd) fatal(std::string("Couldn't open a window: ") + SDL_GetError());
+    glctx = SDL_GL_CreateContext(wnd);
+    if (!glctx) fatal("Rewinders needs a graphics card with OpenGL 3.3 or newer.");
+    SDL_GL_MakeCurrent(wnd, glctx);
+    load_gl();
+    apply_vsync();
+    { // window icon, best effort
+        int iw = 0, ih = 0, ich = 0;
+        unsigned char* px = stbi_load_from_memory(_binary_icon_png_start, int(_binary_icon_png_end - _binary_icon_png_start), &iw, &ih, &ich, 4);
+        if (px) {
+            SDL_Surface* ic = SDL_CreateRGBSurfaceWithFormatFrom(px, iw, ih, 32, iw * 4, SDL_PIXELFORMAT_ABGR8888);
+            if (ic) { SDL_SetWindowIcon(wnd, ic); SDL_FreeSurface(ic); }
+            stbi_image_free(px);
+        }
+    }
+    if (!testing) set_fullscreen(full);
+}
+static void present() { if (!testing) SDL_GL_SwapWindow(wnd); }
+static bool is_minimized() { return !testing && (SDL_GetWindowFlags(wnd) & SDL_WINDOW_MINIMIZED); }
+#endif
+static void toggle_fullscreen() { save.full = !save.full; set_fullscreen(save.full); write_save(); }
 
 static Prog p_sky, p_solid, p_depth, p_fx, p_down, p_up, p_rays, p_final, p_ui;
 static Target hdr, bloom[6], rays, shot;
@@ -350,6 +522,7 @@ static float VW = 1280; // menus are laid out on a 720 tall canvas
 constexpr float VH = 720;
 enum { BIG, SMALL };
 
+#ifdef _WIN32
 static void make_fonts() {
     const int TW = 2048, TH = 1024;
     BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), TW, -TH, 1, 32, BI_RGB};
@@ -385,6 +558,58 @@ static void make_fonts() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
+#else
+static void make_fonts() {
+    const int TW = 2048, TH = 1024;
+    std::vector<uint8_t> px(TW * TH, 0);
+    int x = 4, y = 4;
+    for (int f = 0; f < 2; f++) {
+        const unsigned char* data = f ? _binary_font_small_ttf_start : _binary_font_big_ttf_start;
+        stbtt_fontinfo font;
+        if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, 0))) fatal("The font is missing from the game file.");
+        // bahnschrift's line box is ~1.2x its em size. same here, so the menus keep the sizes they were laid out with
+        const float scale = stbtt_ScaleForPixelHeight(&font, FONT_H[f] * 1.2f);
+        int asc = 0, desc = 0, gap = 0;
+        stbtt_GetFontVMetrics(&font, &asc, &desc, &gap);
+        font_line[f] = ceilf((asc - desc) * scale);
+        const int cell_h = int(font_line[f]);
+        const int baseline = int(lroundf(asc * scale)); // from the top of the cell; matches how text() maps the whole cell onto its quad
+        std::vector<unsigned char> glyph;
+        for (int c = 32; c < 127; c++) {
+            int adv = 0, lsb = 0;
+            stbtt_GetCodepointHMetrics(&font, c, &adv, &lsb);
+            const int gw = std::max(1, int(ceilf(adv * scale)));
+            if (x + gw + 8 > TW) { x = 4; y += cell_h + 6; }
+            if (y + cell_h + 6 > TH) fatal("The font atlas is full.");
+            int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+            stbtt_GetCodepointBitmapBox(&font, c, scale, scale, &bx0, &by0, &bx1, &by1);
+            const int bw = bx1 - bx0, bh = by1 - by0;
+            if (bw > 0 && bh > 0) {
+                glyph.assign(size_t(bw) * bh, 0);
+                stbtt_MakeCodepointBitmap(&font, glyph.data(), bw, bh, bw, scale, scale, c);
+                for (int row = 0; row < bh; row++) {
+                    const int dy = baseline + by0 + row;
+                    if (dy < 0 || dy >= cell_h) continue;
+                    for (int col = 0; col < bw; col++) {
+                        const int dx = bx0 + col; // relative to the pen position (cell left)
+                        if (dx < 0 || dx >= gw) continue;
+                        px[(y + dy) * TW + (x + dx)] = glyph[size_t(row) * bw + col];
+                    }
+                }
+            }
+            glyphs[f][c] = {float(x) / TW, float(y) / TH, float(gw)};
+            x += gw + 8;
+        }
+        x = 4; y += cell_h + 6;
+    }
+    glGenTextures(1, &font_tex); glBindTexture(GL_TEXTURE_2D, font_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, TW, TH, 0, GL_RED_, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+}
+#endif
 static void ui_tri(float ax, float ay, float bx, float by, float cx, float cy, Col c) {
     ui.push_back({ax, ay, -1, 0, c.r, c.g, c.b, c.a}); ui.push_back({bx, by, -1, 0, c.r, c.g, c.b, c.a}); ui.push_back({cx, cy, -1, 0, c.r, c.g, c.b, c.a});
 }

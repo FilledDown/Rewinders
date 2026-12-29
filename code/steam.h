@@ -2,9 +2,13 @@
 // loaded at runtime so you don't need the SDK to build
 // to turn it on: App ID from steamworks, steam_api64.dll + steam_appid.txt (with the App ID) next to the exe
 #pragma once
-#include <windows.h>
 #include <cstdint>
 #include <string>
+#ifndef _WIN32
+// linux: steam isn't wired up yet, play without it
+namespace steam { inline bool on = false; inline std::string name; inline uint64_t id = 0; inline void start() {} inline void tick() {} inline void stop() {} }
+#else
+#include <windows.h>
 
 namespace steam {
 inline bool on = false;
@@ -31,3 +35,4 @@ inline void start() {
 inline void tick() { static auto run = lib ? (void (*)())GetProcAddress(lib, "SteamAPI_RunCallbacks") : nullptr; if (run) run(); }
 inline void stop() { if (!lib) return; if (auto f = (void (*)())GetProcAddress(lib, "SteamAPI_Shutdown")) f(); FreeLibrary(lib); lib = nullptr; }
 } // namespace steam
+#endif

@@ -750,7 +750,11 @@ static void find_step(float real) {
 static void loading_frame(float progress) {
     if (testing) return;
     static const double start = now();
+#ifdef _WIN32
     MSG m; while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+#else
+    pump_events();
+#endif
     const float t = float(now() - start);
     g.time = t; VW = VH * W / H; ui.clear(); ui_dt = 1 / 60.f;
     ui_rect(0, 0, VW, VH, {0.03f, 0.03f, 0.035f, 1});
@@ -766,7 +770,7 @@ static void loading_frame(float progress) {
     ink(SMALL, VW / 2, VH / 2 + 100, 16, TIPS[(GetTickCount() / 60000) % 5], SOFT, 1);
     ink(SMALL, VW / 2, VH - 64, 13, progress < 1 ? "Loading" : "Ready", fade(WHITE, 0.45f + 0.25f * sinf(t * 4)), 1);
     flush_ui();
-    SwapBuffers(dc);
+    present();
 }
 static void load_map(int map) { // TODO: old map mesh stays on the GPU, free it if there are ever lots of maps
     build_arena(map);
@@ -802,6 +806,7 @@ static void setup_graphics() {
 
 #include "selftest.h"
 
+#ifdef _WIN32
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     int argc; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc > 2 && (!wcscmp(argv[1], L"--test") || !wcscmp(argv[1], L"--clip"))) {
@@ -817,6 +822,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         printf("Rewinders matchmaker. Players type this PC's address into Online, Match server.\nUDP port %d. Close this window to stop.\n", net::LOBBY_PORT);
         for (size_t had = 0;; Sleep(5)) { lobby.step(now()); if (lobby.rows.size() != had) { had = lobby.rows.size(); printf("%zu open matches\n", had); } }
     }
+#else
+int main(int argc_, char** argv_) {
+    std::vector<std::string> args(argv_, argv_ + argc_);
+    const bool is_test = argc_ > 2 && args[1] == "--test", is_clip = argc_ > 2 && args[1] == "--clip";
+    if (is_test || is_clip) {
+        testing = true; clipping = is_clip;
+        test_dir = args[2];
+        rng = Rng(5);
+    }
+    if (argc_ > 1 && args[1] == "--lobby") {
+        net::Lobby lobby;
+        if (!lobby.sock.open(net::LOBBY_PORT, false)) fatal("The matchmaker could not start. Is one already running?");
+        setvbuf(stdout, nullptr, _IOLBF, 0);
+        printf("Rewinders matchmaker. Players type this PC's address into Online, Match server.\nUDP port %d. Close this window to stop.\n", net::LOBBY_PORT);
+        for (size_t had = 0;; Sleep(5)) { lobby.step(now()); if (lobby.rows.size() != had) { had = lobby.rows.size(); printf("%zu open matches\n", had); } }
+    }
+#endif
     steam::start();
     account = steam::on ? "steam_" + std::to_string(steam::id % 100000000000ull) : testing ? "tester" : accounts::remembered();
     if (!testing && !accounts::claim(account)) { account.clear(); login_error = "That account is already playing in another window."; }
@@ -830,12 +852,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (testing) { W = clipping ? 1920 : 1600; H = clipping ? 1080 : 900; }
     setup_graphics();
     load_map(save.map);
-    if (testing) return clipping ? record_clip(argc > 3 ? _wtoi(argv[3]) : 400) : self_test();
+    if (testing) return clipping ? record_clip(
+#ifdef _WIN32
+        argc > 3 ? _wtoi(argv[3]) : 400
+#else
+        argc_ > 3 ? atoi(args[3].c_str()) : 400
+#endif
+    ) : self_test();
+#ifdef _WIN32
     // stop tapping shift from popping up the sticky keys thing
     STICKYKEYS sticky{sizeof sticky}, quiet;
     SystemParametersInfo(SPI_GETSTICKYKEYS, sizeof sticky, &sticky, 0);
     quiet = sticky;
     if (!(quiet.dwFlags & SKF_STICKYKEYSON)) { quiet.dwFlags &= ~(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY); SystemParametersInfo(SPI_SETSTICKYKEYS, sizeof quiet, &quiet, 0); }
+#endif
     loading_frame(0.7f);
     if (save.own_music) { audio::load_mine(music_dir()); audio::use_mine = true; }
     audio::start();
@@ -844,14 +874,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     loading_frame(1);
     avatar::load_mine(); friends::load();
     to_menu();
+#ifdef _WIN32
     timeBeginPeriod(1); // so Sleep(1) is actually ~1ms
+#endif
     double last = now();
     while (running) {
         static bool told = false; // your discord role, in case you rolled while it was down
         if (!told && updates::ready) { told = true; discord::tell(match_server(), STYLES_[save.form].tier); }
+#ifdef _WIN32
         MSG m;
         while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
         if (IsIconic(wnd)) { Sleep(30); last = now(); lost_focus = false; continue; }
+#else
+        pump_events();
+        if (is_minimized()) { Sleep(30); last = now(); lost_focus = false; continue; }
+#endif
         if ((hit[VK_ESCAPE] || lost_focus) && g.state == PLAY) { g.state = PAUSE; write_save(); capture(false); }
         else if (hit[VK_ESCAPE] && g.state == PAUSE && listen_act < 0) { g.state = PLAY; capture(true); }
         lost_focus = false;
@@ -868,14 +905,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         memset(hit, 0, sizeof hit);
         mouse_hit = false;
         typed.clear();
-        SwapBuffers(dc);
+        present();
         if (!save.vsync && save.cap) for (const double next = t + 1.0 / FRAME_CAPS[save.cap]; now() < next; ) if (next - now() > 0.002) Sleep(1); // sleep most of the wait, spin the rest
     }
     leave_online();
     capture(false);
     write_save();
+#ifdef _WIN32
     SystemParametersInfo(SPI_SETSTICKYKEYS, sizeof sticky, &sticky, 0);
+#endif
     audio::stop();
     steam::stop();
+#ifdef _WIN32
     ExitProcess(0);
+#else
+    return 0;
+#endif
 }

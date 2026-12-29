@@ -119,10 +119,15 @@ inline float clack(float t, float f) { return t < 0 ? 0 : (sine(f * t) * 0.6f + 
 
 // recorded sounds + music from the SOUNDS resource. punches keep a bit of synth thump under them
 inline void load_recordings() {
+#ifdef _WIN32
     HRSRC r = FindResourceW(nullptr, L"SOUNDS", RT_RCDATA);
     if (!r) return;
     const unsigned char* p = (const unsigned char*)LockResource(LoadResource(nullptr, r));
     const unsigned char* end = p + SizeofResource(nullptr, r);
+#else
+    const unsigned char* p = _binary_sounds_bin_start;
+    const unsigned char* end = _binary_sounds_bin_end;
+#endif
     if (end - p < 8 || memcmp(p, "RWSN", 4)) return;
     uint32_t n; memcpy(&n, p + 4, 4); p += 8;
     for (uint32_t i = 0; i < n && end - p >= 20 && !quit; i++) {
@@ -285,14 +290,16 @@ inline void own_fill(float* dst, int N) {
     own.fifo.erase(own.fifo.begin(), own.fifo.begin() + used * 2); own.pos -= double(used);
 }
 // max 40 songs, 60MB each, so a weird folder can't eat all the memory
-inline int load_mine(const std::wstring& dir) {
+inline int load_mine(const std::string& dir) {
     std::vector<std::vector<unsigned char>> got; std::vector<std::string> names_;
+#ifdef _WIN32
+    const std::wstring wdir(dir.begin(), dir.end());
     for (const wchar_t* ext : {L"\\*.ogg", L"\\*.mp3"}) {
-        WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + ext).c_str(), &fd);
+        WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((wdir + ext).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || fd.nFileSizeHigh || fd.nFileSizeLow > 60u << 20 || got.size() >= 40) continue;
-            HANDLE f = CreateFileW((dir + L"\\" + fd.cFileName).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            HANDLE f = CreateFileW((wdir + L"\\" + fd.cFileName).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
             if (f == INVALID_HANDLE_VALUE) continue;
             std::vector<unsigned char> b(fd.nFileSizeLow); DWORD n = 0;
             if (ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr) && n == b.size() && n > 1024) {
@@ -305,6 +312,32 @@ inline int load_mine(const std::wstring& dir) {
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
+#else
+    std::error_code ec;
+    std::vector<std::filesystem::path> files;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        std::string ext = e.path().extension().string();
+        for (char& c : ext) c = char(tolower((unsigned char)c));
+        if (ext != ".ogg" && ext != ".mp3") continue;
+        const auto sz = e.file_size(ec);
+        if (ec || sz > (60u << 20) || sz <= 1024) continue;
+        files.push_back(e.path());
+        if (files.size() >= 40) break;
+    }
+    std::sort(files.begin(), files.end());
+    for (const auto& path : files) {
+        FILE* f = fopen(path.c_str(), "rb"); if (!f) continue;
+        std::vector<unsigned char> b((size_t)std::filesystem::file_size(path, ec));
+        const size_t n = fread(b.data(), 1, b.size(), f); fclose(f);
+        if (n == b.size() && n > 1024) {
+            got.push_back(std::move(b));
+            std::string name = path.stem().string();
+            for (char& c : name) if (c == '_') c = ' ';
+            names_.push_back(name.substr(0, 40));
+        }
+    }
+#endif
     std::lock_guard<std::mutex> g(lock);
     own_close(); own.track = -1; mine = std::move(got); mine_names = std::move(names_); song_now = -1;
     return (int)mine.size();
@@ -351,6 +384,7 @@ inline void mix_block(int16_t* out, int N) {
     std::erase_if(voices, [](const Voice& v) { return size_t(v.pos) >= v.s->l.size(); });
 }
 inline void mix_loop() {
+#ifdef _WIN32
     HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     WAVEFORMATEX wf{WAVE_FORMAT_PCM, 2, SR, SR * 4, 4, 16, 0};
     HWAVEOUT out;
@@ -370,7 +404,25 @@ inline void mix_loop() {
     }
     waveOutReset(out);
     waveOutClose(out);
+#else
+    SDL_AudioSpec want{}; want.freq = SR; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
+    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
+    if (!dev) return; // no audio device, run silent
+    SDL_PauseAudioDevice(dev, 0);
+    constexpr int N = 512;
+    static int16_t buf[N * 2];
+    while (!quit) {
+        if (SDL_GetQueuedAudioSize(dev) <= sizeof buf * 2) { mix_block(buf, N); SDL_QueueAudio(dev, buf, sizeof buf); }
+        else SDL_Delay(2);
+    }
+    SDL_CloseAudioDevice(dev);
+#endif
 }
-inline void start() { maker = std::thread(make_all); mixer = std::thread(mix_loop); }
+inline void start() {
+#ifndef _WIN32
+    SDL_InitSubSystem(SDL_INIT_AUDIO); // main thread opens the subsystem; the device itself opens on the mixer thread
+#endif
+    maker = std::thread(make_all); mixer = std::thread(mix_loop);
+}
 inline void stop() { quit = true; if (maker.joinable()) maker.join(); if (mixer.joinable()) mixer.join(); }
 } // namespace audio

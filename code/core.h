@@ -1,5 +1,6 @@
 // math, rng, noise, and loading GL functions by hand. no libraries on purpose
 #pragma once
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -7,6 +8,12 @@
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <GL/gl.h>
+#else
+#include "linux_compat.h"
+#include <SDL2/SDL.h>
+#include <GL/gl.h>
+#endif
+// #include <filesystem> (in core.h for linux)
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -16,6 +23,8 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <chrono>
+#include <utility>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -100,6 +109,7 @@ inline float noise(V3 p, uint32_t seed = 0) {
 // --- GL loader (anything past 1.1 has to be fetched by hand) ---
 typedef char GLchar;
 typedef ptrdiff_t GLsizeiptr;
+#ifdef _WIN32
 enum {
     GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82,
     GL_ARRAY_BUFFER = 0x8892, GL_UNIFORM_BUFFER = 0x8A11, GL_STATIC_DRAW = 0x88E4, GL_DYNAMIC_DRAW = 0x88E8,
@@ -108,6 +118,15 @@ enum {
     GL_RGBA16F = 0x881A, GL_DEPTH_COMPONENT32F = 0x8CAC, GL_HALF_FLOAT = 0x140B, GL_R8 = 0x8229, GL_RED_ = 0x1903,
     GL_TEXTURE0 = 0x84C0, GL_CLAMP_TO_EDGE = 0x812F, GL_MULTISAMPLE = 0x809D, GL_COMPARE_MODE_ = 0x884C, GL_COMPARE_REF_ = 0x884E,
 };
+#else
+// gl.h already has every constant above except these three (same values)
+enum { GL_RED_ = 0x1903, GL_COMPARE_MODE_ = 0x884C, GL_COMPARE_REF_ = 0x884E };
+#endif
+#ifdef _WIN32
+#define GL_ACTIVE(X) X(void, ActiveTexture, (GLenum)) // windows: fetched like the rest
+#else
+#define GL_ACTIVE(X) // linux: glActiveTexture is core GL 1.3, straight from libGL
+#endif
 #define GL_FUNCS(X) \
     X(GLuint, CreateShader, (GLenum)) X(void, ShaderSource, (GLuint, GLsizei, const GLchar* const*, const GLint*)) X(void, CompileShader, (GLuint)) \
     X(void, GetShaderiv, (GLuint, GLenum, GLint*)) X(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei*, GLchar*)) X(GLuint, CreateProgram, (void)) \
@@ -124,17 +143,29 @@ enum {
     X(void, GenRenderbuffers, (GLsizei, GLuint*)) X(void, BindRenderbuffer, (GLenum, GLuint)) X(void, DeleteRenderbuffers, (GLsizei, const GLuint*)) \
     X(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)) \
     X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) X(GLenum, CheckFramebufferStatus, (GLenum)) \
-    X(void, ActiveTexture, (GLenum)) X(void, GenerateMipmap, (GLenum)) X(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))
+    GL_ACTIVE(X) X(void, GenerateMipmap, (GLenum)) X(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))
 #define X(ret, name, args) inline ret(APIENTRY* gl##name) args = nullptr;
 GL_FUNCS(X)
+GL_ACTIVE(X)
 #undef X
 
 inline void fatal(const std::string& what) {
+#ifdef _WIN32
     MessageBoxA(nullptr, what.c_str(), "Rewinders could not start", MB_ICONERROR);
     ExitProcess(1);
+#else
+    fprintf(stderr, "Rewinders: %s\n", what.c_str());
+    if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rewinders could not start", what.c_str(), nullptr);
+    std::exit(1);
+#endif
 }
 inline void load_gl() {
+#ifdef _WIN32
 #define X(ret, name, args) gl##name = (ret(APIENTRY*) args)wglGetProcAddress("gl" #name); if (!gl##name) fatal("Your graphics driver is missing gl" #name ". Update it and try again.");
+#else
+#define X(ret, name, args) gl##name = (ret(APIENTRY*) args) SDL_GL_GetProcAddress("gl" #name); if (!gl##name) fatal("Your graphics driver is missing gl" #name ". Update it and try again.");
+#endif
     GL_FUNCS(X)
+    GL_ACTIVE(X)
 #undef X
 }

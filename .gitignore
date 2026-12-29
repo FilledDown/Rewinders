@@ -5,3 +5,6 @@ __pycache__/
 *.blend1
 .wrangler/
 node_modules/
+
+/Rewinders
+/build/

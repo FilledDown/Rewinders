@@ -7,10 +7,15 @@ static void snap(const std::string& name) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, shot.fbo);
     std::vector<uint8_t> px(W * H * 4);
     glReadPixels(0, 0, W, H, 0x80E1 /* BGRA */, GL_UNSIGNED_BYTE, px.data());
+#ifdef _WIN32
     BITMAPFILEHEADER fh{0x4D42, DWORD(54 + px.size()), 0, 0, 54};
     BITMAPINFOHEADER ih{sizeof ih, W, H, 1, 32};
+#else
+    struct { uint16_t magic; uint32_t size; uint16_t r1, r2; uint32_t off; } __attribute__((packed)) fh{0x4D42, uint32_t(54 + px.size()), 0, 0, 54};
+    struct { uint32_t sz; int32_t w, h; uint16_t planes, bpp; uint32_t comp, imgsz; int32_t xppm, yppm; uint32_t used, important; } ih{40, W, H, 1, 32, 0, 0, 0, 0, 0, 0};
+#endif
     FILE* f;
-    if (fopen_s(&f, (test_dir + "\\" + name + ".bmp").c_str(), "wb")) return;
+    if (fopen_s(&f, (test_dir + "/" + name + ".bmp").c_str(), "wb")) return;
     fwrite(&fh, 14, 1, f); fwrite(&ih, 40, 1, f); fwrite(px.data(), 1, px.size(), f);
     fclose(f);
 }
@@ -20,13 +25,20 @@ static void snap(const std::string& name) {
 static int record_clip(int secs) {
     save.signed_in = 1; save.hints = 0; avatar::load_mine();
     audio::make_all(); // no speaker, mixed a frame at a time below
-    char* ff = nullptr; size_t n_ = 0; _dupenv_s(&ff, &n_, "REWINDERS_FFMPEG");
+    const char* ff = getenv("REWINDERS_FFMPEG"); if (!ff || !*ff) ff = "ffmpeg";
     char cmd[2048];
-    snprintf(cmd, sizeof cmd, "\"\"%s\" -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r 60 -i - -vf vflip -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p \"%s\\clip.mp4\"\"", ff ? ff : "ffmpeg", W, H, test_dir.c_str());
-    free(ff);
+#ifdef _WIN32
+    snprintf(cmd, sizeof cmd, "\"\"%s\" -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r 60 -i - -vf vflip -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p \"%s\\clip.mp4\"\"", ff, W, H, test_dir.c_str());
     FILE* vid = _popen(cmd, "wb");
+#else
+    snprintf(cmd, sizeof cmd, "\"%s\" -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r 60 -i - -vf vflip -c:v libx264 -preset fast -crf 16 -pix_fmt yuv420p \"%s/clip.mp4\"", ff, W, H, test_dir.c_str());
+    FILE* vid = popen(cmd, "w");
+#endif
     FILE *pcm = nullptr, *txt = nullptr;
-    if (!vid || fopen_s(&pcm, (test_dir + "\\clip.pcm").c_str(), "wb") || fopen_s(&txt, (test_dir + "\\clip.txt").c_str(), "w")) return 1;
+    if (!vid || fopen_s(&pcm, (test_dir + "/clip.pcm").c_str(), "wb") || fopen_s(&txt, (test_dir + "/clip.txt").c_str(), "w")) {
+        fprintf(stderr, "record_clip: couldn't start ffmpeg or write to %s\n", test_dir.c_str());
+        return 1;
+    }
     begin();
     for (int k = 0; k < PLAYERS; k++) g.w.brain[k].skill = k == ME ? 1.f : 0.25f; // a bot lobby, so you get to show off
     std::vector<uint8_t> px(W * H * 4);
@@ -43,10 +55,15 @@ static int record_clip(int secs) {
         fprintf(txt, "%d %d %d %d %.2f %d %d %d\n", f, p.kills, p.alive ? 1 : 0, p.rewinding >= 0 ? 1 : 0, p.clock, p.streak, hits_landed, hits_taken);
     }
     fclose(txt); fclose(pcm);
-    return _pclose(vid);
+    return
+#ifdef _WIN32
+        _pclose(vid);
+#else
+        pclose(vid);
+#endif
 }
 static int self_test() {
-    FILE* log; fopen_s(&log, (test_dir + "\\log.txt").c_str(), "w");
+    FILE* log; fopen_s(&log, (test_dir + "/log.txt").c_str(), "w");
     if (!log) return 1;
     bool ok = true;
     save.signed_in = 1; avatar::load_mine();
@@ -521,20 +538,40 @@ static int self_test() {
     account.clear(); for (int i = 0; i < 40; i++) frame_(); snap("00-signin"); login_mode = 2; for (int i = 0; i < 20; i++) frame_(); snap("00-forgot"); login_mode = 0; account = "tester";
     { const std::string a = accounts::derive("hunter2", "00ff00ff"), b = accounts::derive("hunter2", "00ff00ff"), c = accounts::derive("hunter3", "00ff00ff");
       check(a.size() == 64 && a == b && a != c && a.find("hunter2") == std::string::npos, "passwords are kept only as a salted hash"); }
-    { HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
-      const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
-      check(refused && free_, "an account can't be signed in twice on one PC"); }
-    { // renaming: done in a throwaway APPDATA inside the test folder, never the real accounts
+    {
+#ifdef _WIN32
+        HANDLE other = CreateMutexA(nullptr, FALSE, "Local\\Rewinders-account-selftest");
+        const bool refused = !accounts::claim("SelfTest"); CloseHandle(other); const bool free_ = accounts::claim("selftest"); accounts::release();
+#else
+        std::error_code ec; std::filesystem::create_directories(accounts::root() + "/locks", ec);
+        const int lfd = ::open(accounts::lock_path("SelfTest").c_str(), O_CREAT | O_RDWR, 0600);
+        const bool locked = lfd >= 0 && flock(lfd, LOCK_EX | LOCK_NB) == 0;
+        const bool refused = locked && !accounts::claim("SelfTest");
+        if (lfd >= 0) { flock(lfd, LOCK_UN); ::close(lfd); }
+        const bool free_ = accounts::claim("selftest"); accounts::release();
+#endif
+        check(refused && free_, "an account can't be signed in twice on one PC");
+    }
+    { // renaming: done in a throwaway data folder inside the test folder, never the real accounts
+#ifdef _WIN32
         char* was = nullptr; size_t n = 0; _dupenv_s(&was, &n, "APPDATA"); const std::string keep_ = was ? was : ""; free(was);
         _putenv_s("APPDATA", test_dir.c_str());
-        DeleteFileA((accounts::root() + "\\accounts.txt").c_str());
+#else
+        const char* was = getenv("XDG_DATA_HOME"); const std::string keep_ = was ? was : ""; const bool had_ = was != nullptr;
+        setenv("XDG_DATA_HOME", test_dir.c_str(), 1);
+#endif
+        std::remove((accounts::root() + "/accounts.txt").c_str());
         const bool made = accounts::create("OldName", "secret1", "secret1").empty();
-        FILE* f; if (!fopen_s(&f, (accounts::folder("OldName") + "\\save.txt").c_str(), "w")) { fputs("coins 5\n", f); fclose(f); }
+        FILE* f; if (!fopen_s(&f, (accounts::folder("OldName") + "/save.txt").c_str(), "w")) { fputs("coins 5\n", f); fclose(f); }
         const bool renamed = accounts::rename("OldName", "NewName").empty();
         const bool taken = !accounts::create("Other1", "secret1", "secret1").empty() || !accounts::rename("Other1", "newname").empty();
-        const bool moved = GetFileAttributesA((accounts::root() + "\\accounts\\NewName\\save.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+        const bool moved = accounts::exists(accounts::root() + "/accounts/NewName/save.txt");
         const bool logs_in = accounts::login("NewName", "secret1", 0).empty() && !accounts::login("OldName", "secret1", 0).empty();
+#ifdef _WIN32
         _putenv_s("APPDATA", keep_.c_str());
+#else
+        if (had_) setenv("XDG_DATA_HOME", keep_.c_str(), 1); else unsetenv("XDG_DATA_HOME");
+#endif
         check(made && renamed && taken && moved && logs_in, "changing your name changes your login name and keeps your save");
     }
     check(updates::newer("v1.10", "1.6") && !updates::newer("v1.6", "1.6") && updates::newer("1.6.1", "1.6") && !updates::newer("v1.5.9", "1.6")
@@ -578,12 +615,19 @@ static int self_test() {
         if (!p.alive && p.dead_t > 1 && p.dead_t < 1.02f && deaths < 2) { if (g.watch < 0) for (int j = 1; j < PLAYERS; j++) if (g.w.pl[j].alive) { g.watch = j; g.watch_snap = true; break; } frame_(); snap("06-stopped-" + std::to_string(deaths++)); }
         if (p.alive && p.clock < 5 && p.clock > 4.98f && lows < 2) snap("07-low-" + std::to_string(lows++));
     }
+#ifdef _WIN32
     LARGE_INTEGER a, b, fq;
     QueryPerformanceFrequency(&fq);
     QueryPerformanceCounter(&a);
     for (int i = 0; i < 200; i++) frame_(true);
     QueryPerformanceCounter(&b);
     fprintf(log, "      average frame %.2f ms at %dx%d\n", double(b.QuadPart - a.QuadPart) / fq.QuadPart * 1000 / 200, W, H);
+#else
+    const auto ta = std::chrono::steady_clock::now();
+    for (int i = 0; i < 200; i++) frame_(true);
+    const auto tb = std::chrono::steady_clock::now();
+    fprintf(log, "      average frame %.2f ms at %dx%d\n", std::chrono::duration<double, std::milli>(tb - ta).count() / 200, W, H);
+#endif
     for (int i = 0; i < 300 && !g.w.pl[ME].alive; i++) frame_();
     for (int i = 0; i < 100 && g.w.pl[ME].past.size() < 60; i++) frame_();
     { Player& p = g.w.pl[ME]; p.clock = 14; p.rewinding = 0; V3 q = p.past[0].p; g.w.say(E_REWIND, ME, -1, p.p, q); react(g.w.events.back()); g.w.events.clear(); for (int i = 0; i < 14; i++) frame_(); snap("05-rewind"); }
@@ -739,6 +783,7 @@ static int self_test() {
         check(ok_, "rude names are refused, and names keep only letters, digits, _ and -");
     }
     {
+#ifdef _WIN32
         wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); std::wstring dir = me; dir = dir.substr(0, dir.rfind(L'\\')) + L"\\art\\sounds\\music";
         if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
             const int n = audio::load_mine(dir);
@@ -749,6 +794,21 @@ static int self_test() {
             check(n >= 2 && first && loud > 0.02f, "your own .mp3 and .ogg songs play");
             audio::load_mine(L"Z:\\nowhere");
         }
+#else
+        char exe[4096] = ""; const ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        std::string dir;
+        if (en > 0) { exe[en] = 0; dir = (std::filesystem::path(exe).parent_path() / "art" / "sounds" / "music").string(); }
+        std::error_code ec;
+        if (!dir.empty() && std::filesystem::is_directory(dir, ec)) {
+            const int n = audio::load_mine(dir);
+            static float buf[4096 * 2]; float loud = 0;
+            for (int k = 0; k < 6; k++) { audio::own_fill(buf, 4096); for (float v : buf) loud = std::max(loud, fabsf(v)); }
+            const bool first = loud > 0.02f; loud = 0;
+            audio::own_open(1); for (int k = 0; k < 6; k++) { audio::own_fill(buf, 4096); for (float v : buf) loud = std::max(loud, fabsf(v)); }
+            check(n >= 2 && first && loud > 0.02f, "your own .mp3 and .ogg songs play");
+            audio::load_mine("/nowhere");
+        }
+#endif
     }
     fclose(log);
     return ok ? 0 : 1;

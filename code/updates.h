@@ -1,10 +1,15 @@
 // on startup, on a background thread so nothing waits: asks github what the newest release is,
 // and reads server.txt from the repo (the matchmaker's address, so it can move without a new release)
 #pragma once
-#include <winhttp.h>
 #include <thread>
 #include <atomic>
+#include <string>
+#ifdef _WIN32
+#include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
+#else
+#include <curl/curl.h>
+#endif
 
 constexpr const char* VERSION = "1.8.1"; // bump with every release, the update check compares against it
 constexpr const char* RELEASES = "https://github.com/FilledDown/Rewinders/releases/latest";
@@ -13,13 +18,24 @@ namespace updates {
 inline std::atomic<bool> ready{false};
 inline std::string latest, server; // only read these once ready is true
 
-inline std::string get(const wchar_t* host, const wchar_t* path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) { // GET, "" on any failure
+#ifndef _WIN32
+inline size_t write_cb(char* p, size_t sz, size_t n, void* ud) {
+    std::string* s = (std::string*)ud;
+    const size_t room = s->size() < (1u << 20) ? (1u << 20) - s->size() : 0;
+    s->append(p, std::min(room, sz * n));
+    return sz * n;
+}
+#endif
+
+inline std::string get(const std::string& host, const std::string& path, int port = 443, bool secure = true) { // GET, "" on any failure
     std::string out;
+#ifdef _WIN32
+    const std::wstring whost(host.begin(), host.end()), wpath(path.begin(), path.end());
     HINTERNET s = WinHttpOpen(L"Rewinders", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) return out;
     WinHttpSetTimeouts(s, 4000, 4000, 4000, 4000);
-    HINTERNET c = WinHttpConnect(s, host, port, 0);
-    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+    HINTERNET c = WinHttpConnect(s, whost.c_str(), (INTERNET_PORT)port, 0);
+    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", wpath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (r && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) {
         DWORD code = 0, len = sizeof code;
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &len, WINHTTP_NO_HEADER_INDEX);
@@ -32,6 +48,29 @@ inline std::string get(const wchar_t* host, const wchar_t* path, INTERNET_PORT p
     if (r) WinHttpCloseHandle(r);
     if (c) WinHttpCloseHandle(c);
     WinHttpCloseHandle(s);
+#else
+    static const bool curl_up = [] { curl_global_init(CURL_GLOBAL_DEFAULT); return true; }();
+    (void)curl_up;
+    std::string url = std::string(secure ? "https://" : "http://") + host;
+    if (port != (secure ? 443 : 80)) url += ":" + std::to_string(port);
+    url += path;
+    CURL* c = curl_easy_init();
+    if (!c) return out;
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, &write_cb);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 4000L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, 10000L);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "Rewinders");
+    const CURLcode rc = curl_easy_perform(c);
+    long code = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+    curl_easy_cleanup(c);
+    if (rc != CURLE_OK || code != 200) out.clear();
+#endif
     return out;
 }
 // "v1.10.2" -> part i (1, 10, 2), missing parts are 0
@@ -68,8 +107,8 @@ inline std::string server_from(const std::string& text) {
 }
 inline void start() {
     std::thread([] {
-        latest = tag_from(get(L"api.github.com", L"/repos/FilledDown/Rewinders/releases/latest"));
-        server = server_from(get(L"raw.githubusercontent.com", L"/FilledDown/Rewinders/main/server.txt"));
+        latest = tag_from(get("api.github.com", "/repos/FilledDown/Rewinders/releases/latest"));
+        server = server_from(get("raw.githubusercontent.com", "/FilledDown/Rewinders/main/server.txt"));
         ready = true;
     }).detach();
 }
